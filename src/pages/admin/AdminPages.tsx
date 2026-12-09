@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
+import { useDialogs } from '../../context/DialogContext'
 import { useDb } from '../../hooks/useDb'
 import { adminGroups } from '../../layouts/staffNav'
 import { createApiBranch, listApiSlaPlans, createApiSlaPlan, updateApiSlaPlan, deleteApiSlaPlan, createApiFaqCategory, createApiAgent, updateApiAgent, deleteApiBranch, deleteApiFaqCategory, deleteApiAgent, listApiAdminBranches, listApiUsers, listApiAgents, getApiAgentOptions, saveApiTicketVisibility, sendMailTest, updateApiBranch, updateApiFaqCategory, updateApiUserVerification, massAgentAction, listApiSchedules, createApiSchedule, updateApiSchedule, cloneApiSchedule, deleteApiSchedule, setApiDefaultSchedule, type ApiBranch, type ApiSlaPlan, type ApiSchedule, type ApiScheduleEntry, type ApiSchedulesResponse, type ApiAgent, type ApiAgentOptions, type ApiDeptAccess, type ApiTeamMembership } from '../../lib/api'
@@ -15,7 +16,8 @@ import { AdminTeamsPage } from './AdminTeamsPage'
 import { AdminCompanySettings } from './AdminCompanySettings'
 import { AdminSystemSettings } from './AdminSystemSettings'
 import { AdminSystemLogsPage } from './AdminSystemLogsPage'
-export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage }
+import { AdminInformationPage } from './AdminInformationPage'
+export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage }
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth()
@@ -50,12 +52,12 @@ export function AdminDashboardPage() {
     { to: '/scp/admin/departments', title: 'Departments', body: `${db.departments.length} routing groups.` },
     { to: '/scp/admin/logs', title: 'System logs', body: `${db.logs.length} recorded events.` },
     { to: '/scp/admin/audits', title: 'Audit logs', body: `${db.audits.length} staff actions.` },
-    { to: '/scp/admin/info', title: 'Information', body: 'About this React rebuild of osTicket.' },
+    { to: '/scp/admin/info', title: 'Information', body: 'Live server and database metadata, schema signature, and storage usage.' },
   ]
   const byPath = Object.fromEntries(modules.map((m) => [m.to, m]))
   return (
     <div className="min-w-0 space-y-8">
-      <PageHeader title="Admin panel" subtitle="Same Dashboard / Settings / Manage / Emails / Agents tabs as osTicket-develop — laid out for phones, tablets, and desktops." />
+      <PageHeader title="Admin panel" subtitle="Dashboard / Settings / Manage / Emails / Agents tabs laid out for phones, tablets, and desktops." />
       {adminGroups.map((group) => {
         const items = group.items.filter((item) => item.to !== '/scp/admin')
         if (items.length === 0) return null
@@ -83,6 +85,7 @@ export function AdminDashboardPage() {
 }
 
 export function AdminBranchesPage() {
+  const { confirm } = useDialogs()
   const [branches, setBranches] = useState<ApiBranch[]>([])
   const [editing, setEditing] = useState<ApiBranch | 'new' | null>(null)
   const [loading, setLoading] = useState(true)
@@ -118,7 +121,11 @@ export function AdminBranchesPage() {
   }
 
   async function deleteBranch(id: string) {
-    if (!window.confirm('Delete this branch? This action cannot be undone.')) return
+    if (!(await confirm({
+      title: 'Delete branch',
+      description: 'Delete this branch? This action cannot be undone.',
+      confirmLabel: 'Delete',
+    }))) return
     setSaving(true)
     setError('')
     try {
@@ -171,11 +178,34 @@ export function AdminBranchesPage() {
   )
 }
 
+type VerificationClient = {
+  id: string
+  name: string
+  email: string
+  phone?: string
+  employeeId?: string
+  branchId?: string
+  branchName?: string
+  role: 'client' | 'admin'
+  verificationStatus: 'pending' | 'approved' | 'rejected'
+  registeredAt: string | null
+}
+
+function VerificationStatusBadge({ status }: { status: VerificationClient['verificationStatus'] }) {
+  return (
+    <span className={`inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${status === 'approved' ? 'bg-emerald-100 text-emerald-800' : status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>
+      {status}
+    </span>
+  )
+}
+
 export function AdminUserVerificationPage() {
   const { user: actor } = useAuth()
+  const { confirm } = useDialogs()
   const [filter, setFilter] = useState<'pending' | 'all'>('pending')
+  const [query, setQuery] = useState('')
   const [error, setError] = useState('')
-  const [clients, setClients] = useState<Array<{ id: string; name: string; email: string; phone?: string; employeeId?: string; branchId?: string; branchName?: string; verificationStatus: 'pending' | 'approved' | 'rejected'; registeredAt: string | null }>>([])
+  const [clients, setClients] = useState<VerificationClient[]>([])
   const [loading, setLoading] = useState(true)
 
   async function refresh() {
@@ -198,8 +228,24 @@ export function AdminUserVerificationPage() {
     return () => window.clearInterval(timer)
   }, [])
 
-  async function setStatus(person: (typeof clients)[number], status: 'approved' | 'rejected') {
+  async function setStatus(person: VerificationClient, status: 'approved' | 'rejected') {
     if (!actor) return
+    if (status === 'rejected' && person.role === 'admin') {
+      setError('Administrator accounts cannot be rejected.')
+      return
+    }
+    const prompt = status === 'approved'
+      ? `Approve ${person.name} (${person.email})?`
+      : `Reject ${person.name} (${person.email})?`
+    const confirmed = await confirm({
+      title: prompt,
+      description: status === 'approved'
+        ? 'They will be able to sign in and use their client account.'
+        : 'They will not be able to sign in until an administrator approves the account.',
+      confirmLabel: status === 'approved' ? 'Approve' : 'Reject',
+      destructive: status === 'rejected',
+    })
+    if (!confirmed) return
     try {
       const token = accountSessionToken()
       if (!token) throw new Error('Administrator session expired. Sign in again.')
@@ -212,49 +258,140 @@ export function AdminUserVerificationPage() {
     }
   }
 
+  const term = query.trim().toLowerCase()
+  const filtered = filter === 'pending' ? clients.filter((person) => person.verificationStatus === 'pending') : clients
+  const visible = term
+    ? filtered.filter((person) => [person.name, person.email, person.phone, person.employeeId, person.branchName, person.role, person.verificationStatus].some((value) => (value || '').toLowerCase().includes(term)))
+    : filtered
+  const rows: Record<string, unknown>[] = visible.map((person) => ({ ...person }))
+  const personOf = (row: Record<string, unknown>) => clients.find((item) => item.id === String(row.id))
+
+  const actions = (row: Record<string, unknown>) => {
+    const person = personOf(row)
+    if (!person) return null
+    const isAdmin = person.role === 'admin'
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        {person.verificationStatus !== 'approved' ? (
+          <button type="button" className="text-brand-600 hover:text-brand-700" onClick={() => void setStatus(person, 'approved')}>Approve</button>
+        ) : null}
+        {person.verificationStatus !== 'rejected' ? (
+          <button
+            type="button"
+            disabled={isAdmin}
+            title={isAdmin ? 'Administrator accounts cannot be rejected.' : undefined}
+            className="text-rose-600 hover:text-rose-700 disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:text-ink-400"
+            onClick={() => void setStatus(person, 'rejected')}
+          >
+            Reject
+          </button>
+        ) : null}
+      </div>
+    )
+  }
+
   return (
     <div>
       <PageHeader title="User verification" subtitle="Review client registrations before allowing account sign-in." />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-600">{clients.filter((u) => u.verificationStatus === 'pending').length} pending approval</p>
-        <div className="flex flex-wrap gap-2">
-          <select aria-label="Filter accounts" value={filter} onChange={(e) => setFilter(e.target.value as 'pending' | 'all')} className={inputClass}>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <input
+            type="search"
+            aria-label="Search user verifications"
+            placeholder="Search name, email, phone…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className={`${inputClass} sm:max-w-xs`}
+          />
+          <select aria-label="Filter accounts" value={filter} onChange={(e) => setFilter(e.target.value as 'pending' | 'all')} className={`${inputClass} sm:w-auto`}>
             <option value="pending">Pending review</option>
-            <option value="all">All client accounts</option>
+            <option value="all">All accounts</option>
           </select>
           <button type="button" className={btnGhost} onClick={() => { setLoading(true); void refresh() }}>Refresh</button>
         </div>
       </div>
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      {loading ? <Card><p className="text-sm text-ink-600">Loading accounts from the server…</p></Card> : clients.length ? (
-        <ul className="grid gap-3 lg:grid-cols-2">
-          {clients.map((person) => {
-            const status = person.verificationStatus
+      {loading ? <Card><p className="text-sm text-ink-600">Loading accounts from the server…</p></Card> : (
+        <DataTable
+          rows={rows}
+          rowKey={(row) => String(row.id)}
+          empty={term ? 'No accounts match your search.' : filter === 'pending' ? 'No accounts need review.' : 'No registered accounts found.'}
+          columns={[
+            {
+              key: 'user',
+              label: 'User',
+              render: (row) => {
+                const person = personOf(row)
+                if (!person) return null
+                return (
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      {person.name || 'Unnamed account'}
+                      {person.role === 'admin' ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">Admin</span> : null}
+                    </p>
+                    <p className="break-all text-sm text-ink-600">{person.email}</p>
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'contact',
+              label: 'Contact',
+              render: (row) => {
+                const person = personOf(row)
+                if (!person) return null
+                const details = [
+                  person.phone || '',
+                  person.employeeId ? `Employee ID: ${person.employeeId}` : '',
+                  person.branchName ? `Branch: ${person.branchName}` : '',
+                ].filter(Boolean)
+                return details.length ? <div className="space-y-1 text-xs text-ink-600">{details.map((detail) => <p key={detail}>{detail}</p>)}</div> : <span className="text-ink-400">—</span>
+              },
+            },
+            {
+              key: 'registeredAt',
+              label: 'Registered',
+              render: (row) => {
+                const person = personOf(row)
+                return person?.registeredAt ? <span className="whitespace-nowrap text-sm text-ink-600">{formatDate(person.registeredAt)}</span> : <span className="text-ink-400">—</span>
+              },
+            },
+            {
+              key: 'verificationStatus',
+              label: 'Status',
+              render: (row) => {
+                const person = personOf(row)
+                return person ? <VerificationStatusBadge status={person.verificationStatus} /> : null
+              },
+            },
+            { key: 'actions', label: 'Actions', render: actions },
+          ]}
+          renderCard={(row) => {
+            const person = personOf(row)
+            if (!person) return null
             return (
-              <li key={person.id}>
-                <Card>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <h2 className="font-semibold">{person.name}</h2>
-                      <p className="break-all text-sm text-ink-600">{person.email}</p>
-                      {person.phone ? <p className="mt-1 text-xs text-ink-500">{person.phone}</p> : null}
-                      {person.employeeId ? <p className="mt-1 text-xs text-ink-500">Employee ID: {person.employeeId}</p> : null}
-                      {person.branchName ? <p className="mt-1 text-xs text-ink-500">Branch: {person.branchName}</p> : null}
-                    </div>
-                    <span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${status === 'approved' ? 'bg-emerald-100 text-emerald-800' : status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>
-                      {status}
-                    </span>
+              <Card>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <h2 className="flex flex-wrap items-center gap-2 font-semibold">
+                      {person.name || 'Unnamed account'}
+                      {person.role === 'admin' ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">Admin</span> : null}
+                    </h2>
+                    <p className="break-all text-sm text-ink-600">{person.email}</p>
+                    {person.phone ? <p className="mt-1 text-xs text-ink-500">{person.phone}</p> : null}
+                    {person.employeeId ? <p className="mt-1 text-xs text-ink-500">Employee ID: {person.employeeId}</p> : null}
+                    {person.branchName ? <p className="mt-1 text-xs text-ink-500">Branch: {person.branchName}</p> : null}
+                    {person.registeredAt ? <p className="mt-1 text-xs text-ink-500">Registered {formatDate(person.registeredAt)}</p> : null}
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {status !== 'approved' ? <button type="button" className={btnPrimary} onClick={() => setStatus(person, 'approved')}>Approve account</button> : null}
-                    {status !== 'rejected' ? <button type="button" className={btnGhost} onClick={() => setStatus(person, 'rejected')}>Reject account</button> : null}
-                  </div>
-                </Card>
-              </li>
+                  <VerificationStatusBadge status={person.verificationStatus} />
+                </div>
+                <div className="mt-4">{actions(row)}</div>
+              </Card>
             )
-          })}
-        </ul>
-      ) : error ? null : <Card><p className="text-sm text-ink-600">{filter === 'pending' ? 'No accounts need review.' : 'No registered accounts found.'}</p></Card>}
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -314,6 +451,7 @@ export function AdminFiltersPage() {
 }
 
 export function AdminSlasPage() {
+  const { confirm } = useDialogs()
   const [slas, setSlas] = useState<ApiSlaPlan[]>([])
   const [schedules, setSchedules] = useState<Array<{ id: string; name: string; timezone: string; description: string }>>([])
   const [editing, setEditing] = useState<ApiSlaPlan | 'new' | null>(null)
@@ -339,7 +477,12 @@ export function AdminSlasPage() {
     catch (err) { setError(err instanceof Error ? err.message : 'Could not save the SLA plan.') } finally { setSaving(false) }
   }
   async function remove(id: string) {
-    if (!token || !window.confirm('Delete this SLA plan? Plans assigned to tickets, departments, or help topics cannot be deleted.')) return
+    if (!token) return
+    if (!(await confirm({
+      title: 'Delete SLA plan',
+      description: 'Delete this SLA plan? Plans assigned to tickets, departments, or help topics cannot be deleted.',
+      confirmLabel: 'Delete',
+    }))) return
     setSaving(true); setError('')
     try { await deleteApiSlaPlan(id, token); setSlas(rows => rows.filter(row => row.id !== id)) }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not delete the SLA plan.') } finally { setSaving(false) }
@@ -363,6 +506,7 @@ export function AdminSlasPage() {
 }
 
 export function AdminSchedulesPage() {
+  const { confirm, prompt } = useDialogs()
   const token = accountSessionToken() || ''
   const [data, setData] = useState<ApiSchedulesResponse>({ schedules: [], defaultScheduleId: '0', slas: [] })
   const [editing, setEditing] = useState<ApiSchedule | 'new' | null>(null)
@@ -401,14 +545,23 @@ export function AdminSchedulesPage() {
     finally { setSaving(false) }
   }
   async function removeSchedule(id: string) {
-    if (!window.confirm('Delete this schedule and its entries?')) return
+    if (!(await confirm({
+      title: 'Delete schedule',
+      description: 'Delete this schedule and its entries?',
+      confirmLabel: 'Delete',
+    }))) return
     setSaving(true); setError('')
     try { await deleteApiSchedule(id, token); await refresh() }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not delete the schedule.') }
     finally { setSaving(false) }
   }
   async function cloneSchedule(schedule: ApiSchedule) {
-    const name = window.prompt('Name for the cloned schedule', `${schedule.name} (copy)`)
+    const name = await prompt({
+      title: 'Clone schedule',
+      description: 'Name for the cloned schedule',
+      defaultValue: `${schedule.name} (copy)`,
+      confirmLabel: 'Clone',
+    })
     if (!name?.trim()) return
     setSaving(true); setError('')
     try { await cloneApiSchedule(schedule.id, { name: name.trim() }, token); await refresh() }
@@ -521,49 +674,9 @@ export function AdminPagesPage() {
   )
 }
 
-export function AdminFormsPage() {
-  const db = useDb()
-  return (
-    <EntityManager
-      title="Custom forms"
-      subtitle="Dynamic fields on tickets, users, organizations, and tasks."
-      collection="forms"
-      rows={db.forms}
-      columns={[
-        { key: 'name', label: 'Name' },
-        { key: 'type', label: 'Type' },
-        { key: 'fields', label: 'Fields' },
-      ]}
-      fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'type', label: 'Type', type: 'select', options: ['ticket', 'user', 'org', 'task'].map((v) => ({ value: v, label: v })) },
-        { name: 'fields', label: 'Fields (comma separated)', type: 'textarea', span2: true },
-      ]}
-      defaults={{ name: '', type: 'ticket', fields: '' }}
-    />
-  )
-}
+export { AdminFormsPage } from './AdminFormsPage'
 
-export function AdminListsPage() {
-  const db = useDb()
-  return (
-    <EntityManager
-      title="Custom lists"
-      subtitle="Reusable option lists for custom forms."
-      collection="lists"
-      rows={db.lists}
-      columns={[
-        { key: 'name', label: 'Name' },
-        { key: 'items', label: 'Items' },
-      ]}
-      fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'items', label: 'Items', type: 'textarea', span2: true },
-      ]}
-      defaults={{ name: '', items: '' }}
-    />
-  )
-}
+export { AdminListsPage } from './AdminListsPage'
 
 export function AdminPluginsPage() {
   const db = useDb()
@@ -668,6 +781,7 @@ type AgentTab = 'account' | 'access' | 'permissions' | 'teams'
 type MassActionType = 'enable' | 'disable' | 'delete' | 'change-department' | null
 
 export function AdminAgentsPage() {
+  const { confirm } = useDialogs()
   const [agents, setAgents] = useState<ApiAgent[]>([])
   const [options, setOptions] = useState<ApiAgentOptions>({ departments: [], roles: [], teams: [] })
   const [loading, setLoading] = useState(true)
@@ -845,7 +959,11 @@ export function AdminAgentsPage() {
 
   async function onDelete(agent: ApiAgent) {
     if (!token) return
-    if (!window.confirm(`Delete agent ${agent.name}? This cannot be undone.`)) return
+    if (!(await confirm({
+      title: 'Delete agent',
+      description: `Delete agent ${agent.name}? This cannot be undone.`,
+      confirmLabel: 'Delete',
+    }))) return
     try {
       await deleteApiAgent(agent.id, token)
       setSuccess('Agent deleted.')
@@ -1460,6 +1578,7 @@ const labels: Record<string, string> = {
 }
 
 export function AdminSettingsPage() {
+  const { alert } = useDialogs()
   const db = useDb()
   const [params, setParams] = useSearchParams()
   const tab = params.get('t') || 'company'
@@ -1476,7 +1595,9 @@ export function AdminSettingsPage() {
       else (patch as Record<string, unknown>)[key] = String(form.get(key))
     }
     saveSettings(patch)
-    if (typeof patch.hideCollaboratorTickets === 'boolean') void saveApiTicketVisibility(patch.hideCollaboratorTickets).catch((error) => window.alert(error instanceof Error ? error.message : 'Could not save collaborator visibility.'))
+    if (typeof patch.hideCollaboratorTickets === 'boolean') void saveApiTicketVisibility(patch.hideCollaboratorTickets).catch(async (error) => {
+      await alert(error instanceof Error ? error.message : 'Could not save collaborator visibility.')
+    })
   }
 
   return (
@@ -1625,7 +1746,7 @@ export function AdminAuditsPage() {
   const db = useDb()
   return (
     <div>
-      <PageHeader title="Audit logs" subtitle="Who changed tickets, users, and settings — from osTicket audit.php." />
+      <PageHeader title="Audit logs" subtitle="Who changed tickets, users, and settings." />
       <ul className="space-y-3">
         {db.audits.map((audit) => (
           <li key={audit.id}>
@@ -1648,59 +1769,7 @@ export function AdminAuditsPage() {
 }
 
 // System logs handled by AdminSystemLogsPage (ost_syslog / ost_config)
-
-export function AdminInfoPage() {
-  const db = useDb()
-  return (
-    <div>
-      <PageHeader title="System information" subtitle="About this React rebuild of osTicket develop." />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <h2 className="font-semibold">Application</h2>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-ink-400">Product</dt>
-              <dd>osTicket React</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-ink-400">Based on</dt>
-              <dd>osTicket-develop</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-ink-400">Runtime</dt>
-              <dd>Vite + React 19</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-ink-400">Storage</dt>
-              <dd>Browser localStorage</dd>
-            </div>
-          </dl>
-        </Card>
-        <Card>
-          <h2 className="font-semibold">Counts</h2>
-          <dl className="mt-3 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-ink-400">Tickets</dt>
-              <dd>{db.tickets.length}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-ink-400">Users</dt>
-              <dd>{db.users.length}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-ink-400">Agents</dt>
-              <dd>{db.users.filter((u) => u.role !== 'client').length}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-ink-400">FAQs</dt>
-              <dd>{db.faqs.length}</dd>
-            </div>
-          </dl>
-        </Card>
-      </div>
-    </div>
-  )
-}
+// System information handled by AdminInformationPage (ost_config / information_schema.TABLES / ost_file_chunk)
 
 export function AdminDiagnosticPage() {
   const db = useDb()

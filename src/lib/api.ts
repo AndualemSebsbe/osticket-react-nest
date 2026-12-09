@@ -66,12 +66,20 @@ export class ApiRequestError extends Error {
   }
 }
 
+function withoutSessionPlaceholder(headers: Headers) {
+  // Sessions live in an HTTP-only cookie now. Older call sites still pass the
+  // token returned by accountSessionToken(); drop the placeholder so the
+  // browser sends the real cookie instead.
+  const value = headers.get('x-user-session')
+  if (!value || value === 'cookie' || value === 'null' || value === 'undefined') headers.delete('x-user-session')
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (!(init?.body instanceof FormData))
-    headers.set("content-type", "application/json");
-  const response = await fetch("/api/v1" + path, { ...init, headers });
-  const data = await response.json().catch(() => ({}));
+  const headers = new Headers(init?.headers)
+  if (!(init?.body instanceof FormData)) headers.set('content-type', 'application/json')
+  withoutSessionPlaceholder(headers)
+  const response = await fetch('/api/v1' + path, { ...init, headers, credentials: 'include' })
+  const data = await response.json().catch(() => ({}))
   if (!response.ok) {
     const message =
       typeof data.message === "string" ? data.message : data.error;
@@ -91,58 +99,14 @@ function background(promise: Promise<unknown>) {
   );
 }
 function currentSessionHeaders(): Record<string, string> {
-  try {
-    const token = (
-      JSON.parse(localStorage.getItem("osticket-react-session") || "{}") as {
-        accessToken?: string;
-      }
-    ).accessToken;
-    return token
-      ? { "x-user-session": token }
-      : (Object.create(null) as Record<string, string>);
-  } catch {
-    return Object.create(null) as Record<string, string>;
-  }
+  // The session token is intentionally not readable from JavaScript; the
+  // browser attaches the HTTP-only cookie to every same-origin request.
+  return Object.create(null) as Record<string, string>
 }
-export function apiHealth() {
-  return request<ApiHealth>("/health");
-}
-export function listApiTickets(token?: string) {
-  return request<{ tickets: Array<Record<string, any>> }>("/tickets", {
-    headers: token ? { "x-user-session": token } : currentSessionHeaders(),
-  });
-}
-export interface ApiQueueDefinition {
-  id: string;
-  title: string;
-  parentId: string;
-  filter: string;
-  root: string;
-  sort: number;
-  flags?: number;
-  staffId?: string;
-  builtin?: boolean;
-  columns: Array<{
-    id: string;
-    heading: string;
-    field: string;
-    width: string;
-    sort: number;
-  }>;
-  sorting: Array<{
-    id: string;
-    name: string;
-    field: string;
-    sort: number;
-    direction?: "asc" | "desc";
-  }>;
-}
-export function listApiQueues() {
-  return request<{
-    queues: ApiQueueDefinition[];
-    customQueues: import("../types").TicketQueue[];
-  }>("/tickets/queues", { headers: currentSessionHeaders() });
-}
+export function apiHealth() { return request<ApiHealth>('/health') }
+export function listApiTickets(token?: string | null) { return request<{ tickets: Array<Record<string, any>> }>('/tickets', { headers: token ? { 'x-user-session': token } : currentSessionHeaders() }) }
+export interface ApiQueueDefinition { id: string; title: string; parentId: string; filter: string; root: string; sort: number; flags?: number; staffId?: string; builtin?: boolean; columns: Array<{ id: string; heading: string; field: string; width: string; sort: number }>; sorting: Array<{ id: string; name: string; field: string; sort: number; direction?: 'asc' | 'desc' }> }
+export function listApiQueues() { return request<{ queues: ApiQueueDefinition[]; customQueues: import('../types').TicketQueue[] }>('/tickets/queues', { headers: currentSessionHeaders() }) }
 
 export type ApiSearchFieldType =
   | "text"
@@ -757,14 +721,19 @@ export interface ApiHelpTopicStaffOption extends ApiHelpTopicOption {
   departmentId: string;
 }
 export interface ApiHelpTopicFormField {
-  id: string;
-  label: string;
-  name: string;
-  type: string;
-  sort: number;
-  flags: string;
-  enabled: boolean;
-  disabled?: boolean;
+  id: string
+  label: string
+  name: string
+  type: string
+  sort?: number
+  flags?: string | number
+  enabled?: boolean
+  disabled?: boolean
+  hint?: string
+  required?: boolean
+  configuration?: Record<string, unknown>
+  listId?: string
+  listOptions?: Array<{ id: string; value: string; sort: number }>
 }
 export interface ApiHelpTopicFormOption {
   id: string;
@@ -876,14 +845,15 @@ export interface ApiHelpTopicInput {
 }
 export function listApiPublicHelpTopics() {
   return request<{
-    topics: ApiPublicHelpTopic[];
-    departments: Array<{ id: string; name: string }>;
-  }>("/help-topics");
+    topics: ApiPublicHelpTopic[]
+    departments: Array<{ id: string; name: string }>
+    ticketDetailsForm?: ApiHelpTopicFormLink
+  }>('/help-topics')
 }
 export interface ApiBranch {
-  id: string;
-  name: string;
-  active?: boolean;
+  id: string
+  name: string
+  active?: boolean
 }
 export function listApiBranches() {
   return request<{ branches: ApiBranch[] }>("/branches");
@@ -1080,27 +1050,138 @@ export async function unlockApiTicket(number: string) {
     { method: "DELETE", headers: currentSessionHeaders() },
   );
 }
-export async function listApiTasks() {
-  return request<{ tasks: Array<Record<string, any>> }>("/tasks", {
-    headers: currentSessionHeaders(),
-  });
+export async function listApiTasks(query: Record<string, unknown> = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === '') continue
+    params.set(key, String(value))
+  }
+  const suffix = params.toString() ? '?' + params.toString() : ''
+  return request<ApiTaskListResult>('/tasks' + suffix, { headers: currentSessionHeaders() })
 }
-export async function createApiTask(input: any) {
-  return request<{ task: Record<string, any> }>("/tasks", {
-    method: "POST",
-    headers: currentSessionHeaders(),
-    body: JSON.stringify(input),
-  });
+export interface ApiTaskAttachment { id: string; entryId: string; name: string; size: number; type: string }
+export interface ApiTaskMessage {
+  id: string
+  kind: 'message' | 'reply' | 'note'
+  type: string
+  author: string
+  body: string
+  internal: boolean
+  createdAt: string
+  attachments: ApiTaskAttachment[]
+}
+export interface ApiTaskEvent { id: string; event: string; actor: string; at: string; data: string }
+export interface ApiTaskCollaborator { userId: string; name: string; email: string; active: boolean }
+export interface ApiTaskPermissions {
+  canEdit: boolean
+  canAssign: boolean
+  canTransfer: boolean
+  canReply: boolean
+  canClose: boolean
+  canDelete: boolean
+  canCreate: boolean
+}
+export interface ApiTask {
+  id: string
+  number: string
+  title: string
+  deptId: string
+  departmentName: string
+  assigneeId: string
+  assigneeName: string
+  teamId: string
+  teamName: string
+  ticketId: string
+  ticketNumber: string
+  dueAt: string
+  status: 'open' | 'closed'
+  overdue: boolean
+  createdAt: string
+  updatedAt: string
+  closedAt: string
+  description: string
+  permissions: ApiTaskPermissions
+  messages: ApiTaskMessage[]
+  collaborators: ApiTaskCollaborator[]
+  events: ApiTaskEvent[]
+}
+export interface ApiTaskCounts { open: number; overdue: number; assigned: number; closed: number; all: number }
+export interface ApiTaskListResult {
+  tasks: ApiTask[]
+  total: number
+  page: number
+  perPage: number
+  pages: number
+  counts: ApiTaskCounts
+  permissions: string[]
+}
+export interface ApiTaskOptions {
+  departments: Array<{ id: string; name: string }>
+  staff: Array<{ id: string; name: string; email: string }>
+  teams: Array<{ id: string; name: string }>
+  tickets: Array<{ id: string; number: string; subject: string }>
+  permissions: string[]
+}
+export interface ApiTaskQuery {
+  queue?: 'open' | 'closed' | 'overdue' | 'assigned' | 'all'
+  q?: string
+  departmentId?: string
+  assigneeId?: string
+  ticketId?: string
+  sort?: 'updated' | 'created' | 'due' | 'number' | 'title' | 'assignee' | 'department' | 'closed'
+  dir?: 'asc' | 'desc'
+  page?: number
+  perPage?: number
+}
+export function getApiTaskOptions() {
+  return request<ApiTaskOptions>('/tasks/options', { headers: currentSessionHeaders() })
+}
+export function getApiTask(id: string) {
+  return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id), { headers: currentSessionHeaders() })
+}
+function taskFormData(key: string, input: unknown, files: File[]) {
+  const form = new FormData()
+  form.set(key, JSON.stringify(input))
+  files.forEach(file => form.append('files', file, file.name))
+  return form
+}
+export async function createApiTask(input: any, files: File[] = []) {
+  if (files.length) return request<{ task: ApiTask }>('/tasks', { method: 'POST', headers: currentSessionHeaders(), body: taskFormData('task', input, files) })
+  return request<{ task: ApiTask }>('/tasks', { method: 'POST', headers: currentSessionHeaders(), body: JSON.stringify(input) })
 }
 export async function updateApiTask(id: string, input: any) {
-  return request<{ task: Record<string, any> }>(
-    "/tasks/" + encodeURIComponent(id),
-    {
-      method: "PATCH",
-      headers: currentSessionHeaders(),
-      body: JSON.stringify(input),
-    },
-  );
+  return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id), { method: 'PATCH', headers: currentSessionHeaders(), body: JSON.stringify(input) })
+}
+export function closeApiTask(id: string) {
+  return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id) + '/close', { method: 'POST', headers: currentSessionHeaders() })
+}
+export function reopenApiTask(id: string) {
+  return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id) + '/reopen', { method: 'POST', headers: currentSessionHeaders() })
+}
+export function deleteApiTask(id: string) {
+  return request<{ deleted: boolean; id: string }>('/tasks/' + encodeURIComponent(id), { method: 'DELETE', headers: currentSessionHeaders() })
+}
+export async function postApiTaskMessage(id: string, input: { message: string; internal?: boolean; status?: 'open' | 'closed' }, files: File[] = []) {
+  if (files.length) return request<{ task: ApiTask; messageId: string }>('/tasks/' + encodeURIComponent(id) + '/messages', { method: 'POST', headers: currentSessionHeaders(), body: taskFormData('message', input, files) })
+  return request<{ task: ApiTask; messageId: string }>('/tasks/' + encodeURIComponent(id) + '/messages', { method: 'POST', headers: currentSessionHeaders(), body: JSON.stringify(input) })
+}
+export function saveApiTaskCollaborators(id: string, collaborators: Array<{ userId?: string; name: string; email: string; active: boolean }>) {
+  return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id) + '/collaborators', { method: 'PUT', headers: currentSessionHeaders(), body: JSON.stringify({ collaborators }) })
+}
+export async function downloadApiTaskAttachment(taskId: string, attachmentId: string, fileName: string) {
+  const response = await fetch('/api/v1/tasks/' + encodeURIComponent(taskId) + '/attachments/' + encodeURIComponent(attachmentId), { headers: currentSessionHeaders(), credentials: 'include' })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new ApiRequestError(data.message || data.error || 'Could not download attachment.', response.status)
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
 }
 export function updateApiClientTicketBranch(number: string, branchId: string) {
   return request<{ ticket: { branchId?: string; branchName?: string } }>(
@@ -1279,38 +1360,25 @@ export interface ApiClientUser {
   avatar?: string;
 }
 export function apiClientLogin(email: string, password: string) {
-  return request<{
-    found: boolean;
-    status?: "pending" | "approved" | "rejected" | "disabled";
-    user?: ApiClientUser;
-    sessionToken?: string;
-  }>("/users/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
+  return request<{ found: boolean; status?: 'pending' | 'approved' | 'rejected' | 'disabled'; user?: ApiClientUser }>('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 export function apiStaffLogin(email: string, password: string) {
-  return request<{
-    user: ApiClientUser & { role: "agent" | "admin" };
-    sessionToken: string;
-  }>("/staff/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
+  return request<{ user: ApiClientUser & { role: 'agent' | 'admin' } }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
-export function apiValidateClientSession(token: string) {
-  return request<{
-    status: "approved";
-    role: User["role"];
-    user: ApiClientUser & { role: User["role"] };
-  }>("/users/session", { headers: { "x-user-session": token } });
+function sessionHeaders(token?: string | null): Record<string, string> {
+  return token && token !== 'cookie' ? { 'x-user-session': token } : Object.create(null) as Record<string, string>
 }
-export function apiValidateStaffSession(token: string) {
-  return request<{
-    status: "approved";
-    role: "agent" | "admin";
-    user: ApiClientUser & { role: "agent" | "admin" };
-  }>("/staff/session", { headers: { "x-user-session": token } });
+export function apiValidateClientSession(token?: string | null) {
+  return request<{ status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/users/session', { headers: sessionHeaders(token) })
+}
+export function apiValidateStaffSession(token?: string | null) {
+  return request<{ status: 'approved'; role: 'agent' | 'admin'; user: ApiClientUser & { role: 'agent' | 'admin' } }>('/staff/session', { headers: sessionHeaders(token) })
+}
+export function apiCurrentSession() {
+  return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/auth/session')
+}
+export function apiLogout() {
+  return request<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' })
 }
 export function requestPasswordReset(email: string) {
   return request<{ sent: boolean }>("/auth/password-reset/request", {
@@ -1426,31 +1494,26 @@ export function listApiDirectoryUsers(token: string) {
     headers: { "x-user-session": token },
   });
 }
-export function saveApiDirectoryUser(
-  input: {
-    name: string;
-    email: string;
-    phone?: string;
-    org?: string;
-    orgId?: string;
-  },
-  token: string,
-) {
-  return request<{ user: ApiDirectoryUser }>("/admin/directory-users", {
-    method: "POST",
-    headers: { "x-user-session": token },
-    body: JSON.stringify(input),
-  });
+export function getApiDirectoryUser(id: string, token: string) {
+  return request<any>('/admin/directory-users/' + encodeURIComponent(id), { headers: { 'x-user-session': token } })
+}
+export function saveApiDirectoryUser(input: { name: string; email: string; phone?: string; org?: string; orgId?: string } & Record<string, any>, token: string) {
+  if (input.id) {
+    return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(input.id), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
+  }
+  return request<{ user: ApiDirectoryUser }>('/admin/directory-users', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
+}
+export function updateApiDirectoryUser(id: string, input: any, token: string) {
+  return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(id), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
+}
+export function deleteApiDirectoryUser(id: string, token: string) {
+  return request<{ deleted: boolean }>('/admin/directory-users/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-user-session': token } })
+}
+export function massActionApiDirectoryUsers(action: string, ids: string[], token: string, options: any = {}) {
+  return request<any>('/admin/directory-users/mass-action', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify({ action, ids, ...options }) })
 }
 export function listApiUsers(token: string) {
-  return request<{
-    users: Array<
-      ApiClientUser & {
-        verificationStatus: "pending" | "approved" | "rejected";
-        registeredAt: string | null;
-      }
-    >;
-  }>("/admin/users", { headers: { "x-user-session": token } });
+  return request<{ users: Array<ApiClientUser & { role: 'client' | 'admin'; verificationStatus: 'pending' | 'approved' | 'rejected'; registeredAt: string | null }> }>('/admin/users', { headers: { 'x-user-session': token } })
 }
 export function updateApiUserVerification(
   user: Pick<User, "name" | "email">,
@@ -1498,153 +1561,53 @@ export type MirrorTicketResult = {
   thankYouPage?: { id: string; name: string; body: string } | null;
 };
 
-export async function mirrorTicket(
-  ticket: Ticket,
-  requester: User,
-  firstMessage: string,
-  db: Database,
-  attachments: File[] = [],
-) {
-  const assignee = db.users.find((u) => u.id === ticket.assigneeId);
+export async function mirrorTicket(ticket: Ticket, requester: User, firstMessage: string, db: Database, attachments: File[] = [], formValues?: Record<string, Record<string, string>>) {
+  const assignee = db.users.find(u => u.id === ticket.assigneeId)
   // Let the API generate the number when the selected help topic has a custom
   // number format; the returned number replaces the local placeholder.
-  const payload = {
-    id: ticket.id,
-    subject: ticket.subject,
-    priority: ticket.priority,
-    source: ticket.source,
-    employeeId: ticket.employeeId,
-    branchId: ticket.branchId,
-    assignee: assignee?.name || "",
-    assigneeEmail: assignee?.email || "",
-    department: db.departments.find((d) => d.id === ticket.deptId)?.name,
-    topic: db.topics.find((t) => t.id === ticket.topicId)?.name,
-    requesterName: requester.name,
-    requesterEmail: requester.email,
-    message: firstMessage,
-    collaborators: ticket.collaborators || [],
-    fromEmail: ticket.fromEmail,
-    collaboratorNotice: ticket.collaboratorNotice,
-  };
-  let body: BodyInit = JSON.stringify(payload);
+  const payload = { id: ticket.id, subject: ticket.subject, priority: ticket.priority, source: ticket.source, employeeId: ticket.employeeId, branchId: ticket.branchId, assignee: assignee?.name || '', assigneeEmail: assignee?.email || '', department: db.departments.find(d => d.id === ticket.deptId)?.name, topic: db.topics.find(t => t.id === ticket.topicId)?.name, topicId: ticket.topicId, requesterName: requester.name, requesterEmail: requester.email, message: firstMessage, collaborators: ticket.collaborators || [], fromEmail: ticket.fromEmail, collaboratorNotice: ticket.collaboratorNotice, formValues: formValues || {} }
+  let body: BodyInit = JSON.stringify(payload)
   if (attachments.length) {
-    const form = new FormData();
-    form.set("ticket", JSON.stringify(payload));
-    for (const file of attachments) form.append("files", file, file.name);
-    body = form;
+    const form = new FormData()
+    form.set('ticket', JSON.stringify(payload))
+    for (const file of attachments) form.append('files', file, file.name)
+    body = form
   }
-  const result = await request<MirrorTicketResult>("/tickets", {
-    method: "POST",
-    headers: currentSessionHeaders(),
-    body,
-  });
-  const finalNumber = result.ticket?.number || ticket.number;
-  if (result.accessToken)
-    localStorage.setItem(
-      "osticket-api-access-" + finalNumber,
-      result.accessToken,
-    );
-  return result;
+  const result = await request<MirrorTicketResult>('/tickets', { method: 'POST', headers: currentSessionHeaders(), body })
+  const finalNumber = result.ticket?.number || ticket.number
+  if (result.accessToken) localStorage.setItem('ctms-api-access-' + finalNumber, result.accessToken)
+  return result
 }
-export function mirrorReply(input: {
-  ticket: Ticket;
-  owner: User;
-  author: User;
-  body: string;
-  initialMessage: string;
-  db: Database;
-  internal?: boolean;
-  status?: Ticket["status"];
-  recipients?: string[];
-  fromEmail?: string;
-  collaboratorResponse?: boolean;
-  files?: File[];
-}) {
-  const { ticket, owner, author, body, initialMessage, db } = input;
-  const sessionToken = (() => {
-    try {
-      return (
-        JSON.parse(localStorage.getItem("osticket-react-session") || "{}") as {
-          accessToken?: string;
-        }
-      ).accessToken;
-    } catch {
-      return undefined;
-    }
-  })();
+export function mirrorReply(input: { ticket: Ticket; owner: User; author: User; body: string; initialMessage: string; db: Database; internal?: boolean; status?: Ticket['status']; recipients?: string[]; fromEmail?: string; collaboratorResponse?: boolean; files?: File[] }) {
+  const { ticket, owner, author, body, initialMessage, db } = input
   const sendReply = () => {
-    const payload = {
-      authorName: author.name,
-      authorEmail: author.email,
-      requesterEmail: author.role === "client" ? author.email : undefined,
-      message: body,
-      internal: input.internal,
-      status: input.status,
-      recipients: input.recipients,
-      fromEmail: input.fromEmail,
-      collaboratorResponse: input.collaboratorResponse,
-    };
-    let requestBody: BodyInit = JSON.stringify(payload);
-    const headers = new Headers();
-    const accessToken =
-      author.role === "client"
-        ? localStorage.getItem("osticket-api-access-" + ticket.number)
-        : null;
-    if (accessToken) headers.set("x-ticket-access", accessToken);
-    if (sessionToken && author.role !== "client")
-      headers.set("x-user-session", sessionToken);
+    const payload = { authorName: author.name, authorEmail: author.email, requesterEmail: author.role === 'client' ? author.email : undefined, message: body, internal: input.internal, status: input.status, recipients: input.recipients, fromEmail: input.fromEmail, collaboratorResponse: input.collaboratorResponse }
+    let requestBody: BodyInit = JSON.stringify(payload)
+    const headers = new Headers()
+    const accessToken = author.role === 'client' ? localStorage.getItem('ctms-api-access-' + ticket.number) : null
+    if (accessToken) headers.set('x-ticket-access', accessToken)
+    // Staff/client sessions are carried by the HTTP-only cookie.
     if (input.files?.length) {
-      const form = new FormData();
-      form.set("reply", JSON.stringify(payload));
-      for (const file of input.files) form.append("files", file, file.name);
-      requestBody = form;
+      const form = new FormData()
+      form.set('reply', JSON.stringify(payload))
+      for (const file of input.files) form.append('files', file, file.name)
+      requestBody = form
     }
-    return request<{
-      message?: ApiPersistedMessage;
-      ticket?: Record<string, unknown>;
-    }>("/tickets/" + encodeURIComponent(ticket.number) + "/replies", {
-      method: "POST",
-      headers,
-      body: requestBody,
-    });
-  };
+    return request<{ message?: ApiPersistedMessage; ticket?: Record<string, unknown> }>('/tickets/' + encodeURIComponent(ticket.number) + '/replies', { method: 'POST', headers, body: requestBody })
+  }
   const run = async () => {
     try {
-      return await sendReply();
+      return await sendReply()
     } catch (error) {
       // Only recreate the server-side ticket when it is genuinely missing. Auth
       // failures should surface to the caller instead of creating a second ticket.
-      if (!(error instanceof ApiRequestError) || error.status !== 404)
-        throw error;
-      const created = await request<{ accessToken?: string }>("/tickets", {
-        method: "POST",
-        headers: currentSessionHeaders(),
-        body: JSON.stringify({
-          id: ticket.id,
-          number: ticket.number,
-          subject: ticket.subject,
-          priority: ticket.priority,
-          employeeId: ticket.employeeId,
-          branchId: ticket.branchId,
-          department: db.departments.find((d) => d.id === ticket.deptId)?.name,
-          topic: db.topics.find((t) => t.id === ticket.topicId)?.name,
-          requesterName: owner.name,
-          requesterEmail: owner.email,
-          message:
-            initialMessage || "(Ticket imported from the existing help desk.)",
-          collaborators: ticket.collaborators || [],
-          fromEmail: ticket.fromEmail,
-        }),
-      });
-      if (created.accessToken)
-        localStorage.setItem(
-          "osticket-api-access-" + ticket.number,
-          created.accessToken,
-        );
-      return sendReply();
+      if (!(error instanceof ApiRequestError) || error.status !== 404) throw error
+      const created = await request<{ accessToken?: string }>('/tickets', { method: 'POST', headers: currentSessionHeaders(), body: JSON.stringify({ id: ticket.id, number: ticket.number, subject: ticket.subject, priority: ticket.priority, employeeId: ticket.employeeId, branchId: ticket.branchId, department: db.departments.find(d => d.id === ticket.deptId)?.name, topic: db.topics.find(t => t.id === ticket.topicId)?.name, requesterName: owner.name, requesterEmail: owner.email, message: initialMessage || '(Ticket imported from the existing help desk.)', collaborators: ticket.collaborators || [], fromEmail: ticket.fromEmail }) })
+      if (created.accessToken) localStorage.setItem('ctms-api-access-' + ticket.number, created.accessToken)
+      return sendReply()
     }
-  };
-  return run();
+  }
+  return run()
 }
 
 export async function apiLookupTicket(number: string, accessToken: string) {
@@ -1670,23 +1633,16 @@ export async function apiLookupTicketByEmail(number: string, email: string) {
   );
 }
 
-export async function downloadApiTicketAttachment(
-  number: string,
-  attachmentId: string,
-  fileName: string,
-  email?: string,
-) {
-  const headers = new Headers(currentSessionHeaders());
-  const accessToken = localStorage.getItem("osticket-api-access-" + number);
-  if (accessToken) headers.set("x-ticket-access", accessToken);
-  if (email) headers.set("x-ticket-email", email);
-  const response = await fetch(
-    "/api/v1/tickets/" +
-      encodeURIComponent(number) +
-      "/attachments/" +
-      encodeURIComponent(attachmentId),
-    { headers },
-  );
+export async function apiCheckMyTicketStatus(ticketNumber: string) {
+  return request<{ ticket: ApiPersistedTicket & { messages: ApiPersistedMessage[] }; messages: ApiPersistedMessage[] }>('/users/tickets/status?number=' + encodeURIComponent(ticketNumber))
+}
+
+export async function downloadApiTicketAttachment(number: string, attachmentId: string, fileName: string, email?: string) {
+  const headers = new Headers(currentSessionHeaders())
+  const accessToken = localStorage.getItem('ctms-api-access-' + number)
+  if (accessToken) headers.set('x-ticket-access', accessToken)
+  if (email) headers.set('x-ticket-email', email)
+  const response = await fetch('/api/v1/tickets/' + encodeURIComponent(number) + '/attachments/' + encodeURIComponent(attachmentId), { headers, credentials: 'include' })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new ApiRequestError(
@@ -1743,55 +1699,46 @@ export interface DashboardOverview {
   };
 }
 
-export function getDashboardOverview(
-  start?: string,
-  period?: string,
-  token?: string,
-) {
-  const params = new URLSearchParams();
-  if (start) params.set("start", start);
-  if (period) params.set("period", period);
-  const q = params.toString() ? "?" + params.toString() : "";
-  return request<DashboardOverview>("/dashboard/overview" + q, {
-    headers: token ? { "x-user-session": token } : currentSessionHeaders(),
-  });
+export function getDashboardOverview(start?: string, period?: string, token?: string | null) {
+  const params = new URLSearchParams()
+  if (start) params.set('start', start)
+  if (period) params.set('period', period)
+  const q = params.toString() ? '?' + params.toString() : ''
+  return request<DashboardOverview>('/dashboard/overview' + q, {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
 }
 
 export async function downloadDashboardExport(
-  group: "dept" | "topic" | "staff",
+  group: 'dept' | 'topic' | 'staff',
   start?: string,
   period?: string,
-  token?: string,
+  token?: string | null,
 ) {
-  const params = new URLSearchParams({ group });
-  if (start) params.set("start", start);
-  if (period) params.set("period", period);
-  const headers = new Headers(
-    token ? { "x-user-session": token } : currentSessionHeaders(),
-  );
-  const response = await fetch(
-    "/api/v1/dashboard/export?" + params.toString(),
-    { headers },
-  );
+  const params = new URLSearchParams({ group })
+  if (start) params.set('start', start)
+  if (period) params.set('period', period)
+  const headers = new Headers(token ? { 'x-user-session': token } : currentSessionHeaders())
+  const response = await fetch('/api/v1/dashboard/export?' + params.toString(), { headers, credentials: 'include' })
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new ApiRequestError(data.error || "Export failed.", response.status);
+    const data = await response.json().catch(() => ({}))
+    throw new ApiRequestError(data.error || 'Export failed.', response.status)
   }
-  const disposition = response.headers.get("content-disposition");
-  let filename = `stats-${group}.csv`;
+  const disposition = response.headers.get('content-disposition')
+  let filename = `stats-${group}.csv`
   if (disposition) {
-    const match = disposition.match(/filename="?([^"]+)"?/);
-    if (match?.[1]) filename = match[1];
+    const match = disposition.match(/filename="?([^"]+)"?/)
+    if (match?.[1]) filename = match[1]
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // --- Agent Management -------------------------------------------------------
@@ -2259,230 +2206,772 @@ export function companyAssetUrl(id: string) {
 }
 
 export interface ApiPublicBranding {
-  clientLogoId: string;
-  staffLogoId: string;
-  staffBackdropId: string;
+  clientLogoId: string
+  staffLogoId: string
+  staffBackdropId: string
 }
 
 export function getApiPublicBranding() {
-  return request<ApiPublicBranding>("/company/branding");
+  return request<ApiPublicBranding>('/company/branding')
 }
-
 export interface ApiWizardTopic {
-  id: string;
-  name: string;
-  deptId: string;
-  departmentName: string;
-  priority: string;
-  slaId: string;
-  hint: string;
-  active: boolean;
+  id: string
+  name: string
+  deptId: string
+  departmentName: string
+  priority: string
+  slaId: string
+  hint: string
+  active: boolean
 }
 
 export interface ApiWizardCategory {
-  id: string;
-  name: string;
-  description: string;
-  articleCount: number;
+  id: string
+  name: string
+  description: string
+  articleCount: number
 }
 
 export interface ApiWizardFaq {
-  id: string;
-  categoryId: string;
-  question: string;
-  answer: string;
-  keywords: string;
-  updatedAt?: string;
+  id: string
+  categoryId: string
+  question: string
+  answer: string
+  keywords: string
+  updatedAt?: string
 }
 
 export interface ApiWizardMeta {
-  topics: ApiWizardTopic[];
-  categories: ApiWizardCategory[];
-  featuredFaqs: ApiWizardFaq[];
-  branches: Array<{ id: string; name: string }>;
+  topics: ApiWizardTopic[]
+  categories: ApiWizardCategory[]
+  featuredFaqs: ApiWizardFaq[]
+  branches: Array<{ id: string; name: string }>
+  ticketDetailsForm?: {
+    id: string
+    title: string
+    fields: Array<{
+      id: string
+      name: string
+      label: string
+      type: string
+      hint?: string
+      configuration?: Record<string, unknown>
+    }>
+  }
   settings: {
-    helpdeskName: string;
-    companyName: string;
-    landingPageMessage: string;
-    allowGuestTickets: boolean;
-  };
+    helpdeskName: string
+    companyName: string
+    landingPageMessage: string
+    allowGuestTickets: boolean
+  }
 }
 
 export interface ApiWizardTicketStatusResult {
-  found: boolean;
-  message?: string;
+  found: boolean
+  message?: string
   ticket?: {
-    id: string;
-    number: string;
-    subject: string;
-    priority: string;
-    status: string;
-    statusState: string;
-    department: string;
-    requesterName: string;
-    requesterEmail: string;
-    createdAt: string;
-    updatedAt: string;
-    lastActivity: string;
-    messageCount: number;
-    lastMessageSnippet: string;
-    isClosed: boolean;
-  };
+    id: string
+    number: string
+    subject: string
+    priority: string
+    status: string
+    statusState: string
+    department: string
+    requesterName: string
+    requesterEmail: string
+    createdAt: string
+    updatedAt: string
+    lastActivity: string
+    messageCount: number
+    lastMessageSnippet: string
+    isClosed: boolean
+  }
 }
 
 export function getApiWizardMeta() {
-  return request<ApiWizardMeta>("/wizard/meta");
+  return request<ApiWizardMeta>('/wizard/meta')
 }
 
-export function getApiWizardFaqs(params: {
-  query?: string;
-  categoryId?: string;
-  topicId?: string;
-}) {
-  const query = new URLSearchParams();
-  if (params.query) query.set("query", params.query);
-  if (params.categoryId) query.set("categoryId", params.categoryId);
-  if (params.topicId) query.set("topicId", params.topicId);
-  return request<ApiWizardFaq[]>("/wizard/faqs?" + query.toString());
+export function getApiWizardFaqs(params: { query?: string; categoryId?: string; topicId?: string }) {
+  const query = new URLSearchParams()
+  if (params.query) query.set('query', params.query)
+  if (params.categoryId) query.set('categoryId', params.categoryId)
+  if (params.topicId) query.set('topicId', params.topicId)
+  return request<ApiWizardFaq[]>('/wizard/faqs?' + query.toString())
 }
 
 export function checkApiTicketStatus(number: string, email: string) {
-  return request<ApiWizardTicketStatusResult>("/wizard/check-status", {
-    method: "POST",
+  return request<ApiWizardTicketStatusResult>('/wizard/check-status', {
+    method: 'POST',
     body: JSON.stringify({ number, email }),
-  });
+  })
 }
+
+
 
 // ========== SYSTEM LOGS (Admin Panel > Dashboard > System Logs) ==========
 export interface ApiSystemLog {
-  id: string;
-  type: "Error" | "Warning" | "Debug";
-  title: string;
-  log: string;
-  logger: string;
-  ipAddress: string;
-  createdAt: string;
-  updatedAt: string;
+  id: string
+  type: 'Error' | 'Warning' | 'Debug'
+  title: string
+  log: string
+  logger: string
+  ipAddress: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface ApiSystemLogsResponse {
-  logs: ApiSystemLog[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
+  logs: ApiSystemLog[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
   counts: {
-    total: number;
-    error: number;
-    warning: number;
-    debug: number;
-  };
+    total: number
+    error: number
+    warning: number
+    debug: number
+  }
   config: {
-    logLevel: string;
-    logLevelRaw: string;
-    logGracePeriodMonths: number;
-  };
+    logLevel: string
+    logLevelRaw: string
+    logGracePeriodMonths: number
+  }
 }
 
 export interface ApiSystemLogsAuthResponse {
-  authorized: boolean;
-  role: string;
-  isAdmin: boolean;
-  username: string;
-  email: string;
-  deptId: string;
-  canView: boolean;
-  canDelete: boolean;
-  canPurge: boolean;
-  canConfigure: boolean;
-  reason?: string;
+  authorized: boolean
+  role: string
+  isAdmin: boolean
+  username: string
+  email: string
+  deptId: string
+  canView: boolean
+  canDelete: boolean
+  canPurge: boolean
+  canConfigure: boolean
+  reason?: string
 }
 
 export function checkApiSystemLogsAuth() {
-  return request<ApiSystemLogsAuthResponse>("/admin/logs/authorization", {
+  return request<ApiSystemLogsAuthResponse>('/admin/logs/authorization', {
     headers: currentSessionHeaders(),
-  });
+  })
 }
 
 export function getApiSystemLogs(params?: {
-  type?: string;
-  startDate?: string;
-  endDate?: string;
-  search?: string;
-  sort?: string;
-  order?: "asc" | "desc";
-  page?: number;
-  limit?: number;
+  type?: string
+  startDate?: string
+  endDate?: string
+  search?: string
+  sort?: string
+  order?: 'asc' | 'desc'
+  page?: number
+  limit?: number
 }) {
-  const query = new URLSearchParams();
-  if (params?.type && params.type !== "all") query.set("type", params.type);
-  if (params?.startDate) query.set("startDate", params.startDate);
-  if (params?.endDate) query.set("endDate", params.endDate);
-  if (params?.search) query.set("search", params.search);
-  if (params?.sort) query.set("sort", params.sort);
-  if (params?.order) query.set("order", params.order);
-  if (params?.page) query.set("page", String(params.page));
-  if (params?.limit) query.set("limit", String(params.limit));
+  const query = new URLSearchParams()
+  if (params?.type && params.type !== 'all') query.set('type', params.type)
+  if (params?.startDate) query.set('startDate', params.startDate)
+  if (params?.endDate) query.set('endDate', params.endDate)
+  if (params?.search) query.set('search', params.search)
+  if (params?.sort) query.set('sort', params.sort)
+  if (params?.order) query.set('order', params.order)
+  if (params?.page) query.set('page', String(params.page))
+  if (params?.limit) query.set('limit', String(params.limit))
 
-  const qs = query.toString();
-  return request<ApiSystemLogsResponse>("/admin/logs" + (qs ? "?" + qs : ""), {
+  const qs = query.toString()
+  return request<ApiSystemLogsResponse>('/admin/logs' + (qs ? '?' + qs : ''), {
     headers: currentSessionHeaders(),
-  });
+  })
 }
 
 export function getApiSystemLog(id: string) {
-  return request<ApiSystemLog>("/admin/logs/" + encodeURIComponent(id), {
+  return request<ApiSystemLog>('/admin/logs/' + encodeURIComponent(id), {
     headers: currentSessionHeaders(),
-  });
+  })
 }
 
 export function deleteApiSystemLog(id: string) {
-  return request<{ success: boolean; id: string }>(
-    "/admin/logs/" + encodeURIComponent(id),
-    {
-      method: "DELETE",
-      headers: currentSessionHeaders(),
-    },
-  );
+  return request<{ success: boolean; id: string }>('/admin/logs/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: currentSessionHeaders(),
+  })
 }
 
 export function massDeleteApiSystemLogs(ids: string[]) {
-  return request<{ success: boolean; deleted: number; requested: number }>(
-    "/admin/logs/mass-delete",
-    {
-      method: "POST",
-      headers: currentSessionHeaders(),
-      body: JSON.stringify({ ids }),
-    },
-  );
+  return request<{ success: boolean; deleted: number; requested: number }>('/admin/logs/mass-delete', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ ids }),
+  })
 }
 
 export function purgeSystemLogs() {
-  return request<{ deleted: number; cutoff: string; months: number }>(
-    "/admin/logs/purge",
-    {
-      method: "POST",
-      headers: currentSessionHeaders(),
-    },
-  );
+  return request<{ deleted: number; cutoff: string; months: number }>('/admin/logs/purge', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+  })
 }
 
 export function createApiSystemLog(input: {
-  type: "Error" | "Warning" | "Debug";
-  title: string;
-  log: string;
-  logger?: string;
-  ipAddress?: string;
+  type: 'Error' | 'Warning' | 'Debug'
+  title: string
+  log: string
+  logger?: string
+  ipAddress?: string
 }) {
-  return request<{
-    id?: string;
-    type?: string;
-    title?: string;
-    skipped?: boolean;
-    reason?: string;
-  }>("/admin/logs", {
-    method: "POST",
+  return request<{ id?: string; type?: string; title?: string; skipped?: boolean; reason?: string }>('/admin/logs', {
+    method: 'POST',
     headers: currentSessionHeaders(),
     body: JSON.stringify(input),
-  });
+  })
+}
+
+// ========== SYSTEM INFORMATION (Admin Panel > Dashboard > Information) ==========
+export interface ApiSystemInfoCheck {
+  key: string
+  label: string
+  status: 'ok' | 'warning'
+  detail: string
+}
+
+export interface ApiSystemInfoTable {
+  name: string
+  totalBytes: number
+  dataBytes: number
+  indexBytes: number
+  rowEstimate: number
+}
+
+export interface ApiSystemInformation {
+  generatedAt: string
+  application: {
+    name: string
+    packageName: string
+    version: string
+    environment: string
+    runtime: string
+    platform: string
+    architecture: string
+    hostname: string
+    serverTime: string
+    timezone: string
+    uptimeSeconds: number
+    memory: {
+      rss: number
+      heapUsed: number
+      heapTotal: number
+      hostTotal: number
+      hostFree: number
+    }
+  }
+  database: {
+    engine: string
+    version: string
+    versionShort: string
+    host: string
+    port: string
+    username: string
+    database: string
+    schema: string
+    timezone: string
+    storedTimezone: string | null
+    timezoneSource: 'config' | 'server'
+    schemaSignature: string | null
+    schemaSignatureSource: 'config' | 'computed'
+    totalBytes: number
+    dataBytes: number
+    indexBytes: number
+    tableCount: number
+    attachment: {
+      table: string
+      totalBytes: number
+      dataBytes: number
+      indexBytes: number
+      chunks: number
+      storageBackend: string
+    }
+  }
+  tables: ApiSystemInfoTable[]
+  checks: ApiSystemInfoCheck[]
+  languages: {
+    primary: string
+    secondary: string[]
+  }
+}
+
+export function getApiSystemInformation() {
+  return request<ApiSystemInformation>('/admin/system-info', {
+    headers: currentSessionHeaders(),
+  })
+}
+
+
+// ==========================================
+// ADMIN FORMS API (Manage Forms)
+// ==========================================
+export type ApiRequirementMode = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g'
+
+export interface ApiFormField {
+  id?: string
+  formId?: string
+  label: string
+  name: string
+  type: string
+  sort: number
+  flags?: number
+  enabled: boolean
+  visibilityMode: ApiRequirementMode
+  hint?: string
+  configuration?: Record<string, any>
+  deletable?: boolean
+  nameEditable?: boolean
+  typeEditable?: boolean
+  delete?: boolean
+}
+
+export interface ApiFormListItem {
+  id: string
+  value: string
+  sort: number
+  status: number
+}
+
+export interface ApiFormList {
+  id: string
+  name: string
+  namePlural?: string
+  type?: string
+  sortMode?: string
+  items?: ApiFormListItem[]
+}
+
+export interface ApiFormHelpTopicLink {
+  id?: string
+  topicId: string
+  topicName?: string
+  sort?: number
+}
+
+export interface ApiFormSummary {
+  id: string
+  title: string
+  instructions: string
+  name: string
+  type: string
+  isBuiltIn: boolean
+  builtInLabel: string
+  icon: string
+  flags: number
+  enabled: boolean
+  deletable: boolean
+  notes: string
+  fieldCount: number
+  topicCount: number
+  entryCount: number
+  updated: string
+  created: string
+  fieldsSummary: string[]
+}
+
+export interface ApiFormDetail {
+  id: string
+  title: string
+  instructions: string
+  name: string
+  type: string
+  isBuiltIn: boolean
+  builtInLabel: string
+  icon: string
+  flags: number
+  enabled: boolean
+  deletable: boolean
+  notes: string
+  entryCount: number
+  created: string
+  updated: string
+}
+
+export interface ApiFormEntryAttachment {
+  id: string
+  fileId: string
+  name: string
+  size: number
+  type: string
+}
+
+export interface ApiFormEntry {
+  id: string
+  objectId: string
+  objectType: string
+  created: string
+  updated?: string
+  values: Record<string, any>
+  attachments: ApiFormEntryAttachment[]
+}
+
+export interface ApiFormsResponse {
+  forms: ApiFormSummary[]
+  lists: ApiFormList[]
+  helpTopics: Array<{ id: string; name: string }>
+}
+
+export interface ApiFormDetailResponse {
+  form: ApiFormDetail
+  fields: ApiFormField[]
+  helpTopics: ApiFormHelpTopicLink[]
+  allHelpTopics: Array<{ id: string; name: string }>
+  recentEntries: ApiFormEntry[]
+  lists: ApiFormList[]
+}
+
+export interface ApiFormInput {
+  title: string
+  instructions?: string
+  notes?: string
+  enabled?: boolean
+  fields?: Partial<ApiFormField>[]
+  helpTopicIds?: string[]
+}
+
+export function listApiForms(token?: string | null) {
+  return request<ApiFormsResponse>('/admin/forms', {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function getApiForm(id: string, token?: string | null) {
+  return request<ApiFormDetailResponse>('/admin/forms/' + encodeURIComponent(id), {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function createApiForm(input: ApiFormInput, token?: string | null) {
+  return request<ApiFormDetailResponse>('/admin/forms', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiForm(id: string, input: ApiFormInput, token?: string | null) {
+  return request<ApiFormDetailResponse>('/admin/forms/' + encodeURIComponent(id), {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiForm(id: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>('/admin/forms/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function massApiFormAction(action: 'enable' | 'disable' | 'delete', ids: string[], token?: string | null) {
+  return request<{ updated?: number; deleted?: number }>('/admin/forms/mass-action', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function listApiFormEntries(id: string, page = 1, limit = 50, token?: string | null) {
+  return request<{
+    entries: ApiFormEntry[]
+    total: number
+    page: number
+    limit: number
+    fields: Array<{ id: string; label: string; name: string; type: string }>
+  }>(`/admin/forms/${encodeURIComponent(id)}/entries?page=${page}&limit=${limit}`, {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+
+// ==========================================
+// ADMIN LISTS & TICKET STATUSES API
+// ==========================================
+
+export type ApiListSortMode = 'Alpha' | '-Alpha' | 'SortCol'
+export type ApiTicketState = 'open' | 'closed' | 'archived' | 'deleted'
+
+export interface ApiListSummary {
+  id: string
+  name: string
+  namePlural: string
+  sortMode: ApiListSortMode
+  masks: number
+  type: string
+  notes: string
+  itemCount: number
+  enabledItemCount: number
+  formsCount: number
+  formsUsing: Array<{
+    formId: string
+    formTitle: string
+    fieldLabel: string
+    fieldName: string
+  }>
+  created: string
+  updated: string
+}
+
+export interface ApiListItem {
+  id: string
+  listId: string
+  value: string
+  extra: string
+  status: number
+  enabled: boolean
+  sort: number
+  properties: Record<string, any>
+}
+
+export interface ApiListPropertyField {
+  id: string
+  formId: string
+  label: string
+  name: string
+  type: string
+  sort: number
+  flags: number
+  hint: string
+  configuration: Record<string, any>
+}
+
+export interface ApiListFormUsage {
+  formId: string
+  formTitle: string
+  formType: string
+  fieldLabel: string
+  fieldName: string
+}
+
+export interface ApiListDetail {
+  id: string
+  name: string
+  namePlural: string
+  sortMode: ApiListSortMode
+  masks: number
+  type: string
+  notes: string
+  configuration: string
+  created: string
+  updated: string
+  itemCount: number
+  items: ApiListItem[]
+  formsCount: number
+  formsUsing: ApiListFormUsage[]
+  properties: ApiListPropertyField[]
+}
+
+export interface ApiListInput {
+  name: string
+  name_plural?: string
+  sort_mode?: ApiListSortMode
+  notes?: string
+  configuration?: string | Record<string, any>
+  items?: Array<{
+    value: string
+    extra?: string
+    status?: number
+    sort?: number
+    properties?: Record<string, any>
+  }>
+  properties?: ApiListPropertyFieldInput[]
+}
+
+export interface ApiListItemInput {
+  value?: string
+  extra?: string
+  status?: number
+  sort?: number
+  properties?: Record<string, any>
+}
+
+export interface ApiListPropertyFieldInput {
+  id?: string
+  label: string
+  name: string
+  type: string
+  sort?: number
+  flags?: number
+  hint?: string
+  configuration?: Record<string, any>
+  delete?: boolean
+}
+
+export function listApiLists(token?: string | null) {
+  return request<{ lists: ApiListSummary[] }>('/admin/lists', {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function getApiList(id: string, token?: string | null) {
+  return request<{ list: ApiListDetail }>('/admin/lists/' + encodeURIComponent(id), {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function createApiList(input: ApiListInput, token?: string | null) {
+  return request<{ list: ApiListDetail }>('/admin/lists', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiList(id: string, input: ApiListInput, token?: string | null) {
+  return request<{ list: ApiListDetail }>('/admin/lists/' + encodeURIComponent(id), {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiList(id: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>('/admin/lists/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function massApiListAction(action: string, ids: string[], token?: string | null) {
+  return request<{ affected: number }>('/admin/lists/mass-action', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function addApiListItem(listId: string, input: ApiListItemInput, token?: string | null) {
+  return request<ApiListItem>(`/admin/lists/${encodeURIComponent(listId)}/items`, {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiListItem(listId: string, itemId: string, input: ApiListItemInput, token?: string | null) {
+  return request<ApiListItem>(`/admin/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiListItem(listId: string, itemId: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>(`/admin/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function massApiListItemAction(listId: string, action: 'enable' | 'disable' | 'delete', ids: string[], token?: string | null) {
+  return request<{ affected: number }>(`/admin/lists/${encodeURIComponent(listId)}/items/mass-action`, {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function importApiListItems(listId: string, items: Array<{ value: string; extra?: string }>, token?: string | null) {
+  return request<{ imported: number }>(`/admin/lists/${encodeURIComponent(listId)}/items/import`, {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ items }),
+  })
+}
+
+export function reorderApiListItems(listId: string, itemIds: string[], token?: string | null) {
+  return request<{ reordered: boolean; count: number }>(`/admin/lists/${encodeURIComponent(listId)}/items/reorder`, {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ itemIds }),
+  })
+}
+
+export function saveApiListProperties(listId: string, fields: ApiListPropertyFieldInput[], token?: string | null) {
+  return request<{ saved: boolean }>(`/admin/lists/${encodeURIComponent(listId)}/properties`, {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ fields }),
+  })
+}
+
+// --- Ticket Statuses API ---
+
+export interface ApiTicketStatus {
+  id: string
+  name: string
+  state: ApiTicketState
+  mode: number
+  flags: number
+  sort: number
+  isSystem: boolean
+  reopenable: boolean
+  description: string
+  properties: Record<string, any>
+  ticketCount: number
+  created: string
+  updated: string
+}
+
+export interface ApiTicketStatusInput {
+  name: string
+  state?: ApiTicketState
+  sort?: number
+  properties?: {
+    description?: string
+    reopenable?: boolean
+    notes?: string
+    [key: string]: any
+  }
+  flags?: number
+}
+
+export function listApiTicketStatuses(token?: string | null) {
+  return request<{ statuses: ApiTicketStatus[] }>('/admin/ticket-statuses', {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function getApiTicketStatus(id: string, token?: string | null) {
+  return request<{ status: ApiTicketStatus }>('/admin/ticket-statuses/' + encodeURIComponent(id), {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function createApiTicketStatus(input: ApiTicketStatusInput, token?: string | null) {
+  return request<{ status: ApiTicketStatus }>('/admin/ticket-statuses', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiTicketStatus(id: string, input: ApiTicketStatusInput, token?: string | null) {
+  return request<{ status: ApiTicketStatus }>('/admin/ticket-statuses/' + encodeURIComponent(id), {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiTicketStatus(id: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>('/admin/ticket-statuses/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function massApiTicketStatusAction(action: string, ids: string[], token?: string | null) {
+  return request<{ affected: number }>('/admin/ticket-statuses/mass-action', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
 }

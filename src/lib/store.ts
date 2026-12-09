@@ -15,8 +15,8 @@ import type {
 import { seed } from './seed'
 import { ApiRequestError, banApiTicketEmail, createApiTask, deleteApiTicket, getApiAppState, getApiPublicAppState, getApiPublicBranding, getApiStaffTicket, listApiAccountTickets, listApiTasks, listApiTickets, listApiAssignableStaff, lockApiTicket, mergeApiTicket, mirrorReply, mirrorTicket, registerApiUser, saveApiAppState, saveApiTicketCollaborators, unlockApiTicket, updateApiTask, updateApiTicket, updateApiUserVerification, type ApiClientUser, type ApiPersistedMessage, type ApiPersistedTicket } from './api'
 
-const KEY = 'osticket-react-db-v4'
-const SESSION = 'osticket-react-session'
+const KEY = 'ctms-react-db-v4'
+const SESSION = 'ctms-react-session'
 
 const now = () => new Date().toISOString()
 const id = () => crypto.randomUUID()
@@ -61,6 +61,8 @@ function migrate(raw: Partial<Database>): Database {
 }
 
 let cache: Database | null = null
+/** Bumped on every persist so subscribers can detect changes even though the cached database object is mutated in place. */
+let revision = 0
 let appStateHydrated = false
 let hydratingAppState = false
 let appStateSaveTimer: number | undefined
@@ -94,9 +96,9 @@ function load(): Database {
   try {
     const raw =
       localStorage.getItem(KEY) ??
-      localStorage.getItem('osticket-react-db-v3') ??
-      localStorage.getItem('osticket-react-db-v2') ??
-      localStorage.getItem('osticket-react-db-v1')
+      localStorage.getItem('ctms-react-db-v3') ??
+      localStorage.getItem('ctms-react-db-v2') ??
+      localStorage.getItem('ctms-react-db-v1')
     if (raw) {
       cache = migrate(JSON.parse(raw) as Partial<Database>)
       persist(cache)
@@ -112,6 +114,7 @@ function load(): Database {
 
 function persist(data: Database) {
   cache = data
+  revision++
   localStorage.setItem(KEY, JSON.stringify(data))
   queuePostgresStateSave(data)
 }
@@ -137,6 +140,11 @@ export function getDb(): Database {
   return load()
 }
 
+/** Snapshot value for useSyncExternalStore: changes on every store mutation. */
+export function getRevision(): number {
+  return revision
+}
+
 export function resetDemo() {
   cache = seed()
   persist(cache)
@@ -157,9 +165,6 @@ export async function hydrateAppStateFromApi(token: string, _role: User['role'])
           ...seed().settings,
           ...prev,
           ...(state.settings || {}),
-          clientLogo: prev.clientLogo || '',
-          staffLogo: prev.staffLogo || '',
-          staffBackdrop: prev.staffBackdrop || '',
           clientLogoId: state.settings?.clientLogoId || prev.clientLogoId || '0',
           staffLogoId: state.settings?.staffLogoId || prev.staffLogoId || '0',
           staffBackdropId: state.settings?.staffBackdropId || prev.staffBackdropId || '0',
@@ -176,16 +181,12 @@ export async function hydrateAppStateFromApi(token: string, _role: User['role'])
     lastPostgresStateSnapshot = postgresStateSnapshot(load())
   }
   appStateHydrated = true
+  void hydratePublicBrandingFromApi()
 }
 
 function staffSessionActive() {
-  try {
-    const raw = localStorage.getItem(SESSION)
-    const role = raw ? (JSON.parse(raw) as { role?: string }).role : undefined
-    return role === 'agent' || role === 'admin'
-  } catch {
-    return false
-  }
+  const role = currentUser()?.role
+  return role === 'agent' || role === 'admin'
 }
 
 export async function hydratePublicAppStateFromApi() {
@@ -202,12 +203,9 @@ export async function hydratePublicAppStateFromApi() {
       ...seed().settings,
       ...prev,
       ...state.settings,
-      clientLogo: prev.clientLogo || '',
-      staffLogo: prev.staffLogo || '',
-      staffBackdrop: prev.staffBackdrop || '',
-      clientLogoId: state.settings?.clientLogoId || prev.clientLogoId || '0',
-      staffLogoId: state.settings?.staffLogoId || prev.staffLogoId || '0',
-      staffBackdropId: state.settings?.staffBackdropId || prev.staffBackdropId || '0',
+      clientLogoId: state.settings.clientLogoId || prev.clientLogoId || '0',
+      staffLogoId: state.settings.staffLogoId || prev.staffLogoId || '0',
+      staffBackdropId: state.settings.staffBackdropId || prev.staffBackdropId || '0',
     }
   }
   hydratingAppState = true
@@ -220,20 +218,19 @@ export async function hydratePublicAppStateFromApi() {
 export async function hydratePublicBrandingFromApi() {
   try {
     const branding = await getApiPublicBranding()
-    if (!branding) return
     const db = load()
     db.settings = {
       ...db.settings,
-      clientLogoId: branding.clientLogoId || db.settings.clientLogoId || '0',
-      staffLogoId: branding.staffLogoId || db.settings.staffLogoId || '0',
-      staffBackdropId: branding.staffBackdropId || db.settings.staffBackdropId || '0',
+      clientLogoId: branding.clientLogoId || '0',
+      staffLogoId: branding.staffLogoId || '0',
+      staffBackdropId: branding.staffBackdropId || '0',
     }
     hydratingAppState = true
     persist(db)
     hydratingAppState = false
     emit()
   } catch {
-    // non-critical
+    // non-critical – logos simply fall back to the default icon
   }
 }
 
@@ -377,7 +374,7 @@ export function syncUserVerification(email: string, status: 'approved' | 'reject
   emit()
 }
 
-export function establishApiClientSession(account: ApiClientUser, accessToken: string) {
+export function establishApiClientSession(account: ApiClientUser, _accessToken?: string) {
   if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
   lastPostgresStateSnapshot = null
   appStateHydrated = false
@@ -393,12 +390,14 @@ export function establishApiClientSession(account: ApiClientUser, accessToken: s
     db.users.push(user)
   }
   save(db)
-  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id, accessToken, role: user.role }))
+  // The API session lives in an HTTP-only cookie; only the local profile id is
+  // kept in storage so the UI can restore the right record after a reload.
+  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id }))
   emit()
   return user
 }
 
-export function establishApiStaffSession(account: ApiClientUser & { role: 'agent' | 'admin' }, accessToken: string) {
+export function establishApiStaffSession(account: ApiClientUser & { role: 'agent' | 'admin' }, _accessToken?: string) {
   if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
   lastPostgresStateSnapshot = null
   appStateHydrated = false
@@ -411,21 +410,23 @@ export function establishApiStaffSession(account: ApiClientUser & { role: 'agent
   if (user) Object.assign(user, value)
   else { user = value; db.users.push(user) }
   save(db)
-  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id, accessToken, role: user.role }))
+  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id }))
   emit()
   return user
 }
 
-export function establishApiSession(account: ApiClientUser & { role: User['role'] }, accessToken: string) {
+export function establishApiSession(account: ApiClientUser & { role: User['role'] }, accessToken?: string) {
   if (account.role === 'agent' || account.role === 'admin') return establishApiStaffSession(account as ApiClientUser & { role: 'agent' | 'admin' }, accessToken)
   return establishApiClientSession(account, accessToken)
 }
 
+/**
+ * Compatibility helper for call sites that only need to know whether a local
+ * session exists. The real credential is the HTTP-only cookie and is never
+ * exposed to JavaScript; API helpers strip this placeholder before sending.
+ */
 export function clientSessionToken() {
-  try {
-    const raw = localStorage.getItem(SESSION)
-    return raw ? (JSON.parse(raw) as { accessToken?: string }).accessToken ?? null : null
-  } catch { return null }
+  try { return localStorage.getItem(SESSION) ? 'cookie' : null } catch { return null }
 }
 export const accountSessionToken = clientSessionToken
 
@@ -518,6 +519,7 @@ export async function createTicket(input: {
   fromEmail?: string
   collaboratorNotice?: 'all' | 'user' | 'none'
   attachments?: File[]
+  formValues?: Record<string, Record<string, string>>
 }) {
   const attachments = input.attachments ?? []
   if (attachments.length > 5) throw new Error('You can attach up to 5 files.')
@@ -603,7 +605,7 @@ export async function createTicket(input: {
   emit()
   let thankYouPage: { id: string; name: string; body: string } | null = null
   try {
-    const mirrored = await mirrorTicket(ticket, user, input.body, db, input.attachments)
+    const mirrored = await mirrorTicket(ticket, user, input.body, db, input.attachments, input.formValues)
     thankYouPage = mirrored.thankYouPage ?? null
     const serverNumber = mirrored.ticket?.number
     if (serverNumber && serverNumber !== ticket.number) {
@@ -645,7 +647,7 @@ export async function hydrateTicketDetailFromApi(ticketId: string) {
 }
 
 export async function hydrateTasksFromApi(_token: string) {
-  const result = await listApiTasks()
+  const result = await listApiTasks({ queue: 'all', perPage: 100, page: 1 })
   const db = load()
   const localOnly = db.tasks.filter((task) => !/^\d+$/.test(task.id))
   db.tasks = [...(result.tasks || []).map((row) => mapApiTaskForDb(row, db)), ...localOnly]
@@ -658,12 +660,21 @@ function mapApiTask(row: Record<string, any>): Task {
     id: String(row.id),
     number: String(row.number || ''),
     title: String(row.title || '(untitled task)'),
+    description: row.description ? String(row.description) : undefined,
     deptId: String(row.deptId || ''),
+    departmentName: row.departmentName ? String(row.departmentName) : undefined,
     assigneeId: row.assigneeId ? String(row.assigneeId) : undefined,
+    assigneeName: row.assigneeName ? String(row.assigneeName) : undefined,
+    teamId: row.teamId ? String(row.teamId) : undefined,
+    teamName: row.teamName ? String(row.teamName) : undefined,
     ticketId: row.ticketId ? String(row.ticketId) : undefined,
+    ticketNumber: row.ticketNumber ? String(row.ticketNumber) : undefined,
     dueAt: row.dueAt ? String(row.dueAt) : undefined,
     status: row.status === 'closed' ? 'closed' : 'open',
+    overdue: Boolean(row.overdue),
     createdAt: String(row.createdAt || now()),
+    updatedAt: row.updatedAt ? String(row.updatedAt) : undefined,
+    closedAt: row.closedAt ? String(row.closedAt) : undefined,
   }
 }
 
@@ -981,7 +992,7 @@ export function setTicketAssignee(ticketId: string, assigneeId: string | undefin
     body: name ? `Assigned to ${name} by ${actor.name}.` : `Released by ${actor.name}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `${previous} → ${name ?? 'Unassigned'}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `${previous} â†’ ${name ?? 'Unassigned'}` })
   save(db)
   emit()
 }
@@ -1015,7 +1026,7 @@ export function setTicketStatus(ticketId: string, status: TicketStatusOption, ac
     body: `Status set to ${status.name} by ${actor.name}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'status', details: `${previousName} → ${status.name}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'status', details: `${previousName} â†’ ${status.name}` })
   save(db)
   emit()
 }
@@ -1055,15 +1066,16 @@ export function addLog(entry: { type: Database['logs'][number]['type']; title: s
   emit()
 }
 
-export async function createTask(input: Omit<Task, 'id' | 'number' | 'createdAt' | 'status'> & { status?: Task['status'] }) {
+export async function createTask(input: Omit<Task, 'id' | 'number' | 'createdAt' | 'status'> & { status?: Task['status']; description?: string }) {
   const db = load()
   const localEntity = [input.ticketId, input.assigneeId].some((value) => Boolean(value) && !/^\d+$/.test(String(value)))
   if (!localEntity && staffTaskSession()) {
-    const departmentName = input.deptId ? db.departments.find((department) => department.id === input.deptId)?.name : undefined
     const result = await createApiTask({
       title: input.title,
-      departmentName,
+      description: input.description || input.title,
+      deptId: input.deptId && /^\d+$/.test(input.deptId) ? input.deptId : undefined,
       assigneeId: input.assigneeId && /^\d+$/.test(input.assigneeId) ? input.assigneeId : undefined,
+      teamId: input.teamId && /^\d+$/.test(input.teamId) ? input.teamId : undefined,
       ticketId: input.ticketId && /^\d+$/.test(input.ticketId) ? input.ticketId : undefined,
       dueAt: input.dueAt,
     })
@@ -1094,15 +1106,17 @@ export async function updateTask(taskId: string, patch: Partial<Task>) {
   if (/^\d+$/.test(taskId) && staffTaskSession()) {
     const payload: Record<string, unknown> = {}
     if ('title' in patch) payload.title = patch.title
+    if ('description' in patch) payload.description = patch.description
     if ('status' in patch) payload.status = patch.status
     if ('dueAt' in patch) payload.dueAt = patch.dueAt ?? null
     if ('deptId' in patch) {
       if (patch.deptId) {
         if (/^\d+$/.test(patch.deptId)) payload.deptId = patch.deptId
-        else payload.departmentName = db.departments.find((department) => department.id === patch.deptId)?.name ?? ''
+        else payload.deptId = undefined
       } else payload.deptId = ''
     }
     if ('assigneeId' in patch) payload.assigneeId = patch.assigneeId && /^\d+$/.test(patch.assigneeId) ? patch.assigneeId : ''
+    if ('teamId' in patch) payload.teamId = patch.teamId && /^\d+$/.test(patch.teamId) ? patch.teamId : ''
     if ('ticketId' in patch) payload.ticketId = patch.ticketId && /^\d+$/.test(patch.ticketId) ? patch.ticketId : ''
     const result = await updateApiTask(taskId, payload)
     const currentDb = load()
@@ -1253,10 +1267,10 @@ export function setTicketPriority(ticketId: string, priority: Ticket['priority']
     authorId: 'system',
     authorName: 'System',
     kind: 'system',
-    body: `${actor.name} changed the ticket priority: ${previous} → ${priority}.`,
+    body: `${actor.name} changed the ticket priority: ${previous} â†’ ${priority}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'priority', details: `${previous} → ${priority}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'priority', details: `${previous} â†’ ${priority}` })
   save(db)
   emit()
 }
@@ -1287,7 +1301,7 @@ export async function updateTicket(
   Object.assign(current, ticketPatch)
   current.updatedAt = now()
   const changes = Object.keys(ticketPatch)
-    .map((key) => `${key}: ${(before as unknown as Record<string, unknown>)[key] ?? '—'} → ${(current as unknown as Record<string, unknown>)[key] ?? '—'}`)
+    .map((key) => `${key}: ${(before as unknown as Record<string, unknown>)[key] ?? 'â€”'} â†’ ${(current as unknown as Record<string, unknown>)[key] ?? 'â€”'}`)
     .join('; ')
   currentDb.messages.push({
     id: id(),
@@ -1316,16 +1330,16 @@ export function setTicketBranch(ticketId: string, branchId: string, branchName: 
   const db = load()
   const ticket = db.tickets.find((item) => item.id === ticketId)
   if (!ticket) return
-  const previousName = ticket.branchName || '—'
+  const previousName = ticket.branchName || 'â€”'
   ticket.branchId = branchId || undefined
   ticket.branchName = branchName || undefined
   ticket.updatedAt = now()
-  const nextName = branchName || '—'
+  const nextName = branchName || 'â€”'
   db.messages.push({
     id: id(), ticketId, authorId: 'system', authorName: 'System', kind: 'system',
-    body: `${actor.name} changed the ticket branch: ${previousName} → ${nextName}.`, createdAt: now(),
+    body: `${actor.name} changed the ticket branch: ${previousName} â†’ ${nextName}.`, createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'branch', details: `${previousName} → ${nextName}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'branch', details: `${previousName} â†’ ${nextName}` })
   save(db)
   emit()
 }
@@ -1592,7 +1606,7 @@ export function setTicketDepartment(ticketId: string, deptId: string, deptName: 
   ticket.assigneeId = undefined
   ticket.updatedAt = now()
   db.messages.push(ticketEvent(ticketId, `${actor.name} transferred ticket from ${previous} to ${name}.`))
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'transfer', details: `${previous} → ${name}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'transfer', details: `${previous} â†’ ${name}` })
   save(db)
   emit()
 }

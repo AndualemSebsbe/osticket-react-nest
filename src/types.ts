@@ -193,12 +193,21 @@ export interface Task {
   id: string
   number: string
   title: string
+  description?: string
   deptId: string
+  departmentName?: string
   assigneeId?: string
+  assigneeName?: string
+  teamId?: string
+  teamName?: string
   ticketId?: string
+  ticketNumber?: string
   dueAt?: string
   status: TaskStatus
+  overdue?: boolean
   createdAt: string
+  updatedAt?: string
+  closedAt?: string
 }
 
 export interface SystemLog {
@@ -318,12 +327,12 @@ export interface SystemSettings {
   alertAssignment: boolean
   autorespNewTicket: boolean
   autorespMessageActivity: boolean
-  clientLogo?: string
-  staffLogo?: string
-  staffBackdrop?: string
-  clientLogoId?: string
-  staffLogoId?: string
-  staffBackdropId?: string
+  /** ID of the logo image selected for the client portal (from admin Logos page). '0' means none set. */
+  clientLogoId: string
+  /** ID of the logo image selected for the staff control panel (from admin Logos page). '0' means none set. */
+  staffLogoId: string
+  /** ID of the backdrop image selected for the staff login page (from admin Logos page). '0' means none set. */
+  staffBackdropId: string
 }
 
 export interface Session {

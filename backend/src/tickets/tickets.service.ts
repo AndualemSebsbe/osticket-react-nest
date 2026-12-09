@@ -189,6 +189,34 @@ export class TicketsService {
     return Promise.all(rows.map(async t => { const v=await this.view(t); const {accessHash,requesterEmail,...safe}=v; return safe; }));
   }
 
+  async getForClient(ticketNumber: string, userId: string) {
+    const { row, view } = await this.get(ticketNumber);
+    // Verify the authenticated client owns or collaborates on this ticket
+    const userEmails = await this.prisma.userEmail.findMany({ where: { user_id: bi(userId) } });
+    const emailAddresses = userEmails.map(e => e.address.toLowerCase());
+    const isRequester = emailAddresses.includes(view.requesterEmail.toLowerCase());
+    let isCollaborator = false;
+    if (!isRequester) {
+      const thread = await this.prisma.thread.findUnique({
+        where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } },
+      });
+      if (thread) {
+        const collaborators = await this.prisma.threadCollaborator.findMany({
+          where: { thread_id: Number(thread.id), user_id: Number(userId) },
+        });
+        isCollaborator = collaborators.length > 0;
+      }
+    }
+    if (!isRequester && !isCollaborator) {
+      throw new UnauthorizedException('You do not have access to this ticket.');
+    }
+    const { accessHash, requesterEmail, ...safe } = view;
+    return {
+      ticket: safe,
+      messages: safe.messages.filter(m => !m.internal).map(m => ({ ...m, ticketNumber: safe.number })),
+    };
+  }
+
   async getAttachment(number:string, attachmentId:string, includeInternal = false) {
     const {row}=await this.get(number); const thread=await this.threadFor(row.ticket_id); const entries=await this.prisma.threadEntry.findMany({where:{thread_id:thread.id,...(includeInternal?{}:{type:{not:'N'}})},select:{id:true}}); const scope={object_id:{in:entries.map(e=>e.id)},type:'H' as const}; const attachment=attachmentId.startsWith('name:')?await this.prisma.attachment.findFirst({where:{...scope,name:attachmentId.slice(5)}}):await this.prisma.attachment.findFirst({where:{...scope,id:bi(attachmentId)}}); if(!attachment) throw new NotFoundException('Attachment not found.'); const file=await this.prisma.file.findUnique({where:{id:attachment.file_id}}); if(!file) throw new NotFoundException('Attachment not found.'); const chunks=await this.prisma.fileChunk.findMany({where:{file_id:file.id},orderBy:{chunk_id:'asc'}}); return {name:attachment.name||file.name,type:file.type||'application/octet-stream',data:Buffer.concat(chunks.map(chunk=>Buffer.from(chunk.filedata)))};
   }
@@ -293,105 +321,6 @@ export class TicketsService {
     const refreshed = await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } });
     return { released: true, ticket: await this.view(refreshed) };
   }
-
-  private taskView(row: any, title: string, departmentName = '') {
-    return {
-      id: String(row.id),
-      number: row.number || '',
-      title,
-      deptId: Number(row.dept_id) ? String(row.dept_id) : '',
-      departmentName,
-      assigneeId: Number(row.staff_id) ? String(row.staff_id) : undefined,
-      ticketId: row.object_type === 'T' && Number(row.object_id) ? String(row.object_id) : undefined,
-      dueAt: row.duedate ? row.duedate.toISOString() : undefined,
-      status: row.closed ? 'closed' : 'open',
-      createdAt: row.created.toISOString(),
-      updatedAt: row.updated.toISOString(),
-    };
-  }
-
-  private async taskDepartment(input: any) {
-    const rawId = input.deptId;
-    if (rawId !== undefined && rawId !== null && rawId !== '' && /^\d+$/.test(String(rawId))) {
-      const department = await this.prisma.department.findUnique({ where: { id: BigInt(String(rawId)) } });
-      if (!department) throw new BadRequestException('Choose a valid department.');
-      return department;
-    }
-    const name = this.security.clean(input.departmentName || input.department || '', 255);
-    if (!name) return null;
-    const department = await this.prisma.department.findFirst({ where: { name: { equals: name, mode: 'insensitive' } } });
-    if (!department) throw new BadRequestException('Choose a valid department.');
-    return department;
-  }
-
-  async listTasks() {
-    const [rows, departments] = await Promise.all([
-      this.prisma.task.findMany({ orderBy: { updated: 'desc' } }),
-      this.prisma.department.findMany({ select: { id: true, name: true } }),
-    ]);
-    const data = rows.length ? await this.prisma.taskCdata.findMany({ where: { task_id: { in: rows.map(row => row.id) } } }) : [];
-    const titles = new Map(data.map(item => [String(item.task_id), item.title || '']));
-    const departmentNames = new Map(departments.map(department => [String(department.id), department.name]));
-    return { tasks: rows.map(row => this.taskView(row, titles.get(String(row.id)) || '', departmentNames.get(String(row.dept_id)) || '')) };
-  }
-
-  async createTask(input: any, staffId: number) {
-    const title = this.security.clean(input.title, 255);
-    if (!title) throw new BadRequestException('Task title is required.');
-    const now = new Date();
-    const due = input.dueAt ? new Date(String(input.dueAt)) : null;
-    if (due && Number.isNaN(due.getTime())) throw new BadRequestException('Choose a valid due date.');
-    const number = 'T' + randomBytes(4).toString('hex').toUpperCase();
-    const objectId = idOrZero(input.ticketId);
-    const department = await this.taskDepartment(input);
-    let deptId = department?.id ?? 0n;
-    let departmentName = department?.name || '';
-    if (!deptId && objectId) {
-      const ticket = await this.prisma.ticket.findUnique({ where: { ticket_id: objectId }, select: { dept_id: true } });
-      deptId = ticket?.dept_id ?? 0n;
-      if (deptId) departmentName = (await this.prisma.department.findUnique({ where: { id: deptId }, select: { name: true } }))?.name || '';
-    }
-    const row = await this.prisma.$transaction(async tx => {
-      const task = await tx.task.create({ data: { object_id: objectId, object_type: 'T', number, dept_id: deptId, staff_id: idOrZero(input.assigneeId) || BigInt(staffId || 0), duedate: due, created: now, updated: now } });
-      await tx.taskCdata.create({ data: { task_id: task.id, title } });
-      return task;
-    });
-    return { task: this.taskView(row, title, departmentName) };
-  }
-
-  async updateTask(id: string, input: any) {
-    if (!/^\d+$/.test(String(id))) throw new NotFoundException('Task not found.');
-    const task = await this.prisma.task.findUnique({ where: { id: bi(id) } });
-    if (!task) throw new NotFoundException('Task not found.');
-    const now = new Date();
-    const data: any = { updated: now };
-    if (input.deptId !== undefined || input.departmentName !== undefined) {
-      const department = await this.taskDepartment(input);
-      data.dept_id = department?.id ?? 0n;
-    }
-    if (input.assigneeId !== undefined) data.staff_id = idOrZero(input.assigneeId);
-    if (input.ticketId !== undefined) data.object_id = idOrZero(input.ticketId);
-    if (input.dueAt !== undefined) {
-      const due = input.dueAt ? new Date(String(input.dueAt)) : null;
-      if (due && Number.isNaN(due.getTime())) throw new BadRequestException('Choose a valid due date.');
-      data.duedate = due;
-    }
-    if (input.status !== undefined) {
-      const closed = String(input.status).toLowerCase() === 'closed';
-      data.closed = closed ? (task.closed || now) : null;
-    }
-    const title = input.title !== undefined ? this.security.clean(input.title, 255) : undefined;
-    if (input.title !== undefined && !title) throw new BadRequestException('Task title is required.');
-    await this.prisma.$transaction(async tx => {
-      await tx.task.update({ where: { id: task.id }, data });
-      if (title !== undefined) await tx.taskCdata.upsert({ where: { task_id: task.id }, create: { task_id: task.id, title }, update: { title } });
-    });
-    const refreshed = await this.prisma.task.findUniqueOrThrow({ where: { id: task.id } });
-    const cdata = await this.prisma.taskCdata.findUnique({ where: { task_id: task.id } });
-    const department = refreshed.dept_id ? await this.prisma.department.findUnique({ where: { id: refreshed.dept_id }, select: { name: true } }) : null;
-    return { task: this.taskView(refreshed, cdata?.title || '', department?.name || '') };
-  }
-
 
   private async topicTicketNumber(topic: any) {
     if (!topic || !(Number(topic.flags || 0) & TOPIC_FLAG_CUSTOM_NUMBERS)) return null;
@@ -532,6 +461,16 @@ export class TicketsService {
     const ticket = await this.prisma.$transaction(async tx => {
       const t = await tx.ticket.create({ data: { number, user_id: userId, user_email_id: address.id, status_id: status.id, dept_id: effectiveDept?.id || 0n, topic_id: helpTopic?.topic_id || 0n, staff_id: staffId, team_id: teamId, sla_id: slaId, source: data.source === 'email' ? 'EMAIL' : data.source === 'phone' ? 'PHONE' : 'WEB', ip_address: ip, created: timestamp, updated: timestamp } });
       await tx.ticketCdata.create({ data: { ticket_id: t.ticket_id, subject, priority, employee_id: String(data.employeeId || ''), branch_id: bi(data.branchId) } });
+      if (data.phone) {
+        const cleanPhone = this.security.clean(String(data.phone), 64);
+        if (cleanPhone) {
+          await tx.userCdata.upsert({
+            where: { user_id: userId },
+            create: { user_id: userId, name, email, phone: cleanPhone },
+            update: { phone: cleanPhone }
+          }).catch(() => {});
+        }
+      }
       const th = await tx.thread.create({ data: { object_id: t.ticket_id, object_type: 'T', extra: JSON.stringify({ accessHash: createHash('sha256').update(accessToken).digest('hex'), fromEmail: this.security.clean(data.fromEmail,254), collaboratorNotice: ['all','user','none'].includes(data.collaboratorNotice)?data.collaboratorNotice:'all' }), created: timestamp } });
       const entry = await tx.threadEntry.create({ data: { thread_id: th.id, user_id: userId, type: 'M', poster: name, title: subject, body: message, ip_address: ip, created: timestamp, updated: timestamp } });
       await tx.threadEvent.create({
@@ -569,6 +508,28 @@ export class TicketsService {
       await this.saveAttachments(tx, entry.id, uploads, timestamp);
       const collaborators=Array.isArray(data.collaborators)?data.collaborators:[];
       for(const person of collaborators){ const collaboratorEmail=this.security.email(person?.email); if(!this.security.validEmail(collaboratorEmail)||collaboratorEmail===email||person?.active===false) continue; const collaboratorId=await this.ensureUser(this.security.clean(person?.name,128)||collaboratorEmail,collaboratorEmail); await tx.threadCollaborator.create({data:{thread_id:Number(th.id),user_id:Number(collaboratorId),flags:1,created:timestamp,updated:timestamp}}); }
+      // Save custom form field values to ost_form_entry + ost_form_entry_values
+      const formValues: Record<string, Record<string, string>> = (data.formValues && typeof data.formValues === 'object') ? data.formValues : {};
+      if (helpTopic && Object.keys(formValues).length > 0) {
+        const topicFormLinks = await tx.helpTopicForm.findMany({ where: { topic_id: helpTopic.topic_id }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+        for (const link of topicFormLinks) {
+          const formIdStr = String(link.form_id);
+          const values = formValues[formIdStr];
+          if (!values || typeof values !== 'object') continue;
+          const formFields = await tx.formField.findMany({ where: { form_id: link.form_id }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+          const hasValues = formFields.some(field => values[String(field.id)] !== undefined && String(values[String(field.id)]).trim() !== '');
+          if (!hasValues) continue;
+          const formEntry = await tx.formEntry.create({ data: { form_id: link.form_id, object_id: t.ticket_id, object_type: 'T', sort: link.sort || 1n, created: timestamp, updated: timestamp } });
+          for (const field of formFields) {
+            const fieldId = String(field.id);
+            const val = values[fieldId];
+            if (val === undefined || val === null) continue;
+            const cleaned = this.security.clean(String(val), 2000);
+            if (!cleaned) continue;
+            await tx.formEntryValues.upsert({ where: { entry_id_field_id: { entry_id: formEntry.id, field_id: field.id } }, create: { entry_id: formEntry.id, field_id: field.id, value: cleaned }, update: { value: cleaned } });
+          }
+        }
+      }
       return t;
     });
     const view = await this.view(ticket);
@@ -615,7 +576,7 @@ export class TicketsService {
 
   async reply(number: string, body: any, sessionToken: string, accessToken: string, uploads: Array<{ originalname: string; mimetype: string; buffer: Buffer; size: number }> = []) {
     const { row, view } = await this.get(number);
-    const session = this.security.readSession(sessionToken);
+    const session = await this.security.readSession(sessionToken);
     const actor = session ? await this.prisma.userEmail.findFirst({ where: { address: { equals: session.email, mode: 'insensitive' } } }) : null;
     const staffRow = session ? await this.prisma.staff.findFirst({ where: { email: { equals: session.email, mode: 'insensitive' }, isactive: 1 } }) : null;
     const staffExtra = parse(staffRow?.extra), staff = Boolean(staffRow && Number(staffExtra.authVersion || 0) === session?.sessionVersion);

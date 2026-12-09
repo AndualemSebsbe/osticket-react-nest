@@ -77,7 +77,7 @@ export function StaffLoginPage() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const staffLogo = useLogo('staff')
+  const staffLogoUrl = useLogo('staff')
   const backdropUrl = useLogo('backdrop')
   const db = useDb()
 
@@ -168,44 +168,30 @@ export function StaffLoginPage() {
           <>
             {/* Layer 1: Ambient Color Aura (Diffused Glow behind the main image) */}
             <div
-              className="absolute -inset-16 transition-transform duration-700 ease-out bg-cover bg-center opacity-45 dark:opacity-35 blur-3xl saturate-200"
+              className="absolute -inset-16 transition-transform duration-700 ease-out bg-cover bg-center opacity-40 dark:opacity-30 blur-2xl saturate-150"
               style={{
                 backgroundImage: `url(${backdropUrl})`,
                 transform: `translate3d(${mouse.x * 20}px, ${mouse.y * 20}px, 0) scale(1.15)`,
               }}
             />
 
-            {/* Layer 2: Ambient Soft Cover Layer (Fills screen for wallpapers) */}
+            {/* Layer 2: Main Backdrop Image with Smooth 3D Interactive Parallax (Full Bleed Cover) */}
             <div
-              className="absolute -inset-10 transition-transform duration-500 ease-out bg-cover bg-center opacity-25 dark:opacity-15 blur-[2px]"
+              className="absolute -inset-10 transition-transform duration-500 ease-out bg-cover bg-center"
               style={{
                 backgroundImage: `url(${backdropUrl})`,
-                transform: `translate3d(${mouse.x * -15}px, ${mouse.y * -15}px, 0) scale(1.05)`,
+                transform: `translate3d(${mouse.x * -30}px, ${mouse.y * -30}px, 0) scale(1.08)`,
               }}
             />
 
-            {/* Layer 3: Centered Watermark / Emblem Hero Layer (Flawless for logos, badges & wallpapers) */}
-            <div
-              className="absolute inset-0 flex items-center justify-center transition-transform duration-500 ease-out pointer-events-none"
-              style={{
-                transform: `translate3d(${mouse.x * -32}px, ${mouse.y * -32}px, 0)`,
-              }}
-            >
-              <img
-                src={backdropUrl}
-                alt="Login Backdrop"
-                className="max-h-[82vh] max-w-[85vw] object-contain opacity-35 dark:opacity-30 drop-shadow-[0_20px_50px_rgba(0,0,0,0.3)] select-none"
-              />
-            </div>
+            {/* Layer 3: Contrast Protection Overlay (Keeps text crystal clear while leaving image bold) */}
+            <div className="absolute inset-0 bg-slate-900/10 dark:bg-black/35 backdrop-blur-[1px]" />
 
-            {/* Layer 4: Contrast Protection Overlay */}
-            <div className="absolute inset-0 bg-slate-900/5 dark:bg-black/30" />
-
-            {/* Layer 5: Interactive Mouse Spotlight / Luminous Sheen across the image */}
+            {/* Layer 4: Interactive Mouse Spotlight / Luminous Sheen across the image */}
             <div
-              className="absolute inset-0 transition-opacity duration-300 pointer-events-none"
+              className="absolute inset-0 transition-opacity duration-300"
               style={{
-                background: `radial-gradient(circle 650px at ${mouse.percentX}% ${mouse.percentY}%, rgba(255, 255, 255, 0.25), transparent 70%)`,
+                background: `radial-gradient(circle 650px at ${mouse.percentX}% ${mouse.percentY}%, rgba(255, 255, 255, 0.22), transparent 70%)`,
                 mixBlendMode: 'overlay',
               }}
             />
@@ -223,7 +209,7 @@ export function StaffLoginPage() {
           </div>
         )}
 
-        {/* Layer 6: Subtle Micro Tech Grid Texture */}
+        {/* Layer 5: Subtle Micro Tech Grid Texture */}
         <div
           className="absolute inset-0 opacity-[0.035] dark:opacity-[0.06]"
           style={{
@@ -277,14 +263,12 @@ export function StaffLoginPage() {
 
           {/* Top Brand & Logo */}
           <div className="relative z-10">
-            {staffLogo ? (
-              <div className="inline-flex items-center justify-center rounded-2xl bg-white/95 dark:bg-white/90 p-2.5 shadow-lg shadow-blue-950/25 ring-1 ring-white/60">
-                <img
-                  src={staffLogo}
-                  alt={db.settings.helpdeskName || 'osTicket'}
-                  className="h-12 w-auto max-w-[12rem] object-contain drop-shadow-sm"
-                />
-              </div>
+            {staffLogoUrl ? (
+              <img
+                src={staffLogoUrl}
+                alt={db.settings.helpdeskName || 'osTicket'}
+                className="h-14 w-auto max-w-[13rem] object-contain drop-shadow-md"
+              />
             ) : (
               <DefaultAgentBadge />
             )}
@@ -359,65 +343,56 @@ export function StaffLoginPage() {
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
                       </svg>
                     ) : (
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                       </svg>
                     )}
                   </button>
                 </div>
               </div>
 
-              {/* Sign In Button */}
+              {/* Submit button */}
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold py-3 px-4 text-sm transition duration-150 shadow-md shadow-blue-500/25 disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold py-3 text-sm shadow-md shadow-blue-500/25 transition disabled:opacity-60 cursor-pointer"
               >
-                {submitting ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                    </svg>
-                    Signing in…
-                  </>
-                ) : (
-                  'Sign in'
-                )}
+                {submitting ? 'Signing in…' : 'Sign in'}
               </button>
-
-              {/* Divider */}
-              <div className="relative my-4 flex items-center justify-center">
-                <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-                <span className="bg-white dark:bg-[#0c1220] px-3 text-xs text-slate-400 absolute uppercase tracking-wider">
-                  or
-                </span>
-              </div>
-
-              {/* Footer Links */}
-              <div className="flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <Link
-                  to="/forgot-password"
-                  className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  Forgot password?
-                </Link>
-                <span>·</span>
-                <Link
-                  to="/"
-                  className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                >
-                  Client portal
-                </Link>
-              </div>
             </form>
+
+            {/* Divider */}
+            <div className="relative flex items-center justify-center my-6">
+              <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+              <span className="absolute bg-white dark:bg-[#0c1220] px-3 text-xs text-slate-400">
+                or
+              </span>
+            </div>
+
+            {/* Links */}
+            <div className="text-center text-xs sm:text-sm font-medium">
+              <Link
+                to="/scp/login/pwreset"
+                className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition"
+              >
+                Forgot password?
+              </Link>
+              <span className="text-slate-300 dark:text-slate-700 mx-2">·</span>
+              <Link
+                to="/"
+                className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition"
+              >
+                Client portal
+              </Link>
+            </div>
           </div>
         </div>
+
       </div>
     </div>
   )

@@ -37,29 +37,29 @@ export function ClientLayout({ children }: { children: ReactNode }) {
   }
   const count = useMemo(() => (user?.role === 'client' ? ticketsForUser(user.id).length : 0), [user, db])
   const isClient = user?.role === 'client'
-  const clientLogo = useLogo('client')
+  const clientLogoUrl = useLogo('client')
 
   useEffect(() => {
     setOpen(false)
   }, [location.pathname])
 
   return (
-    <div className="min-h-dvh bg-paper text-ink-800">
+    <div className="flex min-h-dvh flex-col bg-paper text-ink-800">
       <header className="sticky top-0 z-40 bg-brand-700 pt-[env(safe-area-inset-top)] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <NavLink to="/" className="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
-            {clientLogo ? (
+            {clientLogoUrl ? (
               <img
-                src={clientLogo}
-                alt={db.settings.helpdeskName || 'osTicket'}
+                src={clientLogoUrl}
+                alt={db.settings.helpdeskName || 'IT Ticket Management System'}
                 className="h-9 w-auto max-w-[10rem] shrink-0 object-contain"
               />
             ) : (
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15 text-lg">✉</span>
             )}
             <span className="truncate">
-              {db.settings.helpdeskName || 'osTicket'}
+              {db.settings.helpdeskName || 'IT Ticket Management System'}
               <span className="hidden text-blue-100 sm:inline"> · {db.settings.companyName}</span>
             </span>
             </NavLink>
@@ -212,9 +212,9 @@ export function ClientLayout({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">{children}</main>
       <footer className="border-t border-line bg-surface px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-sm text-ink-600">
-        Powered by a React rebuild of osTicket · Ctrl/⌘ K to search · Demo data stays in your browser
+        Powered by Ethiopian Customs Commission Develpoed by Customs Technology Development Directorate · Ctrl/⌘ K to search 
       </footer>
     </div>
   )

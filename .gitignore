@@ -7,6 +7,8 @@ _ref
 node_modules/
 dist/
 build/
+.env
+env
 
 server/data/*.json
 server/data/*.tmp

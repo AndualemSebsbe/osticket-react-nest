@@ -47,7 +47,7 @@ export function StaffLayout() {
   const [navQ, setNavQ] = useState('')
   const isAdmin = user?.role === 'admin'
   const inAdmin = location.pathname.startsWith('/scp/admin')
-  const staffLogo = useLogo('staff')
+  const staffLogoUrl = useLogo('staff')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     agent: !inAdmin,
     admin: inAdmin,
@@ -105,10 +105,10 @@ export function StaffLayout() {
     <>
       <div className="mb-4 flex items-start justify-between gap-2">
         <NavLink to="/scp" className="flex min-w-0 items-center gap-2 font-semibold text-white" end>
-          {staffLogo ? (
+          {staffLogoUrl ? (
             <img
-              src={staffLogo}
-              alt={db.settings.helpdeskName || 'osTicket'}
+              src={staffLogoUrl}
+              alt={db.settings.helpdeskName || 'IT Ticket Management System'}
               className="h-9 w-auto max-w-[9rem] shrink-0 object-contain"
             />
           ) : (
@@ -116,7 +116,7 @@ export function StaffLayout() {
           )}
           <span className="leading-tight">
             Staff control panel
-            <span className="block text-xs font-normal text-slate-400">osTicket</span>
+            <span className="block text-xs font-normal text-slate-400">{db.settings.helpdeskName || 'IT Ticket Management System'}</span>
           </span>
         </NavLink>
         <button

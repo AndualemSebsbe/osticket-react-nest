@@ -10,7 +10,7 @@ export function LoginPage() {
   const { loginClient } = useAuth()
   const navigate = useNavigate()
   const [error, setError] = useState('')
-  const clientLogo = useLogo('client')
+  const clientLogoUrl = useLogo('client')
   const db = useDb()
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -27,16 +27,16 @@ export function LoginPage() {
   return (
     <div className="mx-auto grid max-w-3xl gap-8 lg:grid-cols-2">
       <div>
-        {clientLogo ? (
+        {clientLogoUrl ? (
           <img
-            src={clientLogo}
-            alt={db.settings.helpdeskName || 'osTicket'}
+            src={clientLogoUrl}
+            alt={db.settings.helpdeskName || 'IT Ticket Management System'}
             className="mb-4 h-12 w-auto max-w-[14rem] object-contain"
           />
         ) : null}
         <h1 className="text-2xl font-semibold">Sign in</h1>
         <p className="mt-2 text-sm text-ink-600">
-          Register for an account to track every ticket in one place. Guests can still open a ticket or check status.
+          Register for an account to track every ticket in one place. Sign in users can open a ticket or check status.
         </p>
         <p className="mt-4 text-sm text-ink-600">
           I am an agent — <Link to="/scp/login" className="font-medium text-brand-600">sign in here</Link>
