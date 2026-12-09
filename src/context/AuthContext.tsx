@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiRequestError, apiClientLogin, apiCurrentSession, apiLogout, apiStaffLogin } from '../lib/api'
-import { accountSessionToken, currentUser, establishApiSession, hydrateAppStateFromApi, hydrateAssignableStaffFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
+import { accountSessionToken, currentUser, establishApiSession, hydrateAppStateFromApi, hydrateAssignableStaffFromApi, hydratePublicAppStateFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
 import type { User } from '../types'
 
 interface AuthValue {
@@ -10,6 +10,7 @@ interface AuthValue {
   loginClient: (email: string, password: string) => Promise<{ user?: User; error?: string }>
   register: (input: { name: string; email: string; password: string; phone?: string; employeeId?: string; branchId?: string }) => Promise<User>
   logout: () => void
+  updateUser: (patch: Partial<User>) => void
 }
 
 const AuthContext = createContext<AuthValue | null>(null)
@@ -34,7 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const token = accountSessionToken() || ''
           if (result.role === 'agent' || result.role === 'admin') await hydrateAssignableStaffFromApi(token)
           await hydrateTicketsFromApi(token)
-          await hydrateAppStateFromApi(token, result.role)
+          if (result.role === 'client') await hydratePublicAppStateFromApi()
+          else await hydrateAppStateFromApi(token, result.role)
           if (result.role === 'agent' || result.role === 'admin') await hydrateTasksFromApi(token)
         } catch (error) {
           // A failed data refresh does not mean the signed-in account is invalid.
@@ -58,14 +60,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     void validate()
-    const unsubscribe = subscribe(() => setUser(currentUser()))
+    const unsubscribe = subscribe(() => {
+      const current = currentUser()
+      setUser(current ? { ...current } : null)
+    })
     const timer = window.setInterval(() => { void validate() }, 60_000)
     return () => { alive = false; unsubscribe(); window.clearInterval(timer) }
   }, [])
 
+  const updateUser = (patch: Partial<User>) => {
+    setUser((prev) => (prev ? { ...prev, ...patch } : null))
+  }
+
   const value = useMemo<AuthValue>(
     () => ({
       user,
+      updateUser,
       ready,
       login: async (email, password) => {
         console.info('[staff-login] starting API sign-in', { identifierProvided: Boolean(email.trim()), passwordProvided: Boolean(password) })
@@ -111,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             try {
               const token = accountSessionToken() || ''
               await hydrateTicketsFromApi(token)
-              await hydrateAppStateFromApi(token, 'client')
+              await hydratePublicAppStateFromApi()
             } catch (error) {
               console.warn('[helpdesk initial ticket refresh]', error instanceof Error ? error.message : error)
             }

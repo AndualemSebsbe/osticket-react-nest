@@ -34,6 +34,11 @@ export class CompanyController {
 export class CompanyPublicController {
   constructor(@Inject(CompanyService) private readonly company: CompanyService) {}
 
+  @Get('branding')
+  async branding() {
+    return this.company.getPublicBranding();
+  }
+
   @Get('files/:id')
   async file(@Param('id') id: string, @Res() res: any) {
     const file = await this.company.getFile(id);
@@ -41,11 +46,5 @@ export class CompanyPublicController {
     res.setHeader('content-disposition', 'inline; filename="' + file.name.replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
     res.setHeader('cache-control', 'public, max-age=86400');
     return res.send(file.data);
-  }
-
-  /** Public branding endpoint – returns active logo / backdrop IDs without auth. */
-  @Get('branding')
-  async branding() {
-    return this.company.getPublicBranding();
   }
 }
