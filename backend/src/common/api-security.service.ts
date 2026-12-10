@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieOptions } from './session.constants';
+import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieMaxAgeMs, sessionCookieOptions } from './session.constants';
 
 export type AccountRole = 'client' | 'agent' | 'admin';
 export type Session = {
@@ -14,17 +14,28 @@ export type Session = {
 };
 type StoredSession = { email?: string; role?: AccountRole; userId?: string; sessionVersion?: number };
 
-const DEFAULT_SESSION_TIMEOUT_MINUTES = 30;
+// Match the persistent cookie lifetime that the previous token-based sessions
+// used. A 30-minute default silently signed agents out whenever a tab was left
+// in the background (or the machine slept), which looked like random logouts.
+// Administrators can still shorten this with ost_config.core.*_session_timeout.
 const MAX_SESSION_TIMEOUT_MS = 30 * 24 * 60 * 60 * 1000;
 
-function configNumber(value: unknown, fallback: number) {
-  if (value === null || value === undefined) return fallback;
+function defaultSessionTimeoutMs() {
+  return Math.min(sessionCookieMaxAgeMs(), MAX_SESSION_TIMEOUT_MS);
+}
+
+/** Returns minutes, `0` for "never idle out", or the fallback when unset/invalid. */
+function configMinutes(value: unknown, fallbackMinutes: number) {
+  if (value === null || value === undefined) return fallbackMinutes;
   let parsed: unknown = value;
   if (typeof value === 'string') {
     try { parsed = JSON.parse(value); } catch { parsed = value; }
   }
   const number = Number(parsed);
-  return Number.isFinite(number) && number > 0 ? number : fallback;
+  if (!Number.isFinite(number)) return fallbackMinutes;
+  // osTicket documents 0 as "disable the idle timeout".
+  if (number <= 0) return 0;
+  return number;
 }
 
 @Injectable()
@@ -63,8 +74,9 @@ export class ApiSecurityService {
     const cached = this.ttlCache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
     const row = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key } } }).catch(() => null);
-    const minutes = configNumber(row?.value, DEFAULT_SESSION_TIMEOUT_MINUTES);
-    const value = Math.min(minutes * 60_000, MAX_SESSION_TIMEOUT_MS);
+    const fallbackMinutes = defaultSessionTimeoutMs() / 60_000;
+    const minutes = configMinutes(row?.value, fallbackMinutes);
+    const value = minutes <= 0 ? MAX_SESSION_TIMEOUT_MS : Math.min(minutes * 60_000, MAX_SESSION_TIMEOUT_MS);
     this.ttlCache.set(key, { value, expiresAt: Date.now() + 60_000 });
     return value;
   }
@@ -126,20 +138,24 @@ export class ApiSecurityService {
 
     const timeoutMs = await this.sessionTimeoutMs(data.role);
     const nextExpire = new Date(now.getTime() + timeoutMs);
-    // Sliding expiration: update at most once per minute to avoid a write on
-    // every request while keeping active sessions alive.
-    const shouldSlide = !row.session_updated || now.getTime() - row.session_updated.getTime() > 60_000;
+    // Sliding expiration: refresh the stored expiry while the client is active.
+    // Throttle the write, but never wait longer than a quarter of the configured
+    // timeout so a deliberately short idle setting can still be kept alive.
+    const slideEveryMs = Math.min(60_000, Math.max(5_000, Math.floor(timeoutMs / 4)));
+    const shouldSlide = !row.session_updated || now.getTime() - row.session_updated.getTime() >= slideEveryMs;
+    let expiresAt = currentExpire.getTime();
     if (shouldSlide) {
-      await this.prisma.session.update({
+      const updated = await this.prisma.session.update({
         where: { session_id: id },
         data: { session_expire: nextExpire, session_updated: now },
-      }).catch(() => undefined);
+      }).then(() => true).catch(() => false);
+      if (updated) expiresAt = nextExpire.getTime();
     }
 
     return {
       email: data.email.toLowerCase(),
       sessionVersion: Number(data.sessionVersion || 0),
-      expiresAt: (shouldSlide ? nextExpire : currentExpire).getTime(),
+      expiresAt,
       role: data.role,
       userId: data.userId,
       sessionId: id,

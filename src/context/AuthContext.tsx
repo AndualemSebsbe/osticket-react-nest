@@ -22,7 +22,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true
+    let inFlight = false
     const validate = async () => {
+      if (inFlight) return
+      inFlight = true
       const revision = authRevision.current
       const saved = currentUser()
       try {
@@ -30,10 +33,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // signed-in browser after a reload even if localStorage was cleared.
         const result = await apiCurrentSession()
         if (revision !== authRevision.current) return
-        const next = establishApiSession(result.user)
+        // The /auth/session payload carries the role at the top level, not in
+        // `user`. Pass it through explicitly: otherwise establishApiSession()
+        // treats a staff account as a client for one render, which makes
+        // StaffShell redirect to the login route and then bounce to the
+        // dashboard on the next tick.
+        const next = establishApiSession({ ...result.user, role: result.role })
         try {
           const token = accountSessionToken() || ''
-          if (result.role === 'agent' || result.role === 'admin') await hydrateAssignableStaffFromApi(token)
+          if (result.role === 'agent' || result.role === 'admin') await hydrateAssignableStaffFromApi(token, { id: result.user.id, email: result.user.email, role: result.role })
           await hydrateTicketsFromApi(token)
           if (result.role === 'client') await hydratePublicAppStateFromApi()
           else await hydrateAppStateFromApi(token, result.role)
@@ -56,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (alive) setUser(saved)
         }
       } finally {
+        inFlight = false
         if (alive && revision === authRevision.current) setReady(true)
       }
     }
@@ -65,7 +74,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(current ? { ...current } : null)
     })
     const timer = window.setInterval(() => { void validate() }, 60_000)
-    return () => { alive = false; unsubscribe(); window.clearInterval(timer) }
+    // Browsers freeze/throttle background tabs, so re-check as soon as the tab
+    // becomes visible again instead of waiting for the next interval.
+    const revalidate = () => { if (document.visibilityState === 'visible') void validate() }
+    document.addEventListener('visibilitychange', revalidate)
+    window.addEventListener('focus', revalidate)
+    window.addEventListener('online', revalidate)
+    return () => {
+      alive = false
+      unsubscribe()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', revalidate)
+      window.removeEventListener('focus', revalidate)
+      window.removeEventListener('online', revalidate)
+    }
   }, [])
 
   const updateUser = (patch: Partial<User>) => {
@@ -90,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void (async () => {
             try {
               const token = accountSessionToken() || ''
-              await hydrateAssignableStaffFromApi(token)
+              await hydrateAssignableStaffFromApi(token, { id: result.user.id, email: result.user.email, role: result.user.role })
               console.info('[staff-login] staff directory loaded')
               await hydrateTicketsFromApi(token)
               console.info('[staff-login] ticket data loaded')
