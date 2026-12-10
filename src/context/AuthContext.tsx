@@ -22,10 +22,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true
-    let inFlight = false
+    let lastCheckedAt = 0
     const validate = async () => {
-      if (inFlight) return
-      inFlight = true
+      lastCheckedAt = Date.now()
       const revision = authRevision.current
       const saved = currentUser()
       try {
@@ -33,15 +32,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // signed-in browser after a reload even if localStorage was cleared.
         const result = await apiCurrentSession()
         if (revision !== authRevision.current) return
-        // The /auth/session payload carries the role at the top level, not in
-        // `user`. Pass it through explicitly: otherwise establishApiSession()
-        // treats a staff account as a client for one render, which makes
-        // StaffShell redirect to the login route and then bounce to the
-        // dashboard on the next tick.
+        // The role lives next to the user in the API response. Passing only the
+        // user object would fall back to the client branch and briefly demote a
+        // signed-in agent/admin to a client record on every revalidation.
         const next = establishApiSession({ ...result.user, role: result.role })
         try {
           const token = accountSessionToken() || ''
-          if (result.role === 'agent' || result.role === 'admin') await hydrateAssignableStaffFromApi(token, { id: result.user.id, email: result.user.email, role: result.role })
+          if (result.role === 'agent' || result.role === 'admin') {
+            await hydrateAssignableStaffFromApi(token, { id: result.user.id, email: result.user.email, role: result.role })
+          }
           await hydrateTicketsFromApi(token)
           if (result.role === 'client') await hydratePublicAppStateFromApi()
           else await hydrateAppStateFromApi(token, result.role)
@@ -74,19 +73,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(current ? { ...current } : null)
     })
     const timer = window.setInterval(() => { void validate() }, 60_000)
-    // Browsers freeze/throttle background tabs, so re-check as soon as the tab
-    // becomes visible again instead of waiting for the next interval.
-    const revalidate = () => { if (document.visibilityState === 'visible') void validate() }
-    document.addEventListener('visibilitychange', revalidate)
-    window.addEventListener('focus', revalidate)
-    window.addEventListener('online', revalidate)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && currentUser() && Date.now() - lastCheckedAt > 15_000) {
+        void validate()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       alive = false
       unsubscribe()
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', revalidate)
-      window.removeEventListener('focus', revalidate)
-      window.removeEventListener('online', revalidate)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 
@@ -101,10 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       login: async (email, password) => {
         console.info('[staff-login] starting API sign-in', { identifierProvided: Boolean(email.trim()), passwordProvided: Boolean(password) })
+        // Invalidate any in-flight mount validation so a stale 401 cannot clear
+        // the session cookie/local session that this login is about to establish.
+        authRevision.current += 1
         try {
           const result = await apiStaffLogin(email, password)
           console.info('[staff-login] API accepted credentials', { userId: result.user.id, role: result.user.role })
-          authRevision.current += 1
           const next = establishApiSession(result.user)
           setReady(true)
           console.info('[staff-login] browser session stored', { userId: next.id, role: next.role })
@@ -112,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void (async () => {
             try {
               const token = accountSessionToken() || ''
-              await hydrateAssignableStaffFromApi(token, { id: result.user.id, email: result.user.email, role: result.user.role })
+              await hydrateAssignableStaffFromApi(token, { id: next.id, email: next.email, role: next.role })
               console.info('[staff-login] staff directory loaded')
               await hydrateTicketsFromApi(token)
               console.info('[staff-login] ticket data loaded')
@@ -131,6 +130,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
       loginClient: async (email, password) => {
+        // Invalidate any in-flight mount validation so a stale 401 cannot clear
+        // the session cookie/local session that this login is about to establish.
+        authRevision.current += 1
         try {
           const result = await apiClientLogin(email, password)
           if (result.found) {
@@ -139,6 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (result.status === 'disabled') return { error: 'This client account is disabled. Contact the help desk administrator.' }
             if (result.status !== 'approved' || !result.user) return { error: 'The account service could not verify this account.' }
             const next = establishApiSession({ ...result.user, role: 'client' })
+            setReady(true)
             setUser(next)
             try {
               const token = accountSessionToken() || ''
@@ -161,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return next
       },
       logout: () => {
+        authRevision.current += 1
         void apiLogout().catch((error) => console.warn('[auth-session] logout request failed', error))
         doLogout()
         setUser(null)

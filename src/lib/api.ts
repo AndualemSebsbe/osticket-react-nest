@@ -1257,6 +1257,14 @@ export interface ApiSystemSettingsValues {
   defaultStorageBk: string;
   maxFileSize: number;
   filesRequireAuth: boolean;
+  staffSessionTimeout: number;
+  clientSessionTimeout: number;
+  staffMaxLogins: number;
+  staffLoginTimeout: number;
+  clientMaxLogins: number;
+  clientLoginTimeout: number;
+  staffIpBinding: boolean;
+  clientRegistration: "public" | "closed" | "disabled";
 }
 export interface ApiSystemSettingsDepartment {
   id: string;
@@ -1278,6 +1286,7 @@ export interface ApiSystemSettingsResponse {
     logLevels: Array<{ value: ApiSystemLogLevel; label: string }>;
     logGracePeriods: Array<{ value: number; label: string }>;
     aclBackends: Array<{ value: string; label: string }>;
+    registrationModes?: Array<{ value: string; label: string }>;
     storageBackends: Array<{ value: string; label: string }>;
     maxFileSizes: Array<{ value: number; label: string }>;
     languages: Array<{ value: string; label: string }>;
@@ -1299,6 +1308,13 @@ export interface ApiSystemSettingsResponse {
       error: number;
       newest: string | null;
       oldest: string | null;
+      table: string;
+    };
+    sessions?: {
+      total: number;
+      active: number;
+      expired: number;
+      revoked: number;
       table: string;
     };
   };
@@ -1324,6 +1340,12 @@ export function purgeApiSystemLogs() {
 export function purgeApiExpiredLocks() {
   return request<{ deleted: number }>(
     "/admin/system-settings/purge-expired-locks",
+    { method: "POST", headers: currentSessionHeaders() },
+  );
+}
+export function purgeApiExpiredSessions() {
+  return request<{ deleted: number }>(
+    "/admin/system-settings/purge-sessions",
     { method: "POST", headers: currentSessionHeaders() },
   );
 }
@@ -1380,6 +1402,24 @@ export function apiCurrentSession() {
 }
 export function apiLogout() {
   return request<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' })
+}
+export function apiLogoutAll() {
+  return request<{ loggedOut: boolean; revoked: number }>('/auth/logout-all', { method: 'POST' })
+}
+export interface ApiAuthSessionInfo {
+  id: string;
+  current: boolean;
+  ip: string;
+  userAgent: string;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string | null;
+}
+export function listApiAuthSessions() {
+  return request<{ sessions: ApiAuthSessionInfo[] }>('/auth/sessions')
+}
+export function revokeApiAuthSession(id: string) {
+  return request<{ revoked: boolean; isCurrent: boolean }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 export function requestPasswordReset(email: string) {
   return request<{ sent: boolean }>("/auth/password-reset/request", {

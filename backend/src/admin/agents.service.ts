@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ApiSecurityService } from '../common/api-security.service';
 import { randomBytes, scryptSync } from 'node:crypto';
 
 const toStr = (v: unknown) => String(v ?? '');
@@ -41,7 +42,10 @@ export interface AgentInput {
 
 @Injectable()
 export class AgentsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
+  ) {}
 
   private async validateAssignments(deptId: string | number, roleId: string | number, deptAccess: DeptAccessInput[] = [], teams: TeamInput[] = []) {
     const primaryDept = Number(deptId);
@@ -269,8 +273,14 @@ export class AgentsService {
     }
 
     const oldExtra = parseExtra(existing.extra);
+    const shouldRevokeSessions =
+      Boolean(data.password) ||
+      data.isactive === false ||
+      (data.isadmin !== undefined && Boolean(data.isadmin) !== Boolean(existing.isadmin)) ||
+      (email !== existing.email);
     const extra = JSON.stringify({
       ...oldExtra,
+      ...(shouldRevokeSessions ? { authVersion: Number(oldExtra.authVersion || 0) + 1 } : {}),
       def_assn_role: data.usePrimaryRoleOnAssignment !== undefined ? Boolean(data.usePrimaryRoleOnAssignment) : Boolean(oldExtra.def_assn_role),
     });
     const passwd = data.password ? hashPassword(data.password) : undefined;
@@ -334,6 +344,9 @@ export class AgentsService {
   
   
     });
+    if (shouldRevokeSessions) {
+      await this.security.revokeAllForAccount('staff', staffId, existing.email || undefined);
+    }
 
     return { saved: true, id: toStr(staffId) };
   }
@@ -347,6 +360,7 @@ export class AgentsService {
       await tx.staff.delete({ where: { staff_id: staffId } });
   
     });
+    await this.security.revokeAllForAccount('staff', staffId, existing.email || undefined);
     return { deleted: true };
   }
 
@@ -357,16 +371,21 @@ export class AgentsService {
       case 'enable':
         await this.prisma.staff.updateMany({ where: { staff_id: { in: ids } }, data: { isactive: 1, updated } });
         return { updated: ids.length };
-      case 'disable':
+      case 'disable': {
+        const staffRows = await this.prisma.staff.findMany({ where: { staff_id: { in: ids } }, select: { staff_id: true, email: true } });
         await this.prisma.staff.updateMany({ where: { staff_id: { in: ids } }, data: { isactive: 0, updated } });
+        for (const row of staffRows) await this.security.revokeAllForAccount('staff', row.staff_id, row.email || undefined);
         return { updated: ids.length };
+      }
       case 'delete': {
+        const staffRows = await this.prisma.staff.findMany({ where: { staff_id: { in: ids } }, select: { staff_id: true, email: true } });
         await this.prisma.$transaction(async (tx) => {
           await tx.staffDeptAccess.deleteMany({ where: { staff_id: { in: ids } } });
           await tx.teamMember.deleteMany({ where: { staff_id: { in: ids.map(id => BigInt(id)) } } });
           await tx.staff.deleteMany({ where: { staff_id: { in: ids } } });
   
         });
+        for (const row of staffRows) await this.security.revokeAllForAccount('staff', row.staff_id, row.email || undefined);
         return { deleted: ids.length };
       }
       case 'change-department': {
@@ -391,6 +410,7 @@ export class AgentsService {
       where: { staff_id: staffId },
       data: { passwd, change_passwd: forceChange ? 1 : 0, extra, updated: now() },
     });
+    await this.security.revokeAllForAccount('staff', staffId, existing.email || undefined);
     return { updated: true };
   }
 }

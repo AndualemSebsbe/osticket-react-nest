@@ -281,9 +281,9 @@ export function clientRecordId(apiId: string) {
 
 function rekeyClientRecord(db: Database, fromId: string, toId: string) {
   if (!fromId || fromId === toId) return
-  const client = db.users.find((user) => user.role === 'client' && user.id === fromId)
-  if (!client) return
-  client.id = toId
+  const clients = db.users.filter((user) => user.role === 'client' && user.id === fromId)
+  if (!clients.length) return
+  for (const client of clients) client.id = toId
   for (const ticket of db.tickets) {
     if (ticket.userId === fromId) ticket.userId = toId
     if (ticket.collaboratorIds?.includes(fromId)) ticket.collaboratorIds = ticket.collaboratorIds.map((value) => value === fromId ? toId : value)
@@ -375,12 +375,16 @@ export function syncUserVerification(email: string, status: 'approved' | 'reject
 }
 
 export function establishApiClientSession(account: ApiClientUser, _accessToken?: string) {
-  if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
-  lastPostgresStateSnapshot = null
-  appStateHydrated = false
+  const localId = clientRecordId(String(account.id))
+  const existing = currentUser()
+  const sameAccount = existing?.role === 'client' && existing.id === localId
+  if (!sameAccount) {
+    if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
+    lastPostgresStateSnapshot = null
+    appStateHydrated = false
+  }
   const db = load()
   const email = account.email.toLowerCase()
-  const localId = clientRecordId(String(account.id))
   let user = db.users.find((item) => item.role === 'client' && item.email.toLowerCase() === email)
   if (user) {
     if (user.id !== localId) rekeyClientRecord(db, user.id, localId)
@@ -390,33 +394,64 @@ export function establishApiClientSession(account: ApiClientUser, _accessToken?:
     db.users.push(user)
   }
   save(db)
-  // The API session lives in an HTTP-only cookie; only the local profile id is
-  // kept in storage so the UI can restore the right record after a reload.
-  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id }))
+  // The API session lives in an HTTP-only cookie; only the local profile id and
+  // role are kept in storage so the UI restores the exact account after reload.
+  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id, role: 'client' }))
   emit()
   return user
 }
 
 export function establishApiStaffSession(account: ApiClientUser & { role: 'agent' | 'admin' }, _accessToken?: string) {
-  if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
-  lastPostgresStateSnapshot = null
-  appStateHydrated = false
+  const staffId = String(account.id)
+  const existing = currentUser()
+  const sameAccount = (existing?.role === 'agent' || existing?.role === 'admin') && existing.id === staffId && existing.role === account.role
+  if (!sameAccount) {
+    if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
+    lastPostgresStateSnapshot = null
+    appStateHydrated = false
+  }
   const db = load()
   const email = account.email.toLowerCase()
   let user = db.users.find((item) => (item.role === 'agent' || item.role === 'admin') && item.email.toLowerCase() === email)
-  const value: User = { id: String(account.id), name: account.name, email: account.email, phone: account.phone, title: account.title, deptId: account.deptId, roleId: account.roleId, avatar: account.avatar, password: '', role: account.role, active: true }
+  const value: User = { id: staffId, name: account.name, email: account.email, phone: account.phone, title: account.title, deptId: account.deptId, roleId: account.roleId, avatar: account.avatar, password: '', role: account.role, active: true }
   // A client record may already use this numeric id; move it aside first.
   rekeyClientRecord(db, value.id, clientRecordId(value.id))
   if (user) Object.assign(user, value)
   else { user = value; db.users.push(user) }
   save(db)
-  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id }))
+  localStorage.setItem(SESSION, JSON.stringify({ userId: user.id, role: user.role }))
   emit()
   return user
 }
 
-export function establishApiSession(account: ApiClientUser & { role: User['role'] }, accessToken?: string) {
-  if (account.role === 'agent' || account.role === 'admin') return establishApiStaffSession(account as ApiClientUser & { role: 'agent' | 'admin' }, accessToken)
+/**
+ * Resolve the role for an API account payload.
+ *
+ * Older session responses omitted `role` from the embedded user object. Falling
+ * back to "client" there silently demoted a signed-in agent/administrator on
+ * every revalidation, which looked like an automatic sign-out. Prefer the
+ * server-provided role, then an existing directory match (staff before client
+ * because the two database sequences can share numeric ids), then the current
+ * local session, and only then the client default.
+ */
+function resolveApiAccountRole(account: ApiClientUser & { role?: User['role'] }) {
+  if (account.role === 'client' || account.role === 'agent' || account.role === 'admin') return account.role
+  const email = String(account.email || '').trim().toLowerCase()
+  const db = load()
+  if (email) {
+    const staff = db.users.find((user) => (user.role === 'agent' || user.role === 'admin') && user.email.toLowerCase() === email)
+    if (staff) return staff.role
+    const client = db.users.find((user) => user.role === 'client' && user.email.toLowerCase() === email)
+    if (client) return client.role
+  }
+  const existing = currentUser()
+  if (existing && (existing.email.toLowerCase() === email || existing.id === String(account.id))) return existing.role
+  return 'client'
+}
+
+export function establishApiSession(account: ApiClientUser & { role?: User['role'] }, accessToken?: string) {
+  const role = resolveApiAccountRole(account)
+  if (role === 'agent' || role === 'admin') return establishApiStaffSession({ ...account, role }, accessToken)
   return establishApiClientSession(account, accessToken)
 }
 
@@ -786,12 +821,13 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       ? db.users.find((person) => person.role !== 'client' && person.email.toLowerCase() === row.assigneeEmail!.toLowerCase())
       : row.assignee ? db.users.find((person) => person.role !== 'client' && person.name.toLowerCase() === row.assignee!.toLowerCase()) : undefined
     const collaboratorIds = (row.collaborators || []).filter((person) => person.active).map((person) => {
-      let collaborator = db.users.find((item) => item.email.toLowerCase() === person.email.toLowerCase())
+      const localCollabId = person.userId ? clientRecordId(String(person.userId)) : `api-user-${person.email.toLowerCase()}`
+      let collaborator = db.users.find((item) => item.role === 'client' && item.email.toLowerCase() === person.email.toLowerCase())
       if (!collaborator) {
-        collaborator = { id: person.userId || `api-user-${person.email.toLowerCase()}`, name: person.name, email: person.email, password: '', role: 'client', active: true }
+        collaborator = { id: localCollabId, name: person.name, email: person.email, password: '', role: 'client', active: true }
         db.users.push(collaborator)
       }
-      return person.userId || collaborator.id
+      return collaborator.id
     })
     const mapped: Ticket = {
       id: row.id,

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { isIP } from 'node:net';
 import { PrismaService } from '../prisma/prisma.service';
+import { ApiSecurityService } from '../common/api-security.service';
 
 const CORE = 'core';
 const CORE_KEYS = [
@@ -33,6 +34,14 @@ const CORE_KEYS = [
   'default_storage_bk',
   'max_file_size',
   'files_req_auth',
+  'staff_session_timeout',
+  'client_session_timeout',
+  'staff_max_logins',
+  'staff_login_timeout',
+  'client_max_logins',
+  'client_login_timeout',
+  'staff_ip_binding',
+  'client_registration',
 ] as const;
 
 type CoreKey = (typeof CORE_KEYS)[number];
@@ -53,6 +62,11 @@ const ACL_BACKENDS = [
   { value: '1', label: 'All' },
   { value: '2', label: 'Client Portal' },
   { value: '3', label: 'Staff Panel' },
+];
+const REGISTRATION_MODES = [
+  { value: 'public', label: 'Public — Anyone can register' },
+  { value: 'closed', label: 'Private — Only agents/admins create accounts' },
+  { value: 'disabled', label: 'Disabled — Registration closed' },
 ];
 const STORAGE_BACKENDS = [{ value: 'D', label: 'Database (ost_file / ost_file_chunk)' }];
 const MAX_FILE_SIZES = [
@@ -198,7 +212,10 @@ function validateAcl(value: string) {
 
 @Injectable()
 export class SystemSettingsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
+  ) {}
 
   private stamp() {
     return new Date();
@@ -237,7 +254,7 @@ export class SystemSettingsService {
 
   private async stats() {
     const now = new Date();
-    const [files, attachments, chunks, locks, expiredLocks, logs, logGroups, newestLog, oldestLog] = await Promise.all([
+    const [files, attachments, chunks, locks, expiredLocks, logs, logGroups, newestLog, oldestLog, sessions] = await Promise.all([
       this.prisma.file.aggregate({ _count: { _all: true }, _sum: { size: true } }),
       this.prisma.attachment.count(),
       this.prisma.fileChunk.count(),
@@ -247,6 +264,7 @@ export class SystemSettingsService {
       this.prisma.syslog.groupBy({ by: ['log_type'], _count: { _all: true } }),
       this.prisma.syslog.findFirst({ orderBy: { created: 'desc' }, select: { created: true } }),
       this.prisma.syslog.findFirst({ orderBy: { created: 'asc' }, select: { created: true } }),
+      this.security.getSessionStats(),
     ]);
     const byType = new Map(logGroups.map((group) => [String(group.log_type).toLowerCase(), group._count._all]));
     return {
@@ -272,6 +290,7 @@ export class SystemSettingsService {
         oldest: oldestLog?.created ? oldestLog.created.toISOString() : null,
         table: 'ost_syslog',
       },
+      sessions,
     };
   }
 
@@ -329,6 +348,16 @@ export class SystemSettingsService {
       defaultStorageBk: config.get('default_storage_bk') || 'D',
       maxFileSize: intValue(config.get('max_file_size'), 1048576),
       filesRequireAuth: boolValue(config.get('files_req_auth'), true),
+      staffSessionTimeout: intValue(config.get('staff_session_timeout'), 30),
+      clientSessionTimeout: intValue(config.get('client_session_timeout'), 30),
+      staffMaxLogins: intValue(config.get('staff_max_logins'), 4),
+      staffLoginTimeout: intValue(config.get('staff_login_timeout'), 2),
+      clientMaxLogins: intValue(config.get('client_max_logins'), 4),
+      clientLoginTimeout: intValue(config.get('client_login_timeout'), 2),
+      staffIpBinding: boolValue(config.get('staff_ip_binding'), false),
+      clientRegistration: (['public', 'closed', 'disabled'].includes(String(config.get('client_registration') || legacy.registrationMode || '').toLowerCase())
+        ? String(config.get('client_registration') || legacy.registrationMode).toLowerCase()
+        : 'public') as 'public' | 'closed' | 'disabled',
     };
 
     return {
@@ -340,6 +369,7 @@ export class SystemSettingsService {
         logLevels: LOG_LEVELS.map(({ value, label }) => ({ value, label })),
         logGracePeriods: LOG_GRACE_PERIODS,
         aclBackends: ACL_BACKENDS,
+        registrationModes: REGISTRATION_MODES,
         storageBackends: STORAGE_BACKENDS,
         maxFileSizes: MAX_FILE_SIZES,
         languages: LANGUAGE_CODES.map((code) => ({ value: code, label: languageLabel(code) })),
@@ -476,6 +506,56 @@ export class SystemSettingsService {
       values.maxFileSize = size;
     }
     if (has('filesRequireAuth')) values.filesRequireAuth = boolValue(input.filesRequireAuth, true);
+    if (has('staffSessionTimeout')) {
+      const minutes = Number(input.staffSessionTimeout);
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 43200) {
+        throw new BadRequestException('Agent Session Timeout must be a whole number from 0 to 43200 minutes.');
+      }
+      values.staffSessionTimeout = minutes;
+    }
+    if (has('clientSessionTimeout')) {
+      const minutes = Number(input.clientSessionTimeout);
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 43200) {
+        throw new BadRequestException('Client Session Timeout must be a whole number from 0 to 43200 minutes.');
+      }
+      values.clientSessionTimeout = minutes;
+    }
+    if (has('staffMaxLogins')) {
+      const attempts = Number(input.staffMaxLogins);
+      if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20) {
+        throw new BadRequestException('Agent Excessive Logins must be a whole number from 1 to 20 attempts.');
+      }
+      values.staffMaxLogins = attempts;
+    }
+    if (has('staffLoginTimeout')) {
+      const minutes = Number(input.staffLoginTimeout);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
+        throw new BadRequestException('Agent Lockout Duration must be a whole number from 1 to 60 minutes.');
+      }
+      values.staffLoginTimeout = minutes;
+    }
+    if (has('clientMaxLogins')) {
+      const attempts = Number(input.clientMaxLogins);
+      if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20) {
+        throw new BadRequestException('Client Excessive Logins must be a whole number from 1 to 20 attempts.');
+      }
+      values.clientMaxLogins = attempts;
+    }
+    if (has('clientLoginTimeout')) {
+      const minutes = Number(input.clientLoginTimeout);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
+        throw new BadRequestException('Client Lockout Duration must be a whole number from 1 to 60 minutes.');
+      }
+      values.clientLoginTimeout = minutes;
+    }
+    if (has('staffIpBinding')) values.staffIpBinding = boolValue(input.staffIpBinding, false);
+    if (has('clientRegistration')) {
+      const mode = stringValue(input.clientRegistration).trim().toLowerCase();
+      if (!['public', 'closed', 'disabled'].includes(mode)) {
+        throw new BadRequestException('Choose a valid client registration method.');
+      }
+      values.clientRegistration = mode;
+    }
 
     validateUrl(values.helpdeskUrl);
     if (!String(values.helpdeskTitle || '').trim()) throw new BadRequestException('Helpdesk Name/Title is required.');
@@ -521,6 +601,14 @@ export class SystemSettingsService {
       default_storage_bk: values.defaultStorageBk,
       max_file_size: String(values.maxFileSize),
       files_req_auth: values.filesRequireAuth ? '1' : '0',
+      staff_session_timeout: String(values.staffSessionTimeout),
+      client_session_timeout: String(values.clientSessionTimeout),
+      staff_max_logins: String(values.staffMaxLogins),
+      staff_login_timeout: String(values.staffLoginTimeout),
+      client_max_logins: String(values.clientMaxLogins),
+      client_login_timeout: String(values.clientLoginTimeout),
+      staff_ip_binding: values.staffIpBinding ? '1' : '0',
+      client_registration: values.clientRegistration,
     };
 
     const stamp = this.stamp();
@@ -531,6 +619,7 @@ export class SystemSettingsService {
         update: { value: stored[key], updated: stamp },
       })),
     );
+    this.security.invalidateConfigCache();
 
     return this.getSettings();
   }
@@ -548,5 +637,9 @@ export class SystemSettingsService {
   async purgeExpiredLocks() {
     const result = await this.prisma.lock.deleteMany({ where: { expire: { lt: this.stamp() } } });
     return { deleted: result.count };
+  }
+
+  async purgeExpiredSessions() {
+    return this.security.purgeExpiredSessions();
   }
 }

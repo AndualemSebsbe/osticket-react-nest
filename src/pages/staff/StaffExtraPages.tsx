@@ -5,6 +5,7 @@ import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
+import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
 import { useAuth } from '../../context/AuthContext'
 import { useDialogs } from '../../context/DialogContext'
 import {
@@ -1217,6 +1218,7 @@ export function StaffProfilePage() {
           <button className={btnPrimary}>Save profile</button>
         </form>
       </Card>
+      <ActiveSessionsPanel />
     </div>
   )
 }
