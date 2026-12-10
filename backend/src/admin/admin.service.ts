@@ -272,9 +272,16 @@ export class AdminService {
   }
 
   async slaOptions() {
-    const [slas, schedules] = await Promise.all([this.prisma.sla.findMany({ orderBy: { name: 'asc' } }), this.prisma.schedule.findMany({ orderBy: { name: 'asc' } })]);
+    const [slas, schedules, defaultConfig, legacyConfig] = await Promise.all([
+      this.prisma.sla.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.schedule.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'default_schedule' } } }).catch(() => null),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'schedule_id' } } }).catch(() => null),
+    ]);
     const scheduleViews = schedules.map(x => ({ id: String(x.id), name: x.name, timezone: x.timezone || 'UTC', description: x.description || '' }));
-    return { slas: slas.map(x => this.slaView(x, scheduleViews)), schedules: scheduleViews };
+    const configured = String(defaultConfig?.value || legacyConfig?.value || '0');
+    const defaultScheduleId = scheduleViews.some(x => x.id === configured) ? configured : '0';
+    return { slas: slas.map(x => this.slaView(x, scheduleViews)), schedules: scheduleViews, defaultScheduleId };
   }
 
   private async saveSla(data: any, rawId?: string) {

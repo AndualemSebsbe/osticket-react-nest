@@ -454,6 +454,7 @@ export function AdminSlasPage() {
   const { confirm } = useDialogs()
   const [slas, setSlas] = useState<ApiSlaPlan[]>([])
   const [schedules, setSchedules] = useState<Array<{ id: string; name: string; timezone: string; description: string }>>([])
+  const [defaultScheduleId, setDefaultScheduleId] = useState('0')
   const [editing, setEditing] = useState<ApiSlaPlan | 'new' | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -462,7 +463,7 @@ export function AdminSlasPage() {
 
   async function refresh() {
     if (!token) { setError('Administrator session expired. Sign in again.'); setLoading(false); return }
-    try { const result = await listApiSlaPlans(token); setSlas(result.slas); setSchedules(result.schedules); setError('') }
+    try { const result = await listApiSlaPlans(token); setSlas(result.slas); setSchedules(result.schedules); setDefaultScheduleId(result.defaultScheduleId || '0'); setError('') }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not load SLA plans from PostgreSQL.') }
     finally { setLoading(false) }
   }
@@ -493,7 +494,7 @@ export function AdminSlasPage() {
     {editing ? <Card className="mb-6"><h2 className="mb-4 font-semibold">{editing === 'new' ? 'Add new SLA plan' : 'Edit SLA plan'}</h2><form onSubmit={event => void save(event)} className="grid gap-4 sm:grid-cols-2">
       <Field label="Name"><input name="name" required maxLength={64} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
       <Field label="Grace period (hours)"><input name="graceHours" type="number" min="0" max="87600" step="1" required defaultValue={editing === 'new' ? 24 : editing.graceHours} className={inputClass} /><span className="text-xs text-ink-500">Hours before an open ticket becomes overdue.</span></Field>
-      <Field label="Schedule"><select name="scheduleId" defaultValue={editing === 'new' ? '0' : editing.scheduleId} className={inputClass}><option value="0">No schedule</option>{schedules.map(item => <option key={item.id} value={item.id}>{item.name}{item.timezone ? ' (' + item.timezone + ')' : ''}</option>)}</select></Field>
+      <Field label="Schedule"><select name="scheduleId" defaultValue={editing === 'new' ? defaultScheduleId : editing.scheduleId} className={inputClass}><option value="0">No schedule</option>{schedules.map(item => <option key={item.id} value={item.id}>{item.name}{item.timezone ? ' (' + item.timezone + ')' : ''}</option>)}</select></Field>
       <Field label="Status"><select name="active" defaultValue={editing === 'new' || editing.active ? 'on' : 'off'} className={inputClass}><option value="on">Active</option><option value="off">Disabled</option></select></Field>
       <Field label="Transient"><input name="transient" type="checkbox" defaultChecked={editing !== 'new' && editing.transient} className="h-4 w-4" /><span className="text-xs text-ink-500">Allow a non-transient SLA to replace this plan when department or help topic changes.</span></Field>
       <Field label="Ticket overdue alerts"><input name="disableAlerts" type="checkbox" defaultChecked={editing !== 'new' && editing.disableAlerts} className="h-4 w-4" /><span className="text-xs text-ink-500">Disable overdue alert notices to staff for tickets on this plan.</span></Field>
