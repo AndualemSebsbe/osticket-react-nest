@@ -15,7 +15,13 @@ function verifyPassword(encoded: string | null | undefined, password: string) {
   const expected = Buffer.from(stored, 'base64url'), actual = scryptSync(password, Buffer.from(salt, 'base64url'), expected.length);
   return expected.length > 0 && actual.length === expected.length && timingSafeEqual(actual, expected);
 }
-function clientStatus(role: AccountRole, accountStatus: bigint | number, verification: string) { return role === 'client' ? verification : Number(accountStatus) ? 'approved' : 'disabled'; }
+function clientStatus(role: AccountRole, accountStatus: bigint | number, verification: string) {
+  if (role === 'client') {
+    if (verification === 'pending' || verification === 'rejected') return verification;
+    return Number(accountStatus) === 0 ? 'disabled' : 'approved';
+  }
+  return Number(accountStatus) ? 'approved' : 'disabled';
+}
 
 @Injectable()
 export class AuthService {
@@ -120,11 +126,77 @@ export class AuthService {
     return { found: true as const, authenticated: true as const, status: profile.status, role: profile.role, sessionVersion: profile.sessionVersion, user: profile.user };
   }
 
+  async getStaffAuthorization(staffId: number) {
+    const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
+    if (!staff || !Number(staff.isactive)) return null;
+    const [departments, deptAccess, roles] = await Promise.all([
+      this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.staffDeptAccess.findMany({ where: { staff_id: staffId } }),
+      this.prisma.role.findMany(),
+    ]);
+    const deptById = new Map(departments.map((d) => [Number(d.id), d]));
+    const roleById = new Map(roles.map((r) => [Number(r.id), r]));
+    const parseRolePerms = (raw?: string | null): string[] => {
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(String);
+        if (parsed && typeof parsed === 'object') {
+          return Object.entries(parsed).filter(([, enabled]) => Boolean(enabled)).map(([key]) => key);
+        }
+      } catch { /* ignore malformed permissions JSON */ }
+      return [];
+    };
+    const isAdmin = Boolean(Number(staff.isadmin));
+    const accessEntries: Array<{ id: string; name: string; roleId: string; roleName: string; permissions: string[]; primary: boolean }> = [];
+    const seenDepts = new Set<number>();
+    const addEntry = (deptId: number, roleId: number, primary: boolean) => {
+      if (!deptId || seenDepts.has(deptId)) return;
+      seenDepts.add(deptId);
+      const dept = deptById.get(deptId);
+      const role = roleById.get(roleId);
+      accessEntries.push({
+        id: String(deptId),
+        name: dept?.name || '',
+        roleId: String(roleId || 0),
+        roleName: role?.name || '',
+        permissions: parseRolePerms(role?.permissions),
+        primary,
+      });
+    };
+    addEntry(Number(staff.dept_id), Number(staff.role_id), true);
+    for (const access of deptAccess) addEntry(Number(access.dept_id), Number(access.role_id), false);
+    const permissions = Array.from(new Set(accessEntries.flatMap((entry) => entry.permissions)));
+    return {
+      isAdmin,
+      primaryDeptId: String(staff.dept_id || 0),
+      primaryRoleId: String(staff.role_id || 0),
+      departments: accessEntries,
+      permissions,
+    };
+  }
+
+  async clientRegistrationMode(): Promise<'public' | 'closed' | 'disabled'> {
+    const [coreRow, stateRow] = await Promise.all([
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'client_registration' } } }).catch(() => null),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_app_state', key: 'settings' } } }).catch(() => null),
+    ]);
+    let raw = coreRow?.value;
+    if (!raw && stateRow?.value) {
+      try { raw = JSON.parse(stateRow.value)?.registrationMode; } catch { /* ignore */ }
+    }
+    const mode = String(raw || '').trim().toLowerCase();
+    return mode === 'disabled' || mode === 'closed' ? mode : 'public';
+  }
+
   async loginStaff(identifier: string, password: string) {
     const result = await this.findStaff(identifier);
     if (!result) return { found: false as const };
     if (!verifyPassword(result.passwordHash, password)) return { found: true as const, authenticated: false as const };
     if (!this.security.validEmail(result.user.email)) return { found: true as const, authenticated: false as const, error: 'A valid email address must be configured for this staff account.' };
+    if (result.status === 'approved') {
+      await this.prisma.staff.update({ where: { staff_id: result.staffId }, data: { lastlogin: new Date() } }).catch(() => undefined);
+    }
     return { found: true as const, authenticated: true as const, status: result.status, role: result.role, sessionVersion: result.sessionVersion, user: result.user };
   }
 
@@ -149,6 +221,9 @@ export class AuthService {
   }
 
   async register(input: { name: string; email: string; password: string; phone?: string; employeeId?: string; branchId?: string }) {
+    const mode = await this.clientRegistrationMode();
+    if (mode === 'disabled') throw new BadRequestException('New client registrations are disabled.');
+    if (mode === 'closed') throw new BadRequestException('Registration is closed. Contact an administrator to create your account.');
     const branchId = String(input.branchId || '').trim();
     if (branchId && !/^\d+$/.test(branchId)) throw new BadRequestException('Select a valid branch.');
     const branch = branchId ? await this.prisma.branch.findFirst({ where: { id: BigInt(branchId), active: 1 } }) : null;
@@ -273,6 +348,8 @@ export class AuthService {
       await tx.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: email.toLowerCase() } }, create: { namespace: 'react_user_verification', key: email.toLowerCase(), value: status }, update: { value: status, updated: new Date() } });
       await tx.audit.create({ data: { object_type: 'U', object_id: userId, user_id: userId, data: JSON.stringify({ action: 'verification_' + status, actor: actorName, email }), ip: '127.0.0.1', timestamp: new Date() } });
     });
-    await this.notifications.notifyAccountVerification(userId, status);
+    if (status === 'rejected') {
+      await this.security.revokeAllForAccount('client', String(userId), email);
+    }
   }
 }

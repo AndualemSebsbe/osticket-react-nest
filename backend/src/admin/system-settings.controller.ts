@@ -26,4 +26,9 @@ export class SystemSettingsController {
   async purgeExpiredLocks() {
     return this.systemSettings.purgeExpiredLocks();
   }
+
+  @Post('purge-sessions')
+  async purgeExpiredSessions() {
+    return this.systemSettings.purgeExpiredSessions();
+  }
 }

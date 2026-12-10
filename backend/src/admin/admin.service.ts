@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ApiSecurityService } from '../common/api-security.service';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -10,7 +11,10 @@ const extraOf = (value?: string | null) => { try { return JSON.parse(value || '{
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(NotificationsService) private readonly notifications: NotificationsService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
+  ) {}
 
   async options() {
     const [departments, slas, priorities] = await Promise.all([
@@ -503,11 +507,22 @@ export class AdminService {
       case 'sla-plans': return this.saveSla(data, rawId);
       case 'staff': {
         const old = await this.prisma.staff.findUniqueOrThrow({ where: { staff_id: Number(rawId) } });
-        const extra = { ...extraOf(old.extra), title: data.title ?? extraOf(old.extra).title };
+        const oldExtra = extraOf(old.extra);
+        const shouldRevoke =
+          Boolean(data.password) ||
+          (data.active !== undefined && !flag(data.active)) ||
+          (data.role !== undefined && (data.role === 'admin' ? 1 : 0) !== old.isadmin) ||
+          (data.email !== undefined && String(data.email).trim().toLowerCase() !== String(old.email || '').toLowerCase());
+        const extra = {
+          ...oldExtra,
+          title: data.title ?? oldExtra.title,
+          ...(shouldRevoke ? { authVersion: Number(oldExtra.authVersion || 0) + 1 } : {}),
+        };
         const name = String(data.name || [data.firstname, data.lastname].filter(Boolean).join(' '));
         const [firstname, ...last] = name.split(' ');
         const passwd = data.password ? (() => { const salt = randomBytes(16); return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(String(data.password), salt, 64).toString('base64url'); })() : undefined;
         const s = await this.prisma.staff.update({ where: { staff_id: Number(rawId) }, data: { ...(name ? { firstname, lastname: last.join(' ') } : {}), email: data.email, phone: data.phone, dept_id: data.deptId ? Number(data.deptId) : undefined, role_id: data.roleId ? Number(data.roleId) : undefined, isactive: data.active === undefined ? undefined : flag(data.active), isadmin: data.role === undefined ? undefined : data.role === 'admin' ? 1 : 0, passwd, extra: JSON.stringify(extra), updated } });
+        if (shouldRevoke) await this.security.revokeAllForAccount('staff', s.staff_id, old.email || undefined);
         return { saved: true, id: String(s.staff_id) };
       }
       case 'directory-users': {
@@ -591,7 +606,12 @@ export class AdminService {
         });
         break;
       }
-      case 'staff': await this.prisma.staff.delete({ where: { staff_id: Number(rawId) } }); break;
+      case 'staff': {
+        const old = await this.prisma.staff.findUnique({ where: { staff_id: Number(rawId) }, select: { staff_id: true, email: true } });
+        await this.prisma.staff.delete({ where: { staff_id: Number(rawId) } });
+        if (old) await this.security.revokeAllForAccount('staff', old.staff_id, old.email || undefined);
+        break;
+      }
       case 'organizations': await this.prisma.organization.delete({ where: { id: key(rawId) } }); break;
       case 'branches': await this.prisma.branch.delete({ where: { id: key(rawId) } }); break;
       case 'help-topics': await this.prisma.helpTopic.delete({ where: { topic_id: key(rawId) } }); break;
@@ -600,6 +620,7 @@ export class AdminService {
       case 'directory-users':
       case 'users': {
         const id = key(rawId);
+        const emails = await this.prisma.userEmail.findMany({ where: { user_id: id }, select: { address: true } });
         await this.prisma.$transaction(async (tx: any) => {
           await tx.userEmail.deleteMany({ where: { user_id: id } });
           await tx.userCdata.deleteMany({ where: { user_id: id } });
@@ -608,6 +629,7 @@ export class AdminService {
           await tx.ticket.updateMany({ where: { user_id: id }, data: { user_id: BigInt(0) } });
           await tx.user.delete({ where: { id } });
         });
+        await this.security.revokeAllForAccount('client', String(id), emails[0]?.address);
         break;
       }
       default: throw new NotFoundException('Unknown admin resource.');
@@ -617,11 +639,20 @@ export class AdminService {
 
   async saveState(input: any) {
     const entries = Object.entries(input || {});
-    await this.prisma.$transaction(entries.map(([name, value]) => this.prisma.config.upsert({
+    const ops = entries.map(([name, value]) => this.prisma.config.upsert({
       where: { namespace_key: { namespace: 'react_app_state', key: name.slice(0, 64) } },
       create: { namespace: 'react_app_state', key: name.slice(0, 64), value: JSON.stringify(value) },
       update: { value: JSON.stringify(value), updated: stamp() },
-    })));
+    }));
+    const regMode = String((input?.settings as any)?.registrationMode || '').trim().toLowerCase();
+    if (['public', 'closed', 'disabled'].includes(regMode)) {
+      ops.push(this.prisma.config.upsert({
+        where: { namespace_key: { namespace: 'core', key: 'client_registration' } },
+        create: { namespace: 'core', key: 'client_registration', value: regMode, updated: stamp() },
+        update: { value: regMode, updated: stamp() },
+      }));
+    }
+    await this.prisma.$transaction(ops);
     return { updated: true };
   }
 
@@ -641,7 +672,9 @@ export class AdminService {
       this.prisma.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: email } }, create: { namespace: 'react_user_verification', key: email, value: status }, update: { value: status, updated: stamp() } }),
       ...(account ? [this.prisma.userAccount.update({ where: { user_id: row.user_id }, data: { status: status === 'approved' ? 1n : 0n, extra: JSON.stringify(extra) } })] : []),
     ]);
-    await this.notifications.notifyAccountVerification(row.user_id, status);
+    if (status === 'rejected') {
+      await this.security.revokeAllForAccount('client', String(row.user_id), email);
+    }
     return { updated: true, verificationStatus: status };
   }
 
@@ -707,6 +740,11 @@ export class AdminService {
     }
     if (act === 'lock') {
       await this.prisma.userAccount.updateMany({ where: { user_id: { in: userIds } }, data: { status: 0n } });
+      const emails = await this.prisma.userEmail.findMany({ where: { user_id: { in: userIds } }, select: { user_id: true, address: true } });
+      const emailByUser = new Map(emails.map((e) => [String(e.user_id), e.address]));
+      for (const uid of userIds) {
+        await this.security.revokeAllForAccount('client', String(uid), emailByUser.get(String(uid)));
+      }
       return { updated: userIds.length };
     }
     if (act === 'unlock') {

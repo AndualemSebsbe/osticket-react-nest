@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieMaxAgeMs, sessionCookieOptions } from './session.constants';
@@ -12,37 +12,76 @@ export type Session = {
   userId?: string;
   sessionId?: string;
 };
-type StoredSession = { email?: string; role?: AccountRole; userId?: string; sessionVersion?: number };
+export type RequestMeta = { ip?: string; userAgent?: string };
+type StoredSession = {
+  email?: string;
+  role?: AccountRole;
+  userId?: string;
+  sessionVersion?: number;
+  issuedAt?: string;
+};
 
-// Match the persistent cookie lifetime that the previous token-based sessions
-// used. A 30-minute default silently signed agents out whenever a tab was left
-// in the background (or the machine slept), which looked like random logouts.
-// Administrators can still shorten this with ost_config.core.*_session_timeout.
+const DEFAULT_SESSION_TIMEOUT_MINUTES = 30;
 const MAX_SESSION_TIMEOUT_MS = 30 * 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_LOGINS = 4;
+const DEFAULT_LOGIN_TIMEOUT_MINUTES = 2;
 
-function defaultSessionTimeoutMs() {
-  return Math.min(sessionCookieMaxAgeMs(), MAX_SESSION_TIMEOUT_MS);
+function parseConfigRaw(value: unknown): unknown {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    try { return JSON.parse(trimmed); } catch { return trimmed; }
+  }
+  return value;
 }
 
-/** Returns minutes, `0` for "never idle out", or the fallback when unset/invalid. */
-function configMinutes(value: unknown, fallbackMinutes: number) {
-  if (value === null || value === undefined) return fallbackMinutes;
-  let parsed: unknown = value;
-  if (typeof value === 'string') {
-    try { parsed = JSON.parse(value); } catch { parsed = value; }
+function configNumber(value: unknown, fallback: number, allowZero = false) {
+  const parsed = parseConfigRaw(value);
+  if (parsed === undefined || parsed === null || parsed === '') return fallback;
+  const num = Number(parsed);
+  if (!Number.isFinite(num)) return fallback;
+  if (allowZero && num === 0) return 0;
+  return num > 0 ? num : fallback;
+}
+
+function configBool(value: unknown, fallback = false) {
+  const parsed = parseConfigRaw(value);
+  if (parsed === undefined || parsed === null || parsed === '') return fallback;
+  if (typeof parsed === 'boolean') return parsed;
+  const normalized = String(parsed).trim().toLowerCase();
+  return ['1', 'on', 'true', 'yes', 'enabled'].includes(normalized);
+}
+
+function normalizeIp(value: unknown): string {
+  const raw = String(value || '').split(',')[0].trim();
+  if (!raw) return '';
+  const stripped = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  return stripped === '::1' ? '127.0.0.1' : stripped;
+}
+
+function isStaffRole(role?: string) {
+  return role === 'agent' || role === 'admin';
+}
+
+function parseStoredSession(raw: string | null | undefined): StoredSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as StoredSession) : null;
+  } catch {
+    return null;
   }
-  const number = Number(parsed);
-  if (!Number.isFinite(number)) return fallbackMinutes;
-  // osTicket documents 0 as "disable the idle timeout".
-  if (number <= 0) return 0;
-  return number;
 }
 
 @Injectable()
 export class ApiSecurityService {
   private readonly attempts = new Map<string, { started: number; count: number }>();
+  private readonly loginFailures = new Map<string, { count: number; lockedUntil: number; updatedAt: number }>();
   private readonly secret = process.env.HELPDESK_API_TOKEN || '';
   private readonly ttlCache = new Map<string, { value: number; expiresAt: number }>();
+  private readonly boolCache = new Map<string, { value: boolean; expiresAt: number }>();
+  private readonly policyCache = new Map<string, { maxLogins: number; lockMinutes: number; expiresAt: number }>();
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
@@ -51,12 +90,83 @@ export class ApiSecurityService {
   validEmail(value: string) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
   mask(value: string) { const at = value.indexOf('@'); return at > 0 ? value[0] + '***' + value.slice(at) : value.length > 2 ? value[0] + '***' + value.slice(-1) : '***'; }
 
+  clientIp(req: any): string {
+    return normalizeIp(req?.headers?.['x-forwarded-for'] || req?.ip || req?.socket?.remoteAddress || '');
+  }
+
+  requestMeta(req: any): RequestMeta {
+    return {
+      ip: this.clientIp(req),
+      userAgent: this.clean(req?.headers?.['user-agent'], 255),
+    };
+  }
+
+  invalidateConfigCache() {
+    this.ttlCache.clear();
+    this.boolCache.clear();
+    this.policyCache.clear();
+  }
+
   rateLimit(ip: string, key: string, limit: number) {
-    const now = Date.now(), bucketKey = key + ':' + (ip || 'unknown');
+    const now = Date.now(), bucketKey = key + ':' + (normalizeIp(ip) || 'unknown');
     const bucket = this.attempts.get(bucketKey) || { started: now, count: 0 };
     if (now - bucket.started > 60000) { bucket.started = now; bucket.count = 0; }
     bucket.count += 1; this.attempts.set(bucketKey, bucket);
     return bucket.count <= limit;
+  }
+
+  async getLoginPolicy(scope: 'staff' | 'client') {
+    const cached = this.policyCache.get(scope);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { maxLogins: cached.maxLogins, lockMinutes: cached.lockMinutes };
+    }
+    const maxKey = scope === 'staff' ? 'staff_max_logins' : 'client_max_logins';
+    const timeoutKey = scope === 'staff' ? 'staff_login_timeout' : 'client_login_timeout';
+    const rows = await this.prisma.config
+      .findMany({ where: { namespace: 'core', key: { in: [maxKey, timeoutKey] } } })
+      .catch(() => [] as Array<{ key: string; value: string }>);
+    const byKey = new Map<string, string>();
+    for (const row of rows) byKey.set(row.key, row.value);
+    const maxLogins = Math.max(1, Math.floor(configNumber(byKey.get(maxKey), DEFAULT_MAX_LOGINS)));
+    const lockMinutes = Math.max(1, Math.floor(configNumber(byKey.get(timeoutKey), DEFAULT_LOGIN_TIMEOUT_MINUTES)));
+    this.policyCache.set(scope, { maxLogins, lockMinutes, expiresAt: Date.now() + 60_000 });
+    return { maxLogins, lockMinutes };
+  }
+
+  private loginBucketKey(scope: 'staff' | 'client', ip: string, identifier: string) {
+    return `${scope}:${identifier.trim().toLowerCase() || 'anonymous'}:${normalizeIp(ip) || 'unknown'}`;
+  }
+
+  async checkLoginLockout(scope: 'staff' | 'client', ip: string, identifier: string) {
+    const key = this.loginBucketKey(scope, ip, identifier);
+    const entry = this.loginFailures.get(key);
+    if (!entry) return;
+    const now = Date.now();
+    if (entry.lockedUntil > now) {
+      const remainingMin = Math.max(1, Math.ceil((entry.lockedUntil - now) / 60_000));
+      throw new UnauthorizedException(
+        `Too many failed login attempts. Try again in ${remainingMin} minute${remainingMin === 1 ? '' : 's'}.`,
+      );
+    }
+    if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+      this.loginFailures.delete(key);
+    }
+  }
+
+  async recordFailedLogin(scope: 'staff' | 'client', ip: string, identifier: string) {
+    const { maxLogins, lockMinutes } = await this.getLoginPolicy(scope);
+    const key = this.loginBucketKey(scope, ip, identifier);
+    const now = Date.now();
+    const lockMs = lockMinutes * 60_000;
+    const current = this.loginFailures.get(key);
+    const expiredWindow = !current || (current.lockedUntil > 0 && current.lockedUntil <= now) || now - current.updatedAt > Math.max(lockMs, 15 * 60_000);
+    const count = (expiredWindow ? 0 : current.count) + 1;
+    const lockedUntil = count >= maxLogins ? now + lockMs : 0;
+    this.loginFailures.set(key, { count, lockedUntil, updatedAt: now });
+  }
+
+  clearFailedLogins(scope: 'staff' | 'client', ip: string, identifier: string) {
+    this.loginFailures.delete(this.loginBucketKey(scope, ip, identifier));
   }
 
   authorized(given: unknown) {
@@ -69,15 +179,30 @@ export class ApiSecurityService {
     return createHash('sha256').update(token).digest('hex');
   }
 
+  /** Non-replayable reference ID for displaying/revoking sessions in UI. */
+  private sessionRef(sessionId: string) {
+    return createHash('sha256').update('ref:' + sessionId).digest('hex').slice(0, 16);
+  }
+
   private async sessionTimeoutMs(role?: AccountRole) {
-    const key = role === 'agent' || role === 'admin' ? 'staff_session_timeout' : 'client_session_timeout';
+    const key = isStaffRole(role) ? 'staff_session_timeout' : 'client_session_timeout';
     const cached = this.ttlCache.get(key);
     if (cached && cached.expiresAt > Date.now()) return cached.value;
     const row = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key } } }).catch(() => null);
-    const fallbackMinutes = defaultSessionTimeoutMs() / 60_000;
-    const minutes = configMinutes(row?.value, fallbackMinutes);
-    const value = minutes <= 0 ? MAX_SESSION_TIMEOUT_MS : Math.min(minutes * 60_000, MAX_SESSION_TIMEOUT_MS);
+    const minutes = configNumber(row?.value, DEFAULT_SESSION_TIMEOUT_MINUTES, true);
+    // In osTicket, 0 disables the idle timeout; keep a finite upper bound in ost_session.
+    const value = minutes === 0 ? MAX_SESSION_TIMEOUT_MS : Math.min(minutes * 60_000, MAX_SESSION_TIMEOUT_MS);
     this.ttlCache.set(key, { value, expiresAt: Date.now() + 60_000 });
+    return value;
+  }
+
+  private async staffIpBindingEnabled() {
+    const key = 'staff_ip_binding';
+    const cached = this.boolCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    const row = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key } } }).catch(() => null);
+    const value = configBool(row?.value, false);
+    this.boolCache.set(key, { value, expiresAt: Date.now() + 60_000 });
     return value;
   }
 
@@ -87,7 +212,7 @@ export class ApiSecurityService {
    */
   async issueSession(
     input: { email: string; role: AccountRole; userId: string | number; sessionVersion?: number },
-    meta: { ip?: string; userAgent?: string } = {},
+    meta: RequestMeta = {},
   ) {
     const token = randomBytes(32).toString('base64url');
     const id = this.sessionId(token);
@@ -98,6 +223,7 @@ export class ApiSecurityService {
       role: input.role,
       userId: String(input.userId),
       sessionVersion: Number(input.sessionVersion || 0),
+      issuedAt: now.toISOString(),
     };
     await this.prisma.session.create({
       data: {
@@ -106,7 +232,7 @@ export class ApiSecurityService {
         session_expire: expiresAt,
         session_updated: now,
         user_id: String(input.userId).slice(0, 16),
-        user_ip: String(meta.ip || '').slice(0, 64),
+        user_ip: normalizeIp(meta.ip).slice(0, 64),
         user_agent: String(meta.userAgent || '').slice(0, 255),
       },
     });
@@ -118,9 +244,9 @@ export class ApiSecurityService {
    * Resolves an opaque cookie/header token against the session store. Expired
    * sessions are removed; active sessions get a sliding idle expiration.
    */
-  async readSession(token: unknown): Promise<Session | null> {
+  async readSession(token: unknown, meta?: RequestMeta): Promise<Session | null> {
     const raw = String(token || '').trim();
-    if (!raw) return null;
+    if (!raw || raw === 'cookie' || raw === 'null' || raw === 'undefined') return null;
     const id = this.sessionId(raw);
     const row = await this.prisma.session.findUnique({ where: { session_id: id } });
     if (!row || row.revoked_at) return null;
@@ -132,18 +258,25 @@ export class ApiSecurityService {
     }
     const currentExpire = row.session_expire;
 
-    let data: StoredSession;
-    try { data = JSON.parse(row.session_data || '{}') as StoredSession; } catch { return null; }
-    if (!data.email || !this.validEmail(data.email)) return null;
+    const data = parseStoredSession(row.session_data);
+    if (!data || !data.email || !this.validEmail(data.email)) return null;
+
+    if (isStaffRole(data.role) && meta?.ip && row.user_ip) {
+      const bindIp = await this.staffIpBindingEnabled();
+      if (bindIp && normalizeIp(meta.ip) !== normalizeIp(row.user_ip)) {
+        await this.prisma.session.updateMany({
+          where: { session_id: id, revoked_at: null },
+          data: { revoked_at: now },
+        }).catch(() => undefined);
+        return null;
+      }
+    }
 
     const timeoutMs = await this.sessionTimeoutMs(data.role);
     const nextExpire = new Date(now.getTime() + timeoutMs);
-    // Sliding expiration: refresh the stored expiry while the client is active.
-    // Throttle the write, but never wait longer than a quarter of the configured
-    // timeout so a deliberately short idle setting can still be kept alive.
-    const slideEveryMs = Math.min(60_000, Math.max(5_000, Math.floor(timeoutMs / 4)));
-    const shouldSlide = !row.session_updated || now.getTime() - row.session_updated.getTime() >= slideEveryMs;
-    let expiresAt = currentExpire.getTime();
+    // Sliding expiration: throttle DB writes while ensuring short timeouts still slide before expiry.
+    const slideIntervalMs = Math.min(60_000, Math.max(1_000, Math.floor(timeoutMs / 2)));
+    const shouldSlide = !row.session_updated || now.getTime() - row.session_updated.getTime() > slideIntervalMs;
     if (shouldSlide) {
       const updated = await this.prisma.session.update({
         where: { session_id: id },
@@ -165,43 +298,158 @@ export class ApiSecurityService {
   /** Marks a single session revoked (logout). Safe to call for unknown tokens. */
   async revokeSession(token: unknown) {
     const raw = String(token || '').trim();
-    if (!raw) return;
+    if (!raw || raw === 'cookie' || raw === 'null' || raw === 'undefined') return;
     await this.prisma.session.updateMany({
       where: { session_id: this.sessionId(raw), revoked_at: null },
       data: { revoked_at: new Date() },
     });
   }
 
-  /** Revokes every live session belonging to an account (password change/reset). */
-  async revokeAllForEmail(email: string) {
-    const needle = String(email || '').trim().toLowerCase();
-    if (!needle) return;
+  private sessionBelongsToSubject(
+    sessionDataRaw: string | null | undefined,
+    subject: { role?: 'staff' | 'client'; userId?: string | number; email?: string },
+  ) {
+    const data = parseStoredSession(sessionDataRaw);
+    if (!data) return false;
+    const rowIsStaff = isStaffRole(data.role);
+    if (subject.role === 'staff' && !rowIsStaff) return false;
+    if (subject.role === 'client' && rowIsStaff) return false;
+    if (subject.userId !== undefined && String(data.userId || '') === String(subject.userId)) {
+      return true;
+    }
+    if (subject.email && String(data.email || '').toLowerCase() === subject.email.trim().toLowerCase()) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Revokes every live session belonging to a staff or client account. */
+  async revokeAllForAccount(role: 'staff' | 'client', userId: string | number, email?: string) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const idKey = String(userId).slice(0, 16);
     const rows = await this.prisma.session.findMany({
-      where: { revoked_at: null, session_data: { contains: '"email":"' + needle + '"' } },
-      select: { session_id: true },
+      where: {
+        revoked_at: null,
+        OR: [
+          { user_id: idKey },
+          ...(normalizedEmail ? [{ session_data: { contains: normalizedEmail, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+      select: { session_id: true, session_data: true },
     });
-    if (!rows.length) return;
-    await this.prisma.session.updateMany({
-      where: { session_id: { in: rows.map((row) => row.session_id) } },
+    const targetIds = rows
+      .filter((row) => this.sessionBelongsToSubject(row.session_data, { role, userId, email: normalizedEmail }))
+      .map((row) => row.session_id);
+    if (!targetIds.length) return 0;
+    const result = await this.prisma.session.updateMany({
+      where: { session_id: { in: targetIds }, revoked_at: null },
       data: { revoked_at: new Date() },
     });
+    return result.count;
+  }
+
+  /** Revokes every live session belonging to an email address (password change/reset). */
+  async revokeAllForEmail(email: string) {
+    const needle = String(email || '').trim().toLowerCase();
+    if (!needle) return 0;
+    const rows = await this.prisma.session.findMany({
+      where: { revoked_at: null, session_data: { contains: needle, mode: 'insensitive' } },
+      select: { session_id: true, session_data: true },
+    });
+    const targetIds = rows
+      .filter((row) => this.sessionBelongsToSubject(row.session_data, { email: needle }))
+      .map((row) => row.session_id);
+    if (!targetIds.length) return 0;
+    const result = await this.prisma.session.updateMany({
+      where: { session_id: { in: targetIds }, revoked_at: null },
+      data: { revoked_at: new Date() },
+    });
+    return result.count;
+  }
+
+  async listAccountSessions(role: 'staff' | 'client', userId: string | number, email: string, currentSessionId?: string) {
+    const now = new Date();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const rows = await this.prisma.session.findMany({
+      where: {
+        revoked_at: null,
+        session_expire: { gt: now },
+        OR: [
+          { user_id: String(userId).slice(0, 16) },
+          ...(normalizedEmail ? [{ session_data: { contains: normalizedEmail, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+      orderBy: [{ session_updated: 'desc' }, { created: 'desc' }],
+    });
+    return rows
+      .filter((row) => this.sessionBelongsToSubject(row.session_data, { role, userId, email: normalizedEmail }))
+      .map((row) => ({
+        id: this.sessionRef(row.session_id),
+        current: Boolean(currentSessionId && row.session_id === currentSessionId),
+        ip: row.user_ip || '',
+        userAgent: row.user_agent || '',
+        createdAt: row.created.toISOString(),
+        lastActivityAt: (row.session_updated || row.created).toISOString(),
+        expiresAt: row.session_expire ? row.session_expire.toISOString() : null,
+      }));
+  }
+
+  async revokeSessionByRef(role: 'staff' | 'client', userId: string | number, email: string, ref: string, currentSessionId?: string) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const rows = await this.prisma.session.findMany({
+      where: {
+        revoked_at: null,
+        OR: [
+          { user_id: String(userId).slice(0, 16) },
+          ...(normalizedEmail ? [{ session_data: { contains: normalizedEmail, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+      select: { session_id: true, session_data: true },
+    });
+    const match = rows.find(
+      (row) => this.sessionBelongsToSubject(row.session_data, { role, userId, email: normalizedEmail }) && this.sessionRef(row.session_id) === ref,
+    );
+    if (!match) return { revoked: false, isCurrent: false };
+    await this.prisma.session.updateMany({
+      where: { session_id: match.session_id, revoked_at: null },
+      data: { revoked_at: new Date() },
+    });
+    return { revoked: true, isCurrent: Boolean(currentSessionId && match.session_id === currentSessionId) };
+  }
+
+  async getSessionStats() {
+    const now = new Date();
+    const [total, active, revoked] = await Promise.all([
+      this.prisma.session.count(),
+      this.prisma.session.count({ where: { revoked_at: null, session_expire: { gt: now } } }),
+      this.prisma.session.count({ where: { revoked_at: { not: null } } }),
+    ]);
+    return {
+      total,
+      active,
+      revoked,
+      expired: Math.max(0, total - active - revoked),
+      table: 'ost_session',
+    };
   }
 
   /** Removes expired sessions and revoked rows that are past their retention. */
   async purgeExpiredSessions() {
     const now = new Date();
     const revokedCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    await this.prisma.session.deleteMany({
+    const result = await this.prisma.session.deleteMany({
       where: { OR: [{ session_expire: { lt: now } }, { revoked_at: { lt: revokedCutoff } }] },
     });
+    return { deleted: result.count };
   }
 
-  setSessionCookie(res: any, token: string, expiresAt?: Date) {
+  setSessionCookie(res: any, token: string, _expiresAt?: Date) {
     if (!res?.cookie) return;
-    // Keep the browser cookie lifetime in step with the server-side session so
-    // an idle client does not keep sending a token that is already expired.
-    const maxAge = expiresAt ? Math.max(0, expiresAt.getTime() - Date.now()) : undefined;
-    res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions(maxAge));
+    // Use the configured browser-cookie lifetime. The server-side session in
+    // ost_session is the real authority (idle timeout + revocation). Tying the
+    // browser cookie to the initial server expiry breaks sliding sessions because
+    // the browser would drop the cookie before the server session is renewed.
+    res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions());
   }
 
   clearSessionCookie(res: any) {

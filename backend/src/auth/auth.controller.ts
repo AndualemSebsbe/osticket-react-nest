@@ -1,4 +1,4 @@
-import { Inject, BadRequestException, Body, Controller, Get, Headers, HttpCode, Post, Patch, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Inject, BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, NotFoundException, Param, Post, Patch, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { MailService } from '../mail/mail.service';
@@ -10,13 +10,18 @@ export class UsersController {
   @Post('login') @HttpCode(200)
   async login(@Body() body: any, @Req() req: any, @Res({ passthrough: true }) res: any) {
     const email = this.security.email(body.email);
-    if (!this.security.rateLimit(req.ip, 'user-login:' + email, 10)) throw new UnauthorizedException('Too many login attempts.');
+    const meta = this.security.requestMeta(req);
+    await this.security.checkLoginLockout('client', meta.ip || '', email);
     const result = await this.auth.loginClient(email, String(body.password || ''));
-    if (!result.found || !result.authenticated) throw new UnauthorizedException('Invalid email or password.');
+    if (!result.found || !result.authenticated) {
+      await this.security.recordFailedLogin('client', meta.ip || '', email);
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+    this.security.clearFailedLogins('client', meta.ip || '', email);
     if (result.status !== 'approved') return { found: true, status: result.status };
     const issued = await this.security.issueSession(
       { email: result.user.email, role: 'client', userId: result.user.id, sessionVersion: result.sessionVersion },
-      { ip: req.ip, userAgent: req.headers?.['user-agent'] },
+      meta,
     );
     this.security.setSessionCookie(res, issued.token, issued.expiresAt);
     return { found: true, status: result.status, user: result.user };
@@ -31,17 +36,19 @@ export class UsersController {
     return { submitted: true, verificationStatus: 'pending' };
   }
   @Get('session')
-  async session(@Headers('authorization') authorization: string, @Headers('x-user-session') token: string, @Headers('x-session-token') legacyToken: string) {
-    const session = await this.security.readSession(token || legacyToken || authorization?.replace(/^Bearer\s+/i, ''));
+  async session(@Req() req: any, @Headers('authorization') authorization: string, @Headers('x-user-session') token: string, @Headers('x-session-token') legacyToken: string) {
+    const session = await this.security.readSession(token || legacyToken || authorization?.replace(/^Bearer\s+/i, ''), this.security.requestMeta(req));
     const account = session ? await this.auth.validateClient(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'client')) throw new UnauthorizedException('Session expired.');
-    return { status: account!.status, role: account!.role, user: account!.user };
+    return { status: account!.status, role: account!.role, user: { ...account!.user, role: account!.role } };
   }
   @Get('profile')
-  async profile(@Headers('x-user-session') token: string) { return { user: await this.auth.profileFromSession(token) }; }
+  async profile(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    return { user: await this.auth.profileFromSession(token || authorization?.replace(/^Bearer\s+/i, '')) };
+  }
   @Patch('profile')
-  async updateProfile(@Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
-    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''));
+  async updateProfile(@Req() req: any, @Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''), this.security.requestMeta(req));
     const account = session ? await this.auth.validateClient(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'client')) throw new UnauthorizedException('Session expired.');
     const phone = this.security.clean(body.phone, 64).replace(/\D/g, '');
@@ -50,19 +57,28 @@ export class UsersController {
     return { user: (await this.auth.findClient(session!.email))!.user };
   }
   @Patch('password')
-  async password(@Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
-    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''));
+  async password(@Req() req: any, @Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    const meta = this.security.requestMeta(req);
+    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''), meta);
     const account = session ? await this.auth.validateClient(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'client')) throw new UnauthorizedException('Session expired.');
     if (String(body.password || '').length < 8) throw new BadRequestException('Password must be at least 8 characters.');
     await this.auth.changePassword(session!.email, body.password, body.currentPassword);
-    this.security.clearSessionCookie(res);
-    res.setHeader('x-session-refresh-required', 'true');
+    const refreshed = await this.auth.validateClient(session!.email);
+    if (refreshed) {
+      const issued = await this.security.issueSession(
+        { email: refreshed.user.email, role: 'client', userId: refreshed.user.id, sessionVersion: refreshed.sessionVersion },
+        meta,
+      );
+      this.security.setSessionCookie(res, issued.token, issued.expiresAt);
+    } else {
+      this.security.clearSessionCookie(res);
+    }
     return { updated: true };
   }
   @Post('logout') @HttpCode(200)
-  async logout(@Headers('x-user-session') token: string, @Res({ passthrough: true }) res: any) {
-    await this.security.revokeSession(token);
+  async logout(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    await this.security.revokeSession(token || authorization?.replace(/^Bearer\s+/i, ''));
     this.security.clearSessionCookie(res);
     return { loggedOut: true };
   }
@@ -74,27 +90,33 @@ export class StaffController {
   @Post('login') @HttpCode(200)
   async login(@Body() body: any, @Req() req: any, @Res({ passthrough: true }) res: any) {
     const identity = this.security.clean(body.email || body.username, 254);
-    if (!this.security.rateLimit(req.ip, 'staff-login:' + identity.toLowerCase(), 10)) throw new UnauthorizedException('Too many login attempts.');
+    const meta = this.security.requestMeta(req);
+    await this.security.checkLoginLockout('staff', meta.ip || '', identity);
     const result = await this.auth.loginStaff(identity, String(body.password || ''));
-    if (!result.found || !result.authenticated) throw new UnauthorizedException(result.error || 'Invalid username or password.');
+    if (!result.found || !result.authenticated) {
+      await this.security.recordFailedLogin('staff', meta.ip || '', identity);
+      throw new UnauthorizedException(result.error || 'Invalid username or password.');
+    }
+    this.security.clearFailedLogins('staff', meta.ip || '', identity);
     if (result.status !== 'approved') throw new UnauthorizedException('Staff account is disabled.');
     const issued = await this.security.issueSession(
       { email: result.user.email, role: result.role, userId: result.user.id, sessionVersion: result.sessionVersion },
-      { ip: req.ip, userAgent: req.headers?.['user-agent'] },
+      meta,
     );
     this.security.setSessionCookie(res, issued.token, issued.expiresAt);
     return { user: { ...result.user, role: result.role } };
   }
   @Get('session')
-  async session(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
-    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''));
+  async session(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''), this.security.requestMeta(req));
     const account = session ? await this.auth.validateStaff(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'staff')) throw new UnauthorizedException('Session expired.');
-    return { status: account!.status, role: account!.role, user: account!.user };
+    const authorizationInfo = await this.auth.getStaffAuthorization(account!.staffId);
+    return { status: account!.status, role: account!.role, user: { ...account!.user, role: account!.role }, authorization: authorizationInfo };
   }
   @Patch('profile')
-  async updateProfile(@Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
-    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''));
+  async updateProfile(@Req() req: any, @Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''), this.security.requestMeta(req));
     const account = session ? await this.auth.validateStaff(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'staff')) throw new UnauthorizedException('Session expired.');
     const staffPhone = this.security.clean(body.phone, 64).replace(/\D/g, '');
@@ -108,22 +130,31 @@ export class StaffController {
     return { user: (await this.auth.findStaff(session!.email))!.user };
   }
   @Patch('password')
-  async updatePassword(@Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
-    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''));
+  async updatePassword(@Req() req: any, @Body() body: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    const meta = this.security.requestMeta(req);
+    const session = await this.security.readSession(token || authorization?.replace(/^Bearer\s+/i, ''), meta);
     const account = session ? await this.auth.validateStaff(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'staff')) throw new UnauthorizedException('Session expired.');
     if (String(body.password || '').length < 8) throw new BadRequestException('Password must be at least 8 characters.');
     await this.auth.changePassword(session!.email, body.password, body.currentPassword);
-    this.security.clearSessionCookie(res);
-    res.setHeader('x-session-refresh-required', 'true');
+    const refreshed = await this.auth.validateStaff(session!.email);
+    if (refreshed) {
+      const issued = await this.security.issueSession(
+        { email: refreshed.user.email, role: refreshed.role, userId: refreshed.user.id, sessionVersion: refreshed.sessionVersion },
+        meta,
+      );
+      this.security.setSessionCookie(res, issued.token, issued.expiresAt);
+    } else {
+      this.security.clearSessionCookie(res);
+    }
     return { updated: true };
   }
   @Get('assignable') async assignable() { return { staff: await this.auth.listAssignableStaff() }; }
   @Get('departments') async departments() { return { departments: await this.auth.listStaffDepartments(), slas: [] }; }
   @Get('ticket-options') async options() { return this.auth.ticketOptions(); }
   @Post('logout') @HttpCode(200)
-  async logout(@Headers('x-user-session') token: string, @Res({ passthrough: true }) res: any) {
-    await this.security.revokeSession(token);
+  async logout(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    await this.security.revokeSession(token || authorization?.replace(/^Bearer\s+/i, ''));
     this.security.clearSessionCookie(res);
     return { loggedOut: true };
   }
@@ -132,9 +163,10 @@ export class StaffController {
 @Controller('auth')
 export class AuthSessionController {
   constructor(@Inject(AuthService) private auth: AuthService, @Inject(ApiSecurityService) private security: ApiSecurityService) {}
-  @Get('session')
-  async session(@Headers('x-user-session') token: string, @Res({ passthrough: true }) res: any) {
-    const session = await this.security.readSession(token);
+
+  private async resolveCurrent(req: any, token: string, authorization?: string) {
+    const rawToken = token || authorization?.replace(/^Bearer\s+/i, '');
+    const session = await this.security.readSession(rawToken, this.security.requestMeta(req));
     const account = session
       ? session.role === 'client'
         ? await this.auth.validateClient(session.email)
@@ -143,18 +175,63 @@ export class AuthSessionController {
           : await this.auth.validate(session.email)
       : null;
     if (!this.auth.sessionAccount(account, session)) {
-      // Drop a cookie whose server-side session has expired or been revoked so
-      // the browser stops presenting a token that can never authenticate.
-      this.security.clearSessionCookie(res);
       throw new UnauthorizedException('Session expired.');
     }
-    return { authenticated: true, status: account!.status, role: account!.role, user: account!.user };
+    return { session: session!, account: account! };
   }
+
+  @Get('session')
+  async session(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    const { account } = await this.resolveCurrent(req, token, authorization);
+    const isStaff = account.role === 'agent' || account.role === 'admin';
+    const authorizationInfo = isStaff ? await this.auth.getStaffAuthorization(Number(account.user.id)) : null;
+    return {
+      authenticated: true,
+      status: account.status,
+      role: account.role,
+      user: { ...account.user, role: account.role },
+      ...(authorizationInfo ? { authorization: authorizationInfo } : {}),
+    };
+  }
+
+  @Get('sessions')
+  async listSessions(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
+    const { session, account } = await this.resolveCurrent(req, token, authorization);
+    const subjectRole = account.role === 'client' ? 'client' : 'staff';
+    const sessions = await this.security.listAccountSessions(subjectRole, account.user.id, account.user.email, session.sessionId);
+    return { sessions };
+  }
+
+  @Delete('sessions/:id')
+  async revokeOneSession(
+    @Req() req: any,
+    @Param('id') ref: string,
+    @Headers('x-user-session') token: string,
+    @Headers('authorization') authorization: string,
+    @Res({ passthrough: true }) res: any,
+  ) {
+    const { session, account } = await this.resolveCurrent(req, token, authorization);
+    const subjectRole = account.role === 'client' ? 'client' : 'staff';
+    const result = await this.security.revokeSessionByRef(subjectRole, account.user.id, account.user.email, ref, session.sessionId);
+    if (!result.revoked) throw new NotFoundException('Session not found.');
+    if (result.isCurrent) this.security.clearSessionCookie(res);
+    return result;
+  }
+
   @Post('logout') @HttpCode(200)
-  async logout(@Headers('x-user-session') token: string, @Res({ passthrough: true }) res: any) {
-    await this.security.revokeSession(token);
+  async logout(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    await this.security.revokeSession(token || authorization?.replace(/^Bearer\s+/i, ''));
     this.security.clearSessionCookie(res);
     return { loggedOut: true };
+  }
+
+  @Post('logout-all') @HttpCode(200)
+  async logoutAll(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
+    const { account } = await this.resolveCurrent(req, token, authorization);
+    const subjectRole = account.role === 'client' ? 'client' : 'staff';
+    const revoked = await this.security.revokeAllForAccount(subjectRole, account.user.id, account.user.email);
+    this.security.clearSessionCookie(res);
+    return { loggedOut: true, revoked };
   }
 }
 

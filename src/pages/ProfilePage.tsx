@@ -5,6 +5,7 @@ import { clientSessionToken, updateProfile } from '../lib/store'
 import { EmptyState } from '../components/TicketThread'
 import { UserAvatar, AVATAR_COLORS } from '../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../components/PasswordInput'
+import { ActiveSessionsPanel } from '../components/ActiveSessionsPanel'
 
 import { inputClass } from "../components/ui"
 export function ProfilePage() {
@@ -343,6 +344,7 @@ export function ProfilePage() {
           Save
         </button>
       </form>
+      <ActiveSessionsPanel />
     </div>
   )
 }

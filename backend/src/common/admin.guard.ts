@@ -28,7 +28,7 @@ export class AdminGuard implements CanActivate {
       return true;
     }
     if (this.security.authorized(req.headers['x-api-key'])) return true;
-    const session = await this.security.readSession(req.headers['x-user-session']);
+    const session = await this.security.readSession(req.headers['x-user-session'], this.security.requestMeta(req));
     const account = session ? await this.auth.validateStaff(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'staff')) {
       throw new UnauthorizedException('Administrator session required.');

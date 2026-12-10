@@ -4,6 +4,7 @@ import { useDialogs } from '../../context/DialogContext'
 import {
   getApiSystemSettings,
   purgeApiExpiredLocks,
+  purgeApiExpiredSessions,
   purgeApiSystemLogs,
   saveApiSystemSettings,
   type ApiSystemSettingsResponse,
@@ -12,10 +13,11 @@ import {
 import { formatDate } from '../../lib/format'
 import { saveSettings } from '../../lib/store'
 
-type SystemSection = 'general' | 'datetime' | 'languages' | 'attachments' | 'maintenance'
+type SystemSection = 'general' | 'sessions' | 'datetime' | 'languages' | 'attachments' | 'maintenance'
 
 const sections: Array<{ id: SystemSection; label: string }> = [
   { id: 'general', label: 'General' },
+  { id: 'sessions', label: 'Sessions & Login' },
   { id: 'datetime', label: 'Date & Time' },
   { id: 'languages', label: 'Languages' },
   { id: 'attachments', label: 'Attachments' },
@@ -101,6 +103,7 @@ export function AdminSystemSettings() {
         timezone: result.values.defaultTimezone,
         language: result.values.systemLanguage,
         autolock: result.values.autolockMinutes > 0,
+        registrationMode: result.values.clientRegistration,
       })
       setNotice('System settings saved.')
     } catch (err) {
@@ -110,28 +113,45 @@ export function AdminSystemSettings() {
     }
   }
 
-  async function runPurge(kind: 'logs' | 'locks') {
-    const confirmed = await confirm(kind === 'logs'
+  async function runPurge(kind: 'logs' | 'locks' | 'sessions') {
+    const dialogConfig = kind === 'logs'
       ? {
           title: 'Purge system logs',
           description: 'Delete system log entries older than the configured purge period? This cannot be undone.',
           confirmLabel: 'Purge',
         }
-      : {
-          title: 'Remove expired locks',
-          description: 'Delete all expired ticket and task locks? This cannot be undone.',
-          confirmLabel: 'Delete',
-        })
+      : kind === 'locks'
+        ? {
+            title: 'Remove expired locks',
+            description: 'Delete all expired ticket and task locks? This cannot be undone.',
+            confirmLabel: 'Delete',
+          }
+        : {
+            title: 'Purge expired sessions',
+            description: 'Delete expired sessions and old revoked session records from ost_session?',
+            confirmLabel: 'Purge',
+          }
+    const confirmed = await confirm(dialogConfig)
     if (!confirmed) return
     setBusy(kind)
     setError('')
     setNotice('')
     try {
-      const result = kind === 'logs' ? await purgeApiSystemLogs() : await purgeApiExpiredLocks()
-      setNotice(kind === 'logs' ? `${result.deleted} log entr${result.deleted === 1 ? 'y' : 'ies'} purged.` : `${result.deleted} expired lock${result.deleted === 1 ? '' : 's'} removed.`)
+      const result = kind === 'logs'
+        ? await purgeApiSystemLogs()
+        : kind === 'locks'
+          ? await purgeApiExpiredLocks()
+          : await purgeApiExpiredSessions()
+      setNotice(
+        kind === 'logs'
+          ? `${result.deleted} log entr${result.deleted === 1 ? 'y' : 'ies'} purged.`
+          : kind === 'locks'
+            ? `${result.deleted} expired lock${result.deleted === 1 ? '' : 's'} removed.`
+            : `${result.deleted} expired or revoked session${result.deleted === 1 ? '' : 's'} purged.`,
+      )
       await load(false)
     } catch (err) {
-      setError(messageOf(err, kind === 'logs' ? 'Could not purge system logs.' : 'Could not purge expired locks.'))
+      setError(messageOf(err, kind === 'logs' ? 'Could not purge system logs.' : kind === 'locks' ? 'Could not purge expired locks.' : 'Could not purge expired sessions.'))
     } finally {
       setBusy('')
     }
@@ -345,6 +365,116 @@ export function AdminSystemSettings() {
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Comma separated IP addresses or CIDR ranges. Choose where the allow-list is enforced.
                 </span>
+              </Field>
+            </div>
+          </div>
+        ) : null}
+
+        {section === 'sessions' ? (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-base font-semibold text-ink-800">Sessions &amp; Login Security</h2>
+              <p className="mt-1 text-sm text-ink-600">
+                Configure server-side session idle timeouts, IP binding, and failed-login lockout policies stored in ost_config.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Agent Session Timeout (minutes)">
+                <input
+                  type="number"
+                  min="0"
+                  max="43200"
+                  step="1"
+                  value={values.staffSessionTimeout}
+                  onChange={(event) => setValue('staffSessionTimeout', Number(event.target.value))}
+                  className={inputClass}
+                />
+                <span className="mt-1 block text-xs font-normal text-ink-500">
+                  Maximum idle time before an agent session expires. Enter 0 to disable idle timeout.
+                </span>
+              </Field>
+              <Field label="Client Session Timeout (minutes)">
+                <input
+                  type="number"
+                  min="0"
+                  max="43200"
+                  step="1"
+                  value={values.clientSessionTimeout}
+                  onChange={(event) => setValue('clientSessionTimeout', Number(event.target.value))}
+                  className={inputClass}
+                />
+                <span className="mt-1 block text-xs font-normal text-ink-500">
+                  Maximum idle time before a client session expires. Enter 0 to disable idle timeout.
+                </span>
+              </Field>
+              <Field label="Agent Excessive Logins (failed attempts)">
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value={values.staffMaxLogins}
+                  onChange={(event) => setValue('staffMaxLogins', Number(event.target.value))}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Agent Lockout Duration (minutes)">
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  step="1"
+                  value={values.staffLoginTimeout}
+                  onChange={(event) => setValue('staffLoginTimeout', Number(event.target.value))}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Client Excessive Logins (failed attempts)">
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value={values.clientMaxLogins}
+                  onChange={(event) => setValue('clientMaxLogins', Number(event.target.value))}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Client Lockout Duration (minutes)">
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  step="1"
+                  value={values.clientLoginTimeout}
+                  onChange={(event) => setValue('clientLoginTimeout', Number(event.target.value))}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Bind Agent Session to IP">
+                <label className="flex items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2.5 text-sm font-normal">
+                  <input
+                    type="checkbox"
+                    checked={values.staffIpBinding}
+                    onChange={(event) => setValue('staffIpBinding', event.target.checked)}
+                  />
+                  Require agent session requests to match the login IP address.
+                </label>
+              </Field>
+              <Field label="Client Registration Method">
+                <select
+                  value={values.clientRegistration}
+                  onChange={(event) => setValue('clientRegistration', event.target.value as ApiSystemSettingsValues['clientRegistration'])}
+                  className={inputClass}
+                >
+                  {(data.options.registrationModes || [
+                    { value: 'public', label: 'Public — Anyone can register' },
+                    { value: 'closed', label: 'Private — Only agents/admins create accounts' },
+                    { value: 'disabled', label: 'Disabled — Registration closed' },
+                  ]).map((mode) => (
+                    <option key={mode.value} value={mode.value}>{mode.label}</option>
+                  ))}
+                </select>
               </Field>
             </div>
           </div>
@@ -571,7 +701,27 @@ export function AdminSystemSettings() {
               <h2 className="text-base font-semibold text-ink-800">Runtime &amp; Maintenance</h2>
               <p className="mt-1 text-sm text-ink-600">Inspect and clean operational records used by the helpdesk.</p>
             </div>
-            <div className="grid gap-4 lg:grid-cols-3">
+            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-line bg-paper p-4">
+                <h3 className="font-semibold text-ink-800">Active sessions</h3>
+                <dl className="mt-3 space-y-1 text-sm text-ink-600">
+                  <div className="flex justify-between gap-3"><dt>Active</dt><dd className="font-medium text-ink-800">{data.stats.sessions?.active ?? 0}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Expired</dt><dd>{data.stats.sessions?.expired ?? 0}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Revoked</dt><dd>{data.stats.sessions?.revoked ?? 0}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Total rows</dt><dd>{data.stats.sessions?.total ?? 0}</dd></div>
+                </dl>
+                <button
+                  type="button"
+                  className={`${btnGhost} mt-4 w-full`}
+                  disabled={Boolean(busy) || ((data.stats.sessions?.expired ?? 0) === 0 && (data.stats.sessions?.revoked ?? 0) === 0)}
+                  onClick={() => void runPurge('sessions')}
+                >
+                  {busy === 'sessions' ? 'Purging…' : 'Purge expired sessions'}
+                </button>
+                <p className="mt-2 text-xs text-ink-500">
+                  Removes expired sessions and revoked rows older than 24 hours from ost_session.
+                </p>
+              </div>
               <div className="rounded-2xl border border-line bg-paper p-4">
                 <h3 className="font-semibold text-ink-800">System logs</h3>
                 <dl className="mt-3 space-y-1 text-sm text-ink-600">
