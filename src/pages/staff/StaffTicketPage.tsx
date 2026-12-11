@@ -37,6 +37,14 @@ import {
   updateTicket,
 } from '../../lib/store'
 
+function toDateTimeLocal(value?: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function StaffTicketPage() {
   const { confirm } = useDialogs()
   const { id } = useParams()
@@ -60,10 +68,17 @@ export function StaffTicketPage() {
   const [deptSaving, setDeptSaving] = useState(false)
   const [assigneeSaving, setAssigneeSaving] = useState(false)
   const [prioritySaving, setPrioritySaving] = useState(false)
+  const [slaSaving, setSlaSaving] = useState(false)
+  const [dueSaving, setDueSaving] = useState(false)
+  const [dueInput, setDueInput] = useState('')
 
   useEffect(() => {
     setIsOverdue(Boolean(ticket?.overdue))
   }, [ticket?.id, ticket?.overdue])
+
+  useEffect(() => {
+    setDueInput(toDateTimeLocal(ticket?.duedate))
+  }, [ticket?.id, ticket?.duedate])
 
   useEffect(() => {
     if (!id || !user) return
@@ -223,6 +238,29 @@ export function StaffTicketPage() {
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Could not update the ticket priority.')
     } finally { setPrioritySaving(false) }
+  }
+
+  async function onSlaChange(slaId: string) {
+    setSlaSaving(true)
+    try {
+      await updateApiTicket(current.number, { slaId: slaId || '0' })
+      await hydrateTicketDetailFromApi(current.number)
+      setToast(slaId ? 'SLA plan updated and the deadline recalculated.' : 'SLA plan removed.')
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not update the SLA plan.')
+    } finally { setSlaSaving(false) }
+  }
+
+  async function onDueChange(value: string) {
+    setDueSaving(true)
+    try {
+      const iso = value ? new Date(value).toISOString() : null
+      await updateApiTicket(current.number, { dueAt: iso })
+      await hydrateTicketDetailFromApi(current.number)
+      setToast(value ? 'Due date updated.' : 'Explicit due date cleared; the SLA deadline applies.')
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not update the due date.')
+    } finally { setDueSaving(false) }
   }
 
   async function onMerge() {
@@ -516,6 +554,47 @@ export function StaffTicketPage() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="mt-3 block text-sm font-medium">
+              SLA plan
+              <select
+                className={inputClass + " mt-1"}
+                value={current.slaId && current.slaId !== '0' ? current.slaId : ''}
+                disabled={slaSaving}
+                onChange={(e) => void onSlaChange(e.target.value)}
+              >
+                <option value="">No SLA</option>
+                {current.slaId && current.slaId !== '0' && !ticketOptions.slas.some((sla) => sla.id === current.slaId) ? (
+                  <option value={current.slaId}>{current.slaName || `SLA #${current.slaId}`} (current)</option>
+                ) : null}
+                {ticketOptions.slas.map((sla) => (
+                  <option key={sla.id} value={sla.id}>
+                    {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
+                  </option>
+                ))}
+              </select>
+              {slaSaving ? <span className="mt-1 block text-xs text-ink-400">Saving SLA…</span> : null}
+            </label>
+            <label className="mt-3 block text-sm font-medium">
+              Due date (overrides SLA)
+              <input
+                type="datetime-local"
+                className={inputClass + " mt-1"}
+                value={dueInput}
+                disabled={dueSaving}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setDueInput(value)
+                  if (!value || value.length >= 16) void onDueChange(value)
+                }}
+              />
+              {dueSaving ? <span className="mt-1 block text-xs text-ink-400">Saving due date…</span> : null}
+              {current.estDueAt ? (
+                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(current.estDueAt)}</span>
+              ) : null}
+              {current.duedate ? (
+                <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>
+              ) : null}
             </label>
             <label className="mt-3 block text-sm font-medium">
               Priority
