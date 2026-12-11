@@ -38,11 +38,12 @@ export class AuthService {
   }
 
   async ticketOptions() {
-    const [departments, topics, statuses, priorities] = await Promise.all([
+    const [departments, topics, statuses, priorities, slas] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.helpTopic.findMany({ where: { ispublic: 1 }, orderBy: { topic: 'asc' } }),
       this.prisma.ticketStatus.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
       this.prisma.ticketPriority.findMany({ orderBy: { priority_urgency: 'asc' } }),
+      this.prisma.sla.findMany({ orderBy: { name: 'asc' } }),
     ]);
     return {
       statuses: statuses.map(status => {
@@ -57,6 +58,9 @@ export class AuthService {
       topics: topics.map(t => ({ id: String(t.topic_id), name: t.topic })),
       priorities: priorities.map(p => p.priority.toLowerCase()),
       departments: departments.map(d => ({ id: String(d.id), name: d.name })),
+      slas: slas
+        .filter(sla => Number(sla.flags || 0) & 1)
+        .map(sla => ({ id: String(sla.id), name: sla.name, graceHours: Number(sla.grace_period || 0), scheduleId: String(sla.schedule_id || 0) })),
     };
   }
 

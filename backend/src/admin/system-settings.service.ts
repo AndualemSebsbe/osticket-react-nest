@@ -28,6 +28,7 @@ const CORE_KEYS = [
   'daydatetime_format',
   'schedule_id',
   'default_schedule',
+  'default_sla_id',
   'system_language',
   'secondary_langs',
   'default_storage_bk',
@@ -218,9 +219,10 @@ export class SystemSettingsService {
   }
 
   private async metadata() {
-    const [departments, schedules] = await Promise.all([
+    const [departments, schedules, slas] = await Promise.all([
       this.prisma.department.findMany({ orderBy: [{ name: 'asc' }], select: { id: true, name: true, ispublic: true, flags: true } }),
       this.prisma.schedule.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, timezone: true, flags: true } }),
+      this.prisma.sla.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, grace_period: true, flags: true } }),
     ]);
     return {
       departments: departments.map((department) => ({
@@ -232,6 +234,9 @@ export class SystemSettingsService {
       schedules: schedules
         .filter((schedule) => Number(schedule.flags) & 1)
         .map((schedule) => ({ id: String(schedule.id), name: schedule.name, timezone: schedule.timezone || '' })),
+      slas: slas
+        .filter((sla) => Number(sla.flags) & 1)
+        .map((sla) => ({ id: String(sla.id), name: sla.name, graceHours: Number(sla.grace_period || 0) })),
     };
   }
 
@@ -295,6 +300,8 @@ export class SystemSettingsService {
 
     const scheduleId = stringValue(config.get('default_schedule') || config.get('schedule_id') || '0');
     const scheduleExists = scheduleId !== '0' && metadata.schedules.some((schedule) => schedule.id === scheduleId);
+    const storedDefaultSlaId = stringValue(config.get('default_sla_id'));
+    const defaultSlaExists = storedDefaultSlaId !== '0' && metadata.slas.some((sla) => sla.id === storedDefaultSlaId);
 
     const storedLogLevel = config.get('log_level');
     const legacyLevel = legacyLogLevel(legacy.logLevel);
@@ -324,6 +331,7 @@ export class SystemSettingsService {
       datetimeFormat: config.get('datetime_format') || 'MM/dd/y h:mm a',
       daydatetimeFormat: config.get('daydatetime_format') || 'EEE, MMM d y h:mm a',
       scheduleId: scheduleExists ? scheduleId : '0',
+      defaultSlaId: defaultSlaExists ? storedDefaultSlaId : '0',
       systemLanguage: config.get('system_language') || stringValue(legacy.language) || 'en_US',
       secondaryLanguages: stringValue(config.get('secondary_langs')).split(',').map((lang) => lang.trim()).filter(Boolean),
       defaultStorageBk: config.get('default_storage_bk') || 'D',
@@ -335,6 +343,7 @@ export class SystemSettingsService {
       values,
       departments: metadata.departments,
       schedules: metadata.schedules,
+      slas: metadata.slas,
       options: {
         pageSizes: PAGE_SIZES,
         logLevels: LOG_LEVELS.map(({ value, label }) => ({ value, label })),
@@ -449,6 +458,13 @@ export class SystemSettingsService {
       }
       values.scheduleId = id;
     }
+    if (has('defaultSlaId')) {
+      const id = stringValue(input.defaultSlaId || '0');
+      if (id !== '0' && !existing.slas.some((sla) => sla.id === id)) {
+        throw new BadRequestException('Choose a valid default SLA plan.');
+      }
+      values.defaultSlaId = id;
+    }
     if (has('systemLanguage')) {
       const language = stringValue(input.systemLanguage).trim();
       if (!language) throw new BadRequestException('Choose a primary system language.');
@@ -516,6 +532,7 @@ export class SystemSettingsService {
       daydatetime_format: values.daydatetimeFormat,
       schedule_id: values.scheduleId,
       default_schedule: values.scheduleId,
+      default_sla_id: values.defaultSlaId,
       system_language: values.systemLanguage,
       secondary_langs: values.secondaryLanguages.join(','),
       default_storage_bk: values.defaultStorageBk,

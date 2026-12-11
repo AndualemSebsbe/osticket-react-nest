@@ -69,6 +69,7 @@ export interface Ticket {
   userId: string
   assigneeId?: string
   slaId?: string
+  slaName?: string
   collaboratorIds?: string[]
   collaborators?: Array<{ userId?: string; name: string; email: string; active: boolean }>
   fromEmail?: string
@@ -76,6 +77,8 @@ export interface Ticket {
   parentTicketId?: string
   mergedTicketIds?: string[]
   dueAt?: string
+  duedate?: string
+  estDueAt?: string
   lockedBy?: string
   createdAt: string
   updatedAt: string
