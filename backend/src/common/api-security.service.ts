@@ -256,7 +256,7 @@ export class ApiSecurityService {
       await this.prisma.session.delete({ where: { session_id: id } }).catch(() => undefined);
       return null;
     }
-    const currentExpire = row.session_expire;
+    let expiresAt = row.session_expire.getTime();
 
     const data = parseStoredSession(row.session_data);
     if (!data || !data.email || !this.validEmail(data.email)) return null;
