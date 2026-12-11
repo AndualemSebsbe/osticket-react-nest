@@ -575,6 +575,7 @@ export interface ApiSlaOptions {
     timezone: string;
     description: string;
   }>;
+  defaultScheduleId: string;
 }
 export function listApiSlaPlans(token: string) {
   return request<ApiSlaOptions>("/admin/sla-plans", {
