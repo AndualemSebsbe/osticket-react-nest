@@ -1,6 +1,7 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import { ticketsForUser } from '../lib/store'
 import { useDb } from '../hooks/useDb'
@@ -102,6 +103,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
           </nav>
           <div className="hidden items-center gap-3 text-sm md:flex">
             <ThemeToggle variant="header" />
+            {isClient ? <NotificationBell variant="client" /> : null}
             {isClient ? (
               <div className="relative">
                 <button
@@ -119,7 +121,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
                     {/* backdrop */}
                     <div className="fixed inset-0 z-10" onClick={() => setAvatarMenuOpen(false)} />
                     {/* dropdown panel */}
-                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 shadow-lg">
+                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 text-ink-800 shadow-lg">
                       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
                         <UserAvatar name={user.name} avatar={user.avatar} size="sm" />
                         <div className="min-w-0 flex-1">

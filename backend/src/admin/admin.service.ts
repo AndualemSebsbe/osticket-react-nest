@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException, ConflictException } from '@nestj
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { randomBytes, scryptSync } from 'node:crypto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const key = (value: unknown) => BigInt(String(value || 0));
 const stamp = () => new Date();

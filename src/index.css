@@ -4,13 +4,25 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --color-brand-50: #eef4ff;
   --color-brand-100: #d9e6ff;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
   --color-brand-500: #2563eb;
   --color-brand-600: #1d4ed8;
   --color-brand-700: #1e40af;
-  --color-ink-950: #0b1220;
-  --color-ink-800: #1e293b;
-  --color-ink-600: #475569;
+  --color-brand-800: #1e3a8a;
+  --color-brand-900: #172554;
+  --color-brand-950: #0c1533;
+  --color-ink-100: #f1f5f9;
+  --color-ink-200: #e2e8f0;
+  --color-ink-300: #cbd5e1;
   --color-ink-400: #94a3b8;
+  --color-ink-500: #64748b;
+  --color-ink-600: #475569;
+  --color-ink-700: #334155;
+  --color-ink-800: #1e293b;
+  --color-ink-900: #0f172a;
+  --color-ink-950: #0b1220;
   --color-paper: #f6f7fb;
   --color-surface: #ffffff;
   --color-line: #e2e8f0;
@@ -51,13 +63,29 @@
 .dark {
   --color-brand-50: #172554;
   --color-brand-100: #1e3a8a;
+  --color-brand-200: #1e3a8a;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-800: #bfdbfe;
+  --color-brand-900: #dbeafe;
+  --color-ink-100: #1e293b;
+  --color-ink-200: #cbd5e1;
+  --color-ink-300: #94a3b8;
   --color-ink-950: #020617;
   --color-ink-800: #e2e8f0;
   --color-ink-600: #94a3b8;
   --color-ink-400: #64748b;
+  --color-ink-500: #94a3b8;
+  --color-ink-700: #cbd5e1;
+  --color-ink-900: #f1f5f9;
   --color-paper: #0b1220;
   --color-surface: #111827;
   --color-line: #1f2937;
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light;
 }
 
 html,
@@ -122,6 +150,18 @@ input,
 textarea,
 select {
   color: var(--color-ink-800);
+}
+
+/* Native option lists do not always inherit the select's colors (Chrome on
+   Windows and OS dark mode in particular). Set both explicitly so dropdown
+   text stays readable in every theme. */
+option {
+  background-color: var(--color-surface);
+  color: var(--color-ink-800);
+}
+
+option:disabled {
+  color: var(--color-ink-400);
 }
 
 input::placeholder,

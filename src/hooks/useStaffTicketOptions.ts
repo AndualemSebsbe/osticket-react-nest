@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getApiStaffTicketOptions, type ApiStaffTicketOptions } from '../lib/api'
 import { accountSessionToken } from '../lib/store'
 
-const emptyOptions: ApiStaffTicketOptions = { statuses: [], topics: [], priorities: [] }
+const emptyOptions: ApiStaffTicketOptions = { statuses: [], topics: [], priorities: [], slas: [] }
 
 export function useStaffTicketOptions() {
   const [options, setOptions] = useState<ApiStaffTicketOptions>(emptyOptions)

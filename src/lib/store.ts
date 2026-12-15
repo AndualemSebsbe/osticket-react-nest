@@ -550,6 +550,8 @@ export async function createTicket(input: {
   priority: Ticket['priority']
   source?: Ticket['source']
   assigneeId?: string
+  slaId?: string
+  dueAt?: string
   collaborators?: Array<{ name: string; email: string; active: boolean }>
   fromEmail?: string
   collaboratorNotice?: 'all' | 'user' | 'none'
@@ -614,7 +616,8 @@ export async function createTicket(input: {
     employeeId: input.employeeId?.trim() || undefined,
     branchId: input.branchId || undefined,
     branchName: input.branchName || undefined,
-    slaId: topic.slaId,
+    slaId: input.slaId || topic.slaId,
+    dueAt: input.dueAt,
     userId: user.id,
     assigneeId: input.assigneeId,
     collaborators: input.collaborators || [],
@@ -855,6 +858,10 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       parentTicketId: row.parentTicketId,
       mergedTicketIds: row.mergedTicketIds,
       dueAt: row.dueAt,
+      duedate: row.duedate,
+      estDueAt: row.estDueAt,
+      slaId: row.slaId ? String(row.slaId) : old?.slaId,
+      slaName: row.slaName || old?.slaName,
       lockedBy: row.lockedBy,
     }
     idByNumber.set(row.number, mapped.id)

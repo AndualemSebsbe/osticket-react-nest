@@ -38,6 +38,10 @@ export interface ApiPersistedTicket {
   parentTicketId?: string;
   mergedTicketIds?: string[];
   dueAt?: string;
+  duedate?: string;
+  estDueAt?: string;
+  slaId?: string;
+  slaName?: string;
   lockedBy?: string;
   lockedByName?: string;
   lockExpires?: string;
@@ -966,6 +970,7 @@ export interface ApiStaffTicketOptions {
   statuses: TicketStatusOption[];
   topics: Array<{ id: string; name: string }>;
   priorities: Ticket["priority"][];
+  slas: Array<{ id: string; name: string; graceHours: number; scheduleId: string }>;
 }
 export function getApiStaffTicketOptions(token: string) {
   return request<ApiStaffTicketOptions>("/staff/ticket-options", {
@@ -984,6 +989,9 @@ export function updateApiTicket(
     topic?: string;
     overdue?: boolean;
     subject?: string;
+    slaId?: string;
+    dueAt?: string | null;
+    duedate?: string | null;
   },
 ) {
   return request<{
@@ -1252,6 +1260,7 @@ export interface ApiSystemSettingsValues {
   datetimeFormat: string;
   daydatetimeFormat: string;
   scheduleId: string;
+  defaultSlaId: string;
   systemLanguage: string;
   secondaryLanguages: string[];
   defaultStorageBk: string;
@@ -1277,10 +1286,16 @@ export interface ApiSystemSettingsSchedule {
   name: string;
   timezone: string;
 }
+export interface ApiSystemSettingsSla {
+  id: string;
+  name: string;
+  graceHours: number;
+}
 export interface ApiSystemSettingsResponse {
   values: ApiSystemSettingsValues;
   departments: ApiSystemSettingsDepartment[];
   schedules: ApiSystemSettingsSchedule[];
+  slas: ApiSystemSettingsSla[];
   options: {
     pageSizes: number[];
     logLevels: Array<{ value: ApiSystemLogLevel; label: string }>;
@@ -1606,7 +1621,7 @@ export async function mirrorTicket(ticket: Ticket, requester: User, firstMessage
   const assignee = db.users.find(u => u.id === ticket.assigneeId)
   // Let the API generate the number when the selected help topic has a custom
   // number format; the returned number replaces the local placeholder.
-  const payload = { id: ticket.id, subject: ticket.subject, priority: ticket.priority, source: ticket.source, employeeId: ticket.employeeId, branchId: ticket.branchId, assignee: assignee?.name || '', assigneeEmail: assignee?.email || '', department: db.departments.find(d => d.id === ticket.deptId)?.name, topic: db.topics.find(t => t.id === ticket.topicId)?.name, topicId: ticket.topicId, requesterName: requester.name, requesterEmail: requester.email, message: firstMessage, collaborators: ticket.collaborators || [], fromEmail: ticket.fromEmail, collaboratorNotice: ticket.collaboratorNotice, formValues: formValues || {} }
+  const payload = { id: ticket.id, subject: ticket.subject, priority: ticket.priority, source: ticket.source, employeeId: ticket.employeeId, branchId: ticket.branchId, assignee: assignee?.name || '', assigneeEmail: assignee?.email || '', department: db.departments.find(d => d.id === ticket.deptId)?.name, topic: db.topics.find(t => t.id === ticket.topicId)?.name, topicId: ticket.topicId, slaId: /^\d+$/.test(ticket.slaId || '') && ticket.slaId !== '0' ? ticket.slaId : undefined, dueAt: ticket.dueAt, requesterName: requester.name, requesterEmail: requester.email, message: firstMessage, collaborators: ticket.collaborators || [], fromEmail: ticket.fromEmail, collaboratorNotice: ticket.collaboratorNotice, formValues: formValues || {} }
   let body: BodyInit = JSON.stringify(payload)
   if (attachments.length) {
     const form = new FormData()
@@ -3014,5 +3029,42 @@ export function massApiTicketStatusAction(action: string, ids: string[], token?:
     method: 'POST',
     headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
     body: JSON.stringify({ action, ids }),
+  })
+}
+
+// ========== IN-APP NOTIFICATIONS ==========
+export interface ApiNotificationItem {
+  id: string
+  type: string
+  title: string
+  body: string
+  link: string
+  ticketNumber: string
+  read: boolean
+  createdAt: string
+}
+
+export interface ApiNotificationList {
+  notifications: ApiNotificationItem[]
+  unreadCount: number
+}
+
+export function listApiNotifications() {
+  return request<ApiNotificationList>('/notifications', {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function markApiNotificationRead(id: string) {
+  return request<{ read: boolean; unreadCount: number }>(
+    '/notifications/' + encodeURIComponent(id) + '/read',
+    { method: 'POST', headers: currentSessionHeaders() },
+  )
+}
+
+export function markAllApiNotificationsRead() {
+  return request<{ read: boolean; unreadCount: number }>('/notifications/read-all', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
   })
 }

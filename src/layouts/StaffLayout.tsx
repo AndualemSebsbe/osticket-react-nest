@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import {
   adminGroupForPath,
@@ -451,7 +452,7 @@ export function StaffLayout() {
                 type="button"
                 title={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
                 aria-label={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
-                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-600 transition hover:bg-paper hover:text-ink-950 md:inline-flex"
+                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-600 transition hover:bg-paper hover:text-ink-950 dark:hover:text-ink-800 md:inline-flex"
                 onClick={toggleSidebar}
               >
                 {sidebarVisible ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
@@ -459,6 +460,8 @@ export function StaffLayout() {
             </div>
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <ThemeToggle variant="ghost" />
+              <NotificationBell variant="staff" />
+              {/* Avatar dropdown — right side */}
               <div className="relative">
                 <button
                   type="button"
@@ -473,7 +476,8 @@ export function StaffLayout() {
                 {avatarMenuOpen ? (
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setAvatarMenuOpen(false)} />
-                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 shadow-lg">
+                    {/* dropdown panel */}
+                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 text-ink-800 shadow-lg">
                       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
                         <UserAvatar name={user?.name} avatar={user?.avatar} size="sm" />
                         <div className="min-w-0 flex-1">

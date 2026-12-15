@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TicketOverdueService } from './ticket-overdue.service';
 import {
   QUEUE_FLAG_DISABLED,
   QUEUE_FLAG_INHERIT_COLUMNS,
@@ -180,7 +181,7 @@ function numeric(value: unknown): number {
 
 @Injectable()
 export class AdvancedSearchService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(TicketOverdueService) private readonly overdue: TicketOverdueService) {}
 
   private normalizeOperator(operator: unknown, type: SearchFieldType): string {
     const raw = toLower(operator).replace(/[\s-]+/g, '_');
@@ -605,6 +606,7 @@ export class AdvancedSearchService {
     const team = maps.teamById.get(toStr(row.team_id));
     const sla = maps.slaById.get(toStr(row.sla_id));
     const branch = maps.branchById.get(toStr(cdata.branch_id));
+    const effectiveDue = row.duedate || row.est_duedate || null;
     const org = user ? bundle.organizations.get(toStr(user.org_id)) : null;
     const orgData = org ? bundle.organizationCdata.get(toStr(org.id)) : null;
     const thread = bundle.threadByTicket.get(ticketId);
@@ -630,7 +632,7 @@ export class AdvancedSearchService {
     this.setField(fields, 'ip_address', row.ip_address || '', toStr(row.ip_address || ''), 'text');
     this.setField(fields, 'created', row.created?.toISOString?.() || row.created, row.created ? new Date(row.created).toISOString() : '', 'date');
     this.setField(fields, 'updated', row.updated?.toISOString?.() || row.updated, row.updated ? new Date(row.updated).toISOString() : '', 'date');
-    this.setField(fields, 'duedate', row.duedate?.toISOString?.() || row.duedate || '', row.duedate ? new Date(row.duedate).toISOString() : '', 'date');
+    this.setField(fields, 'duedate', effectiveDue?.toISOString?.() || effectiveDue || '', effectiveDue ? new Date(effectiveDue).toISOString() : '', 'date');
     this.setField(fields, 'est_duedate', row.est_duedate?.toISOString?.() || row.est_duedate || '', row.est_duedate ? new Date(row.est_duedate).toISOString() : '', 'date');
     this.setField(fields, 'reopened', row.reopened?.toISOString?.() || row.reopened || '', row.reopened ? new Date(row.reopened).toISOString() : '', 'date');
     this.setField(fields, 'closed', row.closed?.toISOString?.() || row.closed || '', row.closed ? new Date(row.closed).toISOString() : '', 'date');
@@ -1091,6 +1093,9 @@ export class AdvancedSearchService {
     const assignee = maps.staffById.get(toStr(row.staff_id));
     const team = maps.teamById.get(toStr(row.team_id));
     const sla = maps.slaById.get(toStr(row.sla_id));
+    const effectiveDue = row.duedate || row.est_duedate || null;
+    const openStatus = toLower(status?.state || status?.name || 'open') !== 'closed';
+    const dynamicOverdue = Boolean(row.isoverdue) || (openStatus && Boolean(effectiveDue) && new Date(effectiveDue).getTime() <= Date.now());
     const branch = maps.branchById.get(toStr(data.branch_id));
     const org = user ? bundle.organizations.get(toStr(user.org_id)) : null;
     const orgData = org ? bundle.organizationCdata.get(toStr(org.id)) : null;
@@ -1121,12 +1126,12 @@ export class AdvancedSearchService {
       employeeId: toStr(data.employee_id || ''),
       org: orgData?.name || org?.name || '',
       orgId: toStr(user?.org_id || 0),
-      overdue: Boolean(row.isoverdue),
+      overdue: dynamicOverdue,
       answered: Boolean(row.isanswered),
       assigned: Number(row.staff_id || 0) > 0,
       createdAt: row.created?.toISOString?.() || row.created,
       updatedAt: row.updated?.toISOString?.() || row.updated,
-      dueAt: row.duedate?.toISOString?.() || null,
+      dueAt: effectiveDue ? new Date(effectiveDue).toISOString() : null,
       estDueAt: row.est_duedate?.toISOString?.() || null,
       closedAt: row.closed?.toISOString?.() || null,
       lastUpdate: row.lastupdate?.toISOString?.() || null,
@@ -1502,6 +1507,7 @@ export class AdvancedSearchService {
   }
 
   async queueSearch(queueId: string, input: any, staffId: number) {
+    await this.overdue.run();
     const requestedKeyword = toStr(input?.q || input?.keyword || '').trim();
     let bundle = await this.loadBundle(requestedKeyword);
     this.ensureQueueFields(bundle);
@@ -1542,6 +1548,7 @@ export class AdvancedSearchService {
   }
 
   async search(input: any, staffId: number) {
+    await this.overdue.run();
     const keyword = toStr(input?.q || input?.keyword || '').trim();
     const bundle = await this.loadBundle(keyword);
     return this.searchWithBundle(input || {}, bundle, staffId);

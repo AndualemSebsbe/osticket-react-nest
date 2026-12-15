@@ -6,6 +6,7 @@ import { RichTextEditor } from '../../components/RichTextEditor'
 import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
+import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
 import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField } from '../../lib/api'
 import { createTicket } from '../../lib/store'
 import type { Priority, Source } from '../../types'
@@ -14,10 +15,12 @@ export function StaffOpenTicketPage() {
   const db = useDb()
   const { user } = useAuth()
   const agents = useAgents()
+  const ticketOptions = useStaffTicketOptions()
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [topicId, setTopicId] = useState('')
+  const [slaId, setSlaId] = useState('')
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
   const [showCollaborators, setShowCollaborators] = useState(false)
   const [collaborators, setCollaborators] = useState<Array<{ name: string; email: string; active: boolean }>>([])
@@ -73,6 +76,7 @@ export function StaffOpenTicketPage() {
         priority: String(form.get('priority')) as Priority,
         source: String(form.get('source')) as Source,
         assigneeId: String(form.get('assigneeId')) || undefined,
+        slaId: slaId || undefined,
         collaborators,
         fromEmail: String(form.get('fromEmail') || db.settings.defaultFromEmail),
         collaboratorNotice: String(form.get('collaboratorNotice') || 'all') as 'all' | 'user' | 'none',
@@ -161,6 +165,21 @@ export function StaffOpenTicketPage() {
               {agents.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="SLA plan">
+            <select
+              name="slaId"
+              className={inputClass}
+              value={slaId}
+              onChange={(e) => setSlaId(e.target.value)}
+            >
+              <option value="">Use help topic / department default</option>
+              {ticketOptions.slas.map((sla) => (
+                <option key={sla.id} value={sla.id}>
+                  {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
                 </option>
               ))}
             </select>

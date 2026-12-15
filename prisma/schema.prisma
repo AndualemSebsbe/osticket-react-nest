@@ -988,6 +988,31 @@ model Session {
   @@schema("osticket")
 }
 
+// In-app notifications for staff and client portals. recipient_id references
+// ost_staff.staff_id for staff recipients and ost_user.id for client
+// recipients. dedupe_key is optional; when present, the unique index stops the
+// same event (for example an SLA due-soon warning) being delivered twice.
+model Notification {
+  id             BigInt    @id @default(autoincrement())
+  recipient_type String    @db.VarChar(16)
+  recipient_id   BigInt
+  ticket_id      BigInt?
+  ticket_number  String?   @db.VarChar(20)
+  type           String    @db.VarChar(40)
+  title          String    @db.VarChar(255)
+  body           String?   @db.Text
+  link           String?   @db.VarChar(255)
+  dedupe_key     String?   @db.VarChar(191)
+  read_at        DateTime? @db.Timestamptz(6)
+  created        DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@unique([recipient_type, recipient_id, dedupe_key])
+  @@index([recipient_type, recipient_id, read_at])
+  @@index([recipient_type, recipient_id, created])
+  @@map("ost_notification")
+  @@schema("osticket")
+}
+
 enum EmailAccountTypeEnum {
   MAILBOX @map("mailbox")
   SMTP    @map("smtp")

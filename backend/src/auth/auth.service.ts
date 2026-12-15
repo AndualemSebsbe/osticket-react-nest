@@ -2,6 +2,7 @@ import { Inject, BadRequestException, ConflictException, Injectable, NotFoundExc
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService, AccountRole, Session } from '../common/api-security.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 type Extra = Record<string, any>;
 type ApiUser = { id: string; name: string; email: string; phone: string; employeeId?: string; branchId?: string; branchName?: string; org: string; title: string; deptId: string; roleId: string; avatar?: string };
@@ -24,7 +25,7 @@ function clientStatus(role: AccountRole, accountStatus: bigint | number, verific
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(ApiSecurityService) private readonly security: ApiSecurityService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(ApiSecurityService) private readonly security: ApiSecurityService, @Inject(NotificationsService) private readonly notifications: NotificationsService) {}
 
   async profileFromSession(token: string) {
     const session = await this.security.readSession(token);
@@ -44,11 +45,12 @@ export class AuthService {
   }
 
   async ticketOptions() {
-    const [departments, topics, statuses, priorities] = await Promise.all([
+    const [departments, topics, statuses, priorities, slas] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.helpTopic.findMany({ where: { ispublic: 1 }, orderBy: { topic: 'asc' } }),
       this.prisma.ticketStatus.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
       this.prisma.ticketPriority.findMany({ orderBy: { priority_urgency: 'asc' } }),
+      this.prisma.sla.findMany({ orderBy: { name: 'asc' } }),
     ]);
     return {
       statuses: statuses.map(status => {
@@ -63,6 +65,9 @@ export class AuthService {
       topics: topics.map(t => ({ id: String(t.topic_id), name: t.topic })),
       priorities: priorities.map(p => p.priority.toLowerCase()),
       departments: departments.map(d => ({ id: String(d.id), name: d.name })),
+      slas: slas
+        .filter(sla => Number(sla.flags || 0) & 1)
+        .map(sla => ({ id: String(sla.id), name: sla.name, graceHours: Number(sla.grace_period || 0), scheduleId: String(sla.schedule_id || 0) })),
     };
   }
 
@@ -231,6 +236,7 @@ export class AuthService {
       this.prisma.userAccount.create({ data: { user_id: id, status: 0n, username: input.email.toLowerCase(), passwd: encodePassword(input.password), backend: 'react', extra, registered: new Date() } }),
       this.prisma.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: input.email.toLowerCase() } }, create: { namespace: 'react_user_verification', key: input.email.toLowerCase(), value: 'pending' }, update: { value: 'pending', updated: new Date() } }),
     ]);
+    await this.notifications.notifyAccountRegistered(id, input.name, input.email);
     return true;
   }
 
