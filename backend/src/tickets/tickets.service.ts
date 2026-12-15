@@ -4,10 +4,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { MailService } from '../mail/mail.service';
 import { BUILTIN_TICKET_QUEUES } from './queue-defaults';
+import { SlaScheduleService } from './sla-schedule.service';
 
 const bi = (v: unknown) => BigInt(String(v || 0));
 const idOrZero = (v: unknown) => /^\d+$/.test(String(v ?? '')) ? BigInt(String(v)) : 0n;
 const parse = (s?: string | null) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
+const parseDueDate = (value: unknown) => {
+  if (value === null || value === undefined || value === '') return null;
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date;
+};
 
 const TOPIC_FLAG_CUSTOM_NUMBERS = 0x0001;
 
@@ -53,10 +59,10 @@ function randomSequenceNumber(digits: number) {
 
 @Injectable()
 export class TicketsService {
-  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(ApiSecurityService) private security: ApiSecurityService, @Inject(MailService) private mail: MailService) {}
+  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(ApiSecurityService) private security: ApiSecurityService, @Inject(MailService) private mail: MailService, @Inject(SlaScheduleService) private slaSchedule: SlaScheduleService) {}
 
   private async view(row: any) {
-    const [data, userEmail, user, dept, topic, status, staff, thread] = await Promise.all([
+    const [data, userEmail, user, dept, topic, status, staff, thread, sla] = await Promise.all([
       this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } }),
       this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
       this.prisma.user.findUnique({ where: { id: row.user_id } }),
@@ -65,6 +71,7 @@ export class TicketsService {
       this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } }),
       row.staff_id ? this.prisma.staff.findUnique({ where: { staff_id: Number(row.staff_id) } }) : null,
       this.prisma.thread.findUnique({ where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } } }),
+      Number(row.sla_id) > 0 ? this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null,
     ]);
     const entries = thread ? await this.prisma.threadEntry.findMany({ where: { thread_id: thread.id }, orderBy: { created: 'asc' } }) : [];
     const attachments = entries.length ? await this.prisma.attachment.findMany({where:{object_id:{in:entries.map(entry=>entry.id)},type:'H'}}) : [];
@@ -81,6 +88,8 @@ export class TicketsService {
     const rawState = String(status?.state || status?.name || 'open').toLowerCase();
     const statusState = ['open', 'pending', 'closed'].includes(rawState) ? rawState : 'open';
     const priorityName = (data?.priority || 'normal').toLowerCase();
+    const dueAt = row.duedate || row.est_duedate || null;
+    const overdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(dueAt) && dueAt.getTime() <= Date.now());
     const accessHash = parse(thread?.extra).accessHash;
     let lockInfo: any = null;
     if (row.lock_id && Number(row.lock_id) > 0) {
@@ -99,14 +108,16 @@ export class TicketsService {
       topic: topic?.topic || '', topicId: String(row.topic_id), branchId: String(data?.branch_id || ''),
       branchName: branch?.name || '', assignee: staff ? [staff.firstname, staff.lastname].filter(Boolean).join(' ') : '',
       assigneeEmail: staff?.email || '', assigneeStaffId: String(row.staff_id || ''),
-      overdue: Boolean(row.isoverdue), createdAt: row.created.toISOString(), updatedAt: row.updated.toISOString(),
+      overdue, createdAt: row.created.toISOString(), updatedAt: row.updated.toISOString(),
       collaborators: collaboratorViews, accessHash, fromEmail: threadExtra.fromEmail || '', collaboratorNotice: threadExtra.collaboratorNotice || 'all',
       source: row.source || 'WEB', employeeId: data?.employee_id || '',
       parentTicketId: parentId || undefined,
       mergedTicketIds: children.map(c => String(c.ticket_id)),
       lock: lockInfo, lockedBy: lockInfo?.staff_id ? String(lockInfo.staff_id) : undefined, lockedByName: lockInfo?.staff_name || undefined, lockExpires: lockInfo?.expire,
-      dueAt: row.duedate ? row.duedate.toISOString() : row.est_duedate ? row.est_duedate.toISOString() : undefined,
+      dueAt: dueAt ? dueAt.toISOString() : undefined,
       duedate: row.duedate ? row.duedate.toISOString() : undefined,
+      estDueAt: row.est_duedate ? row.est_duedate.toISOString() : undefined,
+      slaId: String(row.sla_id || 0), slaName: sla?.name || '',
       messages: entries.map(e => { const attached = files.filter(f=>f.entryId===String(e.id)); return { id: String(e.id), author: e.poster, authorEmail: '', kind: e.type === 'R' ? 'agent' : e.type === 'N' ? 'note' : 'client', internal: e.type === 'N', body: e.body, attachments: attached.map(f=>f.name), attachmentFiles: attached.map(f=>({ id: f.id, name: f.name })), recipients: parse(e.recipients).list || [], createdAt: e.created.toISOString() } }),
     };
   }
@@ -434,11 +445,24 @@ export class TicketsService {
     const staffId = assignee?.staff_id ? BigInt(assignee.staff_id) : topicStaff?.staff_id ? BigInt(topicStaff.staff_id) : 0n;
     const teamId = !staffId && topicTeam ? topicTeam.team_id : 0n;
     const rawSlaId = String(data.slaId ?? '');
-    const slaId = /^\d+$/.test(rawSlaId) && rawSlaId !== '0'
-      ? BigInt(rawSlaId)
-      : helpTopic && Number(helpTopic.sla_id) > 0 ? helpTopic.sla_id : 0n;
+    const explicitSlaId = /^\d+$/.test(rawSlaId) && rawSlaId !== '0' ? Number(rawSlaId) : 0;
+    if (explicitSlaId) {
+      const chosen = await this.slaSchedule.getSla(explicitSlaId);
+      if (!chosen || !(Number(chosen.flags) & 1)) throw new BadRequestException('Choose an active SLA plan.');
+    }
+    const slaIdNumber = await this.slaSchedule.resolveSlaId({
+      explicitSlaId,
+      source: data.source,
+      topicSlaId: helpTopic?.sla_id,
+      departmentSlaId: effectiveDept?.sla_id,
+    });
+    const slaId = BigInt(slaIdNumber || 0);
+    const explicitDue = parseDueDate(data.dueAt ?? data.duedate);
 
     const timestamp = new Date();
+    const estimatedDue = slaIdNumber
+      ? await this.slaSchedule.estimateDueDate({ slaId: slaIdNumber, start: timestamp, departmentId: effectiveDept?.id })
+      : null;
     const requestedNumber = this.security.clean(data.number, 20);
     let number = '';
     if (/^\d{6}$/.test(requestedNumber)) {
@@ -459,7 +483,7 @@ export class TicketsService {
     if (duplicate) { const owner=await this.prisma.userEmail.findUnique({where:{id:duplicate.user_email_id}}); if(owner?.address.toLowerCase()!==email) throw new BadRequestException('Ticket number is already in use.'); return {duplicate:true}; }
     const accessToken = randomBytes(32).toString('base64url');
     const ticket = await this.prisma.$transaction(async tx => {
-      const t = await tx.ticket.create({ data: { number, user_id: userId, user_email_id: address.id, status_id: status.id, dept_id: effectiveDept?.id || 0n, topic_id: helpTopic?.topic_id || 0n, staff_id: staffId, team_id: teamId, sla_id: slaId, source: data.source === 'email' ? 'EMAIL' : data.source === 'phone' ? 'PHONE' : 'WEB', ip_address: ip, created: timestamp, updated: timestamp } });
+      const t = await tx.ticket.create({ data: { number, user_id: userId, user_email_id: address.id, status_id: status.id, dept_id: effectiveDept?.id || 0n, topic_id: helpTopic?.topic_id || 0n, staff_id: staffId, team_id: teamId, sla_id: slaId, duedate: explicitDue, est_duedate: estimatedDue, source: data.source === 'email' ? 'EMAIL' : data.source === 'phone' ? 'PHONE' : 'WEB', ip_address: ip, created: timestamp, updated: timestamp } });
       await tx.ticketCdata.create({ data: { ticket_id: t.ticket_id, subject, priority, employee_id: String(data.employeeId || ''), branch_id: bi(data.branchId) } });
       if (data.phone) {
         const cleanPhone = this.security.clean(String(data.phone), 64);
@@ -713,6 +737,78 @@ export class TicketsService {
       const topic = await this.prisma.helpTopic.findFirst({ where: { topic: { equals: String(input.topic), mode: 'insensitive' } } });
       if (!topic) throw new BadRequestException('Choose a valid help topic.');
       ticketUpdate.topic_id = topic.topic_id;
+    }
+    let slaIdChanged = false;
+    if (input.slaId !== undefined) {
+      const requested = String(input.slaId ?? '');
+      const nextId = /^\d+$/.test(requested) && requested !== '0' ? Number(requested) : 0;
+      if (nextId) {
+        const nextSla = await this.slaSchedule.getSla(nextId);
+        if (!nextSla || !(Number(nextSla.flags) & 1)) throw new BadRequestException('Choose an active SLA plan.');
+      }
+      ticketUpdate.sla_id = BigInt(nextId);
+      slaIdChanged = true;
+    }
+    let dueChanged = false;
+    if (input.dueAt !== undefined || input.duedate !== undefined) {
+      const rawDue = input.dueAt !== undefined ? input.dueAt : input.duedate;
+      const parsedDue = parseDueDate(rawDue);
+      if (rawDue !== null && rawDue !== undefined && rawDue !== '' && !parsedDue) {
+        throw new BadRequestException('Choose a valid due date.');
+      }
+      ticketUpdate.duedate = parsedDue;
+      dueChanged = true;
+    }
+
+    // osTicket transient SLA rules: on transfer or help topic change, a
+    // transient SLA may be replaced by the new department/topic's
+    // non-transient SLA. A permanent SLA stays attached to the ticket.
+    if (!slaIdChanged && (ticketUpdate.dept_id !== undefined || ticketUpdate.topic_id !== undefined)) {
+      const [changedDepartment, changedTopic] = await Promise.all([
+        this.prisma.department.findUnique({ where: { id: ticketUpdate.dept_id !== undefined ? ticketUpdate.dept_id : row.dept_id } }),
+        this.prisma.helpTopic.findUnique({ where: { topic_id: ticketUpdate.topic_id !== undefined ? ticketUpdate.topic_id : row.topic_id } }),
+      ]);
+      const currentSla = Number(row.sla_id) > 0 ? await this.slaSchedule.getSla(row.sla_id) : null;
+      const currentTransient = currentSla ? Boolean(Number(currentSla.flags) & 2) : false;
+      const currentMissing = !(Number(row.sla_id) > 0);
+      const candidateId = await this.slaSchedule.resolveSlaId({
+        explicitSlaId: 0,
+        // Prefer the department's SLA when the ticket is transferred and the
+        // help topic's SLA when the topic changes.
+        source: ticketUpdate.dept_id !== undefined ? 'email' : 'web',
+        topicSlaId: changedTopic?.sla_id,
+        departmentSlaId: changedDepartment?.sla_id,
+      });
+      if (candidateId && candidateId !== Number(row.sla_id)) {
+        const candidate = await this.slaSchedule.getSla(candidateId);
+        const candidateActive = candidate ? Boolean(Number(candidate.flags) & 1) : false;
+        const candidateTransient = candidate ? Boolean(Number(candidate.flags) & 2) : false;
+        if (candidateActive && (currentMissing || (currentTransient && !candidateTransient))) {
+          ticketUpdate.sla_id = BigInt(candidateId);
+          slaIdChanged = true;
+        }
+      }
+    }
+
+    const nextSlaId = ticketUpdate.sla_id !== undefined ? Number(ticketUpdate.sla_id) : Number(row.sla_id);
+    const nextDepartmentId = ticketUpdate.dept_id !== undefined ? Number(ticketUpdate.dept_id) : Number(row.dept_id);
+    if (slaIdChanged || ticketUpdate.dept_id !== undefined || (nextSlaId > 0 && !row.est_duedate)) {
+      const estimated = nextSlaId
+        ? await this.slaSchedule.estimateDueDate({ slaId: nextSlaId, start: row.created, departmentId: nextDepartmentId })
+        : null;
+      ticketUpdate.est_duedate = estimated;
+      dueChanged = true;
+    }
+
+    const explicitDue = ticketUpdate.duedate !== undefined ? ticketUpdate.duedate : row.duedate;
+    const estimatedDue = ticketUpdate.est_duedate !== undefined ? ticketUpdate.est_duedate : row.est_duedate;
+    const effectiveDue = explicitDue || estimatedDue;
+    if (input.overdue === undefined && (slaIdChanged || dueChanged || ticketUpdate.status_id !== undefined)) {
+      const resultingStatus = ticketUpdate.status_id !== undefined
+        ? await this.prisma.ticketStatus.findUnique({ where: { id: ticketUpdate.status_id } })
+        : await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
+      const resultingClosed = String(resultingStatus?.state || resultingStatus?.name || 'open').toLowerCase() === 'closed';
+      ticketUpdate.isoverdue = !resultingClosed && effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
     }
     await this.prisma.$transaction(async tx => {
       await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: ticketUpdate });

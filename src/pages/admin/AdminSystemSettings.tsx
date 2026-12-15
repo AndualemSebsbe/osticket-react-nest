@@ -394,6 +394,19 @@ export function AdminSystemSettings() {
                   Business hours schedule used when an SLA does not specify one.
                 </span>
               </Field>
+              <Field label="Default SLA">
+                <select value={values.defaultSlaId} onChange={(event) => setValue('defaultSlaId', event.target.value)} className={inputClass}>
+                  <option value="0">— None —</option>
+                  {data.slas.map((sla) => (
+                    <option key={sla.id} value={sla.id}>
+                      {sla.name} ({sla.graceHours}h)
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs font-normal text-ink-500">
+                  Applied when a help topic or department does not specify an SLA plan.
+                </span>
+              </Field>
               {values.dateFormats === 'custom' ? (
                 <>
                   <Field label="Time Format">
