@@ -1,15 +1,96 @@
-export type NavItem = { to: string; label: string; end?: boolean };
+import {
+  Ban,
+  BookOpen,
+  Building,
+  CalendarClock,
+  ClipboardList,
+  Clock,
+  FileCode,
+  FileText,
+  Filter,
+  FolderOpen,
+  Gauge,
+  Info,
+  KeyRound,
+  LayoutDashboard,
+  List,
+  ListChecks,
+  Mail,
+  MessageSquareText,
+  Puzzle,
+  ScrollText,
+  Settings2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Stethoscope,
+  Tags,
+  Ticket,
+  User,
+  UserCog,
+  Users,
+  UsersRound,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
-export const agentNav: NavItem[] = [
-  { to: "/scp", label: "Dashboard", end: true },
-  { to: "/scp/tickets", label: "Tickets" },
+export type NavItem = {
+  to: string;
+  label: string;
+  end?: boolean;
+  icon?: LucideIcon;
+};
 
-  { to: "/scp/tasks", label: "Tasks" },
-  { to: "/scp/users", label: "Users" },
-  { to: "/scp/orgs", label: "Organizations" },
-  { to: "/scp/kb", label: "Knowledgebase" },
-  { to: "/scp/canned", label: "Canned responses" },
+export type NavGroup = {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  items: NavItem[];
+};
+
+export const agentGroups: NavGroup[] = [
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: Gauge,
+    items: [
+      { to: "/scp", label: "Dashboard", end: true, icon: LayoutDashboard },
+      { to: "/scp/profile", label: "My Profile", icon: User },
+    ],
+  },
+  {
+    id: "users",
+    label: "Users",
+    icon: Users,
+    items: [
+      { to: "/scp/users", label: "User Directory", icon: Users },
+      { to: "/scp/orgs", label: "Organizations", icon: Building },
+    ],
+  },
+  {
+    id: "tasks",
+    label: "Tasks",
+    icon: ListChecks,
+    items: [{ to: "/scp/tasks", label: "Tasks", icon: ListChecks }],
+  },
+  {
+    id: "tickets",
+    label: "Tickets",
+    icon: Ticket,
+    items: [{ to: "/scp/tickets", label: "Tickets", icon: Ticket }],
+  },
+  {
+    id: "knowledgebase",
+    label: "Knowledgebase",
+    icon: BookOpen,
+    items: [
+      { to: "/scp/kb", label: "FAQs", icon: BookOpen },
+      { to: "/scp/kb?tab=categories", label: "Categories", icon: FolderOpen },
+      { to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText },
+    ],
+  },
 ];
+
+/** Flat list for places that still need it (command palette, etc.) */
+export const agentNav: NavItem[] = agentGroups.flatMap((g) => g.items);
 
 export const agentTabs: { id: string; label: string; to: string }[] = [
   { id: "dashboard", label: "Dashboard", to: "/scp" },
@@ -30,92 +111,92 @@ export const ticketQueues = [
   { id: "all", label: "All Tickets" },
 ] as const;
 
-/** Mirrors ctms AdminNav tabs + submenus */
-export const adminGroups: { id: string; label: string; items: NavItem[] }[] = [
+export const adminGroups: NavGroup[] = [
   {
     id: "dashboard",
     label: "Dashboard",
+    icon: Gauge,
     items: [
-      { to: "/scp/admin", label: "Admin dashboard", end: true },
-      { to: "/scp/admin/logs", label: "System logs" },
-      { to: "/scp/admin/audits", label: "Audit logs" },
-      { to: "/scp/admin/info", label: "Information" },
+      { to: "/scp/admin", label: "Dashboard", end: true, icon: LayoutDashboard },
+      { to: "/scp/admin/logs", label: "System Logs", icon: ScrollText },
+      { to: "/scp/admin/info", label: "Information", icon: Info },
     ],
   },
   {
     id: "settings",
     label: "Settings",
-    items: [{ to: "/scp/admin/settings", label: "Settings" }],
+    icon: Settings2,
+    items: [
+      { to: "/scp/admin/settings?t=company", label: "Company", icon: Building },
+      { to: "/scp/admin/settings?t=system", label: "System", icon: Settings2 },
+      { to: "/scp/admin/settings?t=tickets", label: "Tickets", icon: Ticket },
+      { to: "/scp/admin/settings?t=tasks", label: "Task", icon: ListChecks },
+      { to: "/scp/admin/settings?t=agents", label: "Agents", icon: UserCog },
+      { to: "/scp/admin/settings?t=users", label: "User", icon: Users },
+      { to: "/scp/admin/settings?t=kb", label: "Knowledgebase", icon: BookOpen },
+    ],
   },
   {
     id: "manage",
     label: "Manage",
+    icon: SlidersHorizontal,
     items: [
-      { to: "/scp/admin/topics", label: "Help topics" },
-      { to: "/scp/admin/filters", label: "Filters" },
-      { to: "/scp/admin/queues", label: "Ticket queues" },
-      { to: "/scp/admin/slas", label: "SLA plans" },
-      { to: "/scp/admin/schedules", label: "Schedules" },
-      { to: "/scp/admin/apikeys", label: "API keys" },
-      { to: "/scp/admin/pages", label: "Pages" },
-      { to: "/scp/admin/forms", label: "Forms" },
-      { to: "/scp/admin/lists", label: "Lists" },
-      { to: "/scp/admin/categories", label: "FAQ categories" },
-      { to: "/scp/admin/plugins", label: "Plugins" },
+      { to: "/scp/admin/topics", label: "Help topics", icon: Tags },
+      { to: "/scp/admin/filters", label: "Ticket Filters", icon: Filter },
+      { to: "/scp/admin/slas", label: "SLA plans", icon: Clock },
+      { to: "/scp/admin/schedules", label: "Schedules", icon: CalendarClock },
+      { to: "/scp/admin/apikeys", label: "API keys", icon: KeyRound },
+      { to: "/scp/admin/pages", label: "Pages", icon: FileText },
+      { to: "/scp/admin/forms", label: "Forms", icon: ClipboardList },
+      { to: "/scp/admin/lists", label: "Lists", icon: List },
+      { to: "/scp/admin/plugins", label: "Plugins", icon: Puzzle },
     ],
   },
   {
     id: "emails",
     label: "Emails",
+    icon: Mail,
     items: [
-      { to: "/scp/admin/emails", label: "Emails" },
-      { to: "/scp/admin/email-settings", label: "Settings" },
-      { to: "/scp/admin/banlist", label: "Banlist" },
-      { to: "/scp/admin/templates", label: "Templates" },
-      { to: "/scp/admin/diagnostic", label: "Diagnostic" },
+      { to: "/scp/admin/emails", label: "Email", icon: Mail },
+      { to: "/scp/admin/email-settings", label: "Settings", icon: Settings2 },
+      { to: "/scp/admin/banlist", label: "Ban List", icon: Ban },
+      { to: "/scp/admin/templates", label: "Templates", icon: FileCode },
+      { to: "/scp/admin/diagnostic", label: "Diagnostics", icon: Stethoscope },
     ],
   },
   {
     id: "staff",
     label: "Agents",
+    icon: UsersRound,
     items: [
-      { to: "/scp/admin/staff", label: "Agents" },
-      { to: "/scp/admin/teams", label: "Teams" },
-      { to: "/scp/admin/roles", label: "Roles" },
-      { to: "/scp/admin/departments", label: "Departments" },
-    ],
-  },
-  {
-    id: "users",
-    label: "Users",
-    items: [
-      { to: "/scp/admin/users", label: "User verification" },
-      { to: "/scp/admin/branches", label: "Branches" },
+      { to: "/scp/admin/staff", label: "Agents", icon: UserCog },
+      { to: "/scp/admin/teams", label: "Teams", icon: UsersRound },
+      { to: "/scp/admin/roles", label: "Roles", icon: ShieldCheck },
+      { to: "/scp/admin/departments", label: "Departments", icon: Building },
     ],
   },
 ];
 
 export const adminNavItems = adminGroups.flatMap((g) => g.items);
 
+function toPath(to: string) {
+  return to.split("?")[0];
+}
+
+function matchesPath(pathname: string, item: NavItem) {
+  const base = toPath(item.to);
+  return item.end ? pathname === base : pathname === base || pathname.startsWith(`${base}/`);
+}
+
+export function agentGroupForPath(pathname: string) {
+  return agentGroups.find((g) => g.items.some((item) => matchesPath(pathname, item))) ?? agentGroups[0];
+}
+
 export function adminGroupForPath(pathname: string) {
-  return (
-    adminGroups.find((g) =>
-      g.items.some((item) =>
-        item.end
-          ? pathname === item.to
-          : pathname === item.to || pathname.startsWith(`${item.to}/`),
-      ),
-    ) ?? adminGroups[0]
-  );
+  return adminGroups.find((g) => g.items.some((item) => matchesPath(pathname, item))) ?? adminGroups[0];
 }
 
 export function adminItemForPath(pathname: string) {
   const group = adminGroupForPath(pathname);
-  return (
-    group.items.find((item) =>
-      item.end
-        ? pathname === item.to
-        : pathname === item.to || pathname.startsWith(`${item.to}/`),
-    ) ?? group.items[0]
-  );
+  return group.items.find((item) => matchesPath(pathname, item)) ?? group.items[0];
 }
