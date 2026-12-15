@@ -307,7 +307,7 @@ export function AdminSystemLogsPage() {
             <button
               type="button"
               onClick={() => navigate('/scp')}
-              className="inline-flex items-center rounded-xl bg-ink-800 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-900"
+              className="inline-flex items-center rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900"
             >
               Return to Staff Dashboard
             </button>
@@ -615,7 +615,7 @@ export function AdminSystemLogsPage() {
 
             <button
               type="submit"
-              className="inline-flex items-center justify-center rounded-xl bg-ink-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-ink-900"
+              className="inline-flex items-center justify-center rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
             >
               Go!
             </button>
@@ -1005,7 +1005,7 @@ export function AdminSystemLogsPage() {
                     <span>{copiedId === activeLog.id ? 'Copied!' : 'Copy trace'}</span>
                   </button>
                 </div>
-                <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-ink-900 p-4 text-xs font-mono text-emerald-400 select-text">
+                <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-slate-900 p-4 text-xs font-mono text-emerald-400 select-text">
                   <pre className="whitespace-pre-wrap break-all">{activeLog.log || 'No details recorded.'}</pre>
                 </div>
               </div>
@@ -1027,7 +1027,7 @@ export function AdminSystemLogsPage() {
               <button
                 type="button"
                 onClick={() => setActiveLog(null)}
-                className="rounded-xl bg-ink-800 px-4 py-2 text-xs font-semibold text-white hover:bg-ink-900"
+                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900"
               >
                 Close
               </button>

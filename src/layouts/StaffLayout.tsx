@@ -255,7 +255,7 @@ export function StaffLayout() {
                 type="button"
                 title={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
                 aria-label={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
-                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-600 transition hover:bg-paper hover:text-ink-950 md:inline-flex"
+                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-600 transition hover:bg-paper hover:text-ink-950 dark:hover:text-ink-800 md:inline-flex"
                 onClick={toggleSidebar}
               >
                 {sidebarVisible ? (
@@ -302,7 +302,7 @@ export function StaffLayout() {
                     {/* backdrop */}
                     <div className="fixed inset-0 z-10" onClick={() => setAvatarMenuOpen(false)} />
                     {/* dropdown panel */}
-                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 shadow-lg">
+                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 text-ink-800 shadow-lg">
                       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
                         <UserAvatar name={user?.name} avatar={user?.avatar} size="sm" />
                         <div className="min-w-0 flex-1">
