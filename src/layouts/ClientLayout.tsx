@@ -1,6 +1,7 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import { ticketsForUser } from '../lib/store'
 import { useDb } from '../hooks/useDb'
@@ -102,6 +103,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
           </nav>
           <div className="hidden items-center gap-3 text-sm md:flex">
             <ThemeToggle variant="header" />
+            {isClient ? <NotificationBell variant="client" /> : null}
             {isClient ? (
               <div className="relative">
                 <button

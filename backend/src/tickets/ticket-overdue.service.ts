@@ -1,5 +1,6 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 
@@ -13,7 +14,10 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+  ) {}
 
   onModuleInit() {
     void this.run();
@@ -56,6 +60,7 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
           data: { isoverdue: 1, updated: now },
         });
         await this.logOverdueEvent(row.ticket_id, now);
+        await this.notifications.notifyTicketOverdue(row.ticket_id, due);
         updated += 1;
       }
       return { updated };

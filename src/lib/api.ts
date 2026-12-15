@@ -2991,3 +2991,40 @@ export function massApiTicketStatusAction(action: string, ids: string[], token?:
     body: JSON.stringify({ action, ids }),
   })
 }
+
+// ========== IN-APP NOTIFICATIONS ==========
+export interface ApiNotificationItem {
+  id: string
+  type: string
+  title: string
+  body: string
+  link: string
+  ticketNumber: string
+  read: boolean
+  createdAt: string
+}
+
+export interface ApiNotificationList {
+  notifications: ApiNotificationItem[]
+  unreadCount: number
+}
+
+export function listApiNotifications() {
+  return request<ApiNotificationList>('/notifications', {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function markApiNotificationRead(id: string) {
+  return request<{ read: boolean; unreadCount: number }>(
+    '/notifications/' + encodeURIComponent(id) + '/read',
+    { method: 'POST', headers: currentSessionHeaders() },
+  )
+}
+
+export function markAllApiNotificationsRead() {
+  return request<{ read: boolean; unreadCount: number }>('/notifications/read-all', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+  })
+}

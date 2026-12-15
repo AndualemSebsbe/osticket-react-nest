@@ -1,0 +1,581 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
+export type NotificationRecipientType = 'client' | 'staff';
+
+export type TicketNotificationRef = {
+  id?: bigint | number | string | null;
+  ticketId?: bigint | number | string | null;
+  number?: string | null;
+  subject?: string | null;
+  requesterName?: string | null;
+  department?: string | null;
+  statusName?: string | null;
+  priority?: string | null;
+  dueAt?: string | null;
+  slaName?: string | null;
+};
+
+type NotificationEntry = {
+  recipientType: NotificationRecipientType;
+  recipientId: bigint | number | string;
+  ticketId?: bigint | number | string | null;
+  ticketNumber?: string | null;
+  type: string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  dedupeKey?: string | null;
+};
+
+type TicketEmitOptions = {
+  audience?: 'all' | 'clients' | 'staff';
+  clientTitle?: string;
+  clientBody?: string | null;
+  staffTitle?: string;
+  staffBody?: string | null;
+  excludeStaffIds?: Array<number | bigint | string>;
+  excludeClientIds?: Array<number | bigint | string>;
+  staffIds?: Array<number | bigint | string>;
+  clientIds?: Array<number | bigint | string>;
+};
+
+const DUE_SOON_WINDOW_MS = 60 * 60 * 1000;
+
+const bi = (value: unknown) => BigInt(String(value || 0));
+const biOrNull = (value: unknown): bigint | null => {
+  const raw = String(value ?? '').trim();
+  if (!/^\d+$/.test(raw)) return null;
+  const parsed = BigInt(raw);
+  return parsed > 0n ? parsed : null;
+};
+const clean = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+function truncate(value: unknown, max = 180) {
+  const text = clean(value);
+  return text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text;
+}
+
+function formatWhen(value: Date | string | null | undefined) {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
+
+function ticketIdOf(ref: TicketNotificationRef): bigint | null {
+  return biOrNull(ref.id) || biOrNull(ref.ticketId);
+}
+
+@Injectable()
+export class NotificationsService {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  private async emit(entries: NotificationEntry[]): Promise<number> {
+    if (!entries.length) return 0;
+    const seen = new Set<string>();
+    const rows: Array<{
+      recipient_type: NotificationRecipientType;
+      recipient_id: bigint;
+      ticket_id: bigint | null;
+      ticket_number: string | null;
+      type: string;
+      title: string;
+      body: string | null;
+      link: string | null;
+      dedupe_key: string | null;
+    }> = [];
+    for (const entry of entries) {
+      if (entry.recipientType !== 'client' && entry.recipientType !== 'staff') continue;
+      const recipientId = biOrNull(entry.recipientId);
+      if (!recipientId) continue;
+      const dedupeKey = entry.dedupeKey ? clean(entry.dedupeKey).slice(0, 191) : null;
+      const title = clean(entry.title).slice(0, 255) || 'Notification';
+      const batchKey = `${entry.recipientType}:${recipientId}:${dedupeKey || ''}:${title}:${rows.length && !dedupeKey ? entry.type : ''}`;
+      if (seen.has(batchKey)) continue;
+      seen.add(batchKey);
+      rows.push({
+        recipient_type: entry.recipientType,
+        recipient_id: recipientId,
+        ticket_id: biOrNull(entry.ticketId),
+        ticket_number: entry.ticketNumber ? clean(entry.ticketNumber).slice(0, 20) : null,
+        type: clean(entry.type).slice(0, 40) || 'general',
+        title,
+        body: entry.body ? String(entry.body) : null,
+        link: entry.link ? clean(entry.link).slice(0, 255) : null,
+        dedupe_key: dedupeKey,
+      });
+    }
+    if (!rows.length) return 0;
+    try {
+      const result = await this.prisma.notification.createMany({ data: rows, skipDuplicates: true });
+      return result.count;
+    } catch (error) {
+      console.warn('[notifications] could not persist notifications', error);
+      return 0;
+    }
+  }
+
+  private async ticketAudience(ticketId: bigint): Promise<{ clients: bigint[]; staff: number[] }> {
+    const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
+    if (!row) return { clients: [], staff: [] };
+    const clientIds = new Set<string>();
+    if (row.user_id > 0n) clientIds.add(String(row.user_id));
+    const thread = await this.prisma.thread.findUnique({
+      where: { object_id_object_type: { object_id: ticketId, object_type: 'T' } },
+    });
+    if (thread) {
+      const collaborators = await this.prisma.threadCollaborator.findMany({ where: { thread_id: Number(thread.id) } });
+      for (const collaborator of collaborators) {
+        if ((Number(collaborator.flags || 0) & 1) && Number(collaborator.user_id) > 0) {
+          clientIds.add(String(collaborator.user_id));
+        }
+      }
+    }
+    let staffIds: number[] = [];
+    if (Number(row.staff_id) > 0) {
+      staffIds = [Number(row.staff_id)];
+    } else {
+      const active = await this.prisma.staff.findMany({ where: { isactive: 1 }, select: { staff_id: true } });
+      staffIds = active.map((item) => Number(item.staff_id));
+    }
+    return {
+      clients: [...clientIds].map((id) => BigInt(id)),
+      staff: staffIds,
+    };
+  }
+
+  private clientLink(ticketId: bigint | null, ticketNumber?: string | null) {
+    const id = ticketId ? String(ticketId) : clean(ticketNumber);
+    return id ? `/tickets/${encodeURIComponent(id)}` : '/tickets';
+  }
+
+  private staffLink(ticketId: bigint | null, ticketNumber?: string | null) {
+    const id = ticketId ? String(ticketId) : clean(ticketNumber);
+    return id ? `/scp/tickets/${encodeURIComponent(id)}` : '/scp/tickets';
+  }
+
+  private async emitForTicket(
+    ref: TicketNotificationRef,
+    fields: { type: string; title: string; body?: string | null; dedupeKey?: string | null },
+    options: TicketEmitOptions = {},
+  ) {
+    const ticketId = ticketIdOf(ref);
+    const audienceMode = options.audience || 'all';
+    let resolvedClients: bigint[] = [];
+    let resolvedStaff: number[] = [];
+    if (ticketId) {
+      const audience = await this.ticketAudience(ticketId);
+      resolvedClients = audience.clients;
+      resolvedStaff = audience.staff;
+    }
+    if (options.clientIds) resolvedClients = options.clientIds.map((id) => bi(id)).filter((id) => id > 0n);
+    if (options.staffIds) resolvedStaff = options.staffIds.map((id) => Number(id)).filter((id) => id > 0);
+    const excludeClients = new Set((options.excludeClientIds || []).map((id) => String(id)));
+    const excludeStaff = new Set((options.excludeStaffIds || []).map((id) => Number(id)));
+    const entries: NotificationEntry[] = [];
+    if (audienceMode === 'all' || audienceMode === 'clients') {
+      for (const clientId of resolvedClients) {
+        if (excludeClients.has(String(clientId))) continue;
+        entries.push({
+          recipientType: 'client',
+          recipientId: clientId,
+          ticketId,
+          ticketNumber: ref.number,
+          type: fields.type,
+          title: options.clientTitle || fields.title,
+          body: options.clientBody !== undefined ? options.clientBody : fields.body,
+          link: this.clientLink(ticketId, ref.number),
+          dedupeKey: fields.dedupeKey,
+        });
+      }
+    }
+    if (audienceMode === 'all' || audienceMode === 'staff') {
+      for (const staffId of resolvedStaff) {
+        if (excludeStaff.has(Number(staffId))) continue;
+        entries.push({
+          recipientType: 'staff',
+          recipientId: staffId,
+          ticketId,
+          ticketNumber: ref.number,
+          type: fields.type,
+          title: options.staffTitle || fields.title,
+          body: options.staffBody !== undefined ? options.staffBody : fields.body,
+          link: this.staffLink(ticketId, ref.number),
+          dedupeKey: fields.dedupeKey,
+        });
+      }
+    }
+    return this.emit(entries);
+  }
+
+  async notifyTicketCreated(ref: TicketNotificationRef) {
+    try {
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const requester = clean(ref.requesterName);
+      const key = ticketIdOf(ref) ? `ticket-created:${ticketIdOf(ref)}` : null;
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_created',
+          title: `New ticket #${number}`,
+          body: `${requester || 'A customer'} opened "${subject}"${ref.department ? ` in ${ref.department}` : ''}.`,
+          dedupeKey: key,
+        },
+        {
+          audience: 'all',
+          clientTitle: `Ticket #${number} received`,
+          clientBody: `We received your request "${subject}". We will notify you as it progresses.`,
+        },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket created failed', error);
+    }
+  }
+
+  async notifyTicketReply(
+    ref: TicketNotificationRef,
+    info: { entryId?: bigint | number | string | null; from: 'staff' | 'client'; actorName?: string | null; message?: string | null; internal?: boolean },
+  ) {
+    try {
+      if (info.internal) return;
+      const number = clean(ref.number);
+      const actor = clean(info.actorName) || (info.from === 'staff' ? 'Support' : 'Customer');
+      const message = truncate(info.message);
+      const dedupeKey = info.entryId ? `reply:${info.entryId}` : null;
+      if (info.from === 'staff') {
+        await this.emitForTicket(
+          ref,
+          {
+            type: 'ticket_reply',
+            title: `New reply on ticket #${number}`,
+            body: `${actor} replied: ${message}`,
+            dedupeKey,
+          },
+          { audience: 'clients' },
+        );
+      } else {
+        await this.emitForTicket(
+          ref,
+          {
+            type: 'ticket_reply',
+            title: `New customer reply on ticket #${number}`,
+            body: `${actor} replied: ${message}`,
+            dedupeKey,
+          },
+          { audience: 'staff' },
+        );
+      }
+    } catch (error) {
+      console.warn('[notifications] ticket reply failed', error);
+    }
+  }
+
+  async notifyTicketStatusChanged(
+    ref: TicketNotificationRef,
+    info: {
+      from?: string | null;
+      to?: string | null;
+      excludeStaffIds?: Array<number | bigint | string>;
+      excludeClientIds?: Array<number | bigint | string>;
+      dedupeKey?: string | null;
+    },
+  ) {
+    try {
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const from = clean(info.from) || 'Previous';
+      const to = clean(info.to) || clean(ref.statusName) || 'Updated';
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_status',
+          title: `Ticket #${number} status changed`,
+          body: `Status changed from ${from} to ${to} for "${subject}".`,
+          dedupeKey: info.dedupeKey || null,
+        },
+        {
+          audience: 'all',
+          excludeStaffIds: info.excludeStaffIds,
+          excludeClientIds: info.excludeClientIds,
+        },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket status failed', error);
+    }
+  }
+
+  async notifyTicketAssigned(ref: TicketNotificationRef, info: { staffId: number | bigint | string; assigneeName?: string | null }) {
+    try {
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const requester = clean(ref.requesterName);
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_assigned',
+          title: `Ticket #${number} assigned to you`,
+          body: `"${subject}"${requester ? ` from ${requester}` : ''} has been assigned to you.`,
+        },
+        { audience: 'staff', staffIds: [info.staffId] },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket assignment failed', error);
+    }
+  }
+
+  async notifyTicketChange(
+    ref: TicketNotificationRef,
+    info: {
+      type: string;
+      title: string;
+      body?: string | null;
+      dedupeKey?: string | null;
+      excludeStaffIds?: Array<number | bigint | string>;
+      excludeClientIds?: Array<number | bigint | string>;
+      audience?: 'all' | 'clients' | 'staff';
+    },
+  ) {
+    try {
+      await this.emitForTicket(
+        ref,
+        { type: info.type, title: info.title, body: info.body, dedupeKey: info.dedupeKey || null },
+        { audience: info.audience || 'all', excludeStaffIds: info.excludeStaffIds, excludeClientIds: info.excludeClientIds },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket change failed', error);
+    }
+  }
+
+  async notifyDeadlineChanged(
+    ref: TicketNotificationRef,
+    info: { dueAt?: string | Date | null; slaName?: string | null; excludeStaffIds?: Array<number | bigint | string>; dedupeKey?: string | null },
+  ) {
+    try {
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const when = formatWhen(info.dueAt);
+      const sla = clean(info.slaName);
+      const body = when
+        ? `The deadline for "${subject}" is now ${when}${sla ? ` (${sla})` : ''}.`
+        : `The deadline for "${subject}" has been removed.`;
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_deadline',
+          title: `Deadline updated for ticket #${number}`,
+          body,
+          dedupeKey: info.dedupeKey || null,
+        },
+        { audience: 'all', excludeStaffIds: info.excludeStaffIds },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket deadline failed', error);
+    }
+  }
+
+  async notifyCollaboratorsAdded(ref: TicketNotificationRef, userIds: Array<bigint | number | string>) {
+    try {
+      if (!userIds.length) return;
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_collaborator',
+          title: `Added to ticket #${number}`,
+          body: `You were added as a collaborator on "${subject}".`,
+        },
+        { audience: 'clients', clientIds: userIds },
+      );
+    } catch (error) {
+      console.warn('[notifications] collaborator notification failed', error);
+    }
+  }
+
+  async notifyTicketDueSoon(ticketId: bigint, due: Date) {
+    try {
+      if (!due || Number.isNaN(due.getTime())) return;
+      const dedupeKey = `due-soon:${ticketId}:${due.toISOString()}`;
+      const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
+      if (existing > 0) return;
+      const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
+      if (!row) return;
+      const status = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
+      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return;
+      const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
+      const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
+      const number = clean(row.number) || String(ticketId);
+      const subject = clean(data?.subject) || '(no subject)';
+      const minutes = Math.max(1, Math.round((due.getTime() - Date.now()) / 60000));
+      await this.emitForTicket(
+        { id: ticketId, number, subject, dueAt: due.toISOString(), slaName: sla?.name || '' },
+        {
+          type: 'ticket_due_soon',
+          title: `SLA deadline approaching for ticket #${number}`,
+          body: `"${subject}" is due in ${minutes} minute${minutes === 1 ? '' : 's'}${sla?.name ? ` (${sla.name})` : ''} — ${formatWhen(due)}.`,
+          dedupeKey,
+        },
+        { audience: 'all' },
+      );
+    } catch (error) {
+      console.warn('[notifications] due-soon sweep failed for ticket', ticketId, error);
+    }
+  }
+
+  async notifyTicketOverdue(ticketId: bigint, dueOverride?: Date | null) {
+    try {
+      const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
+      if (!row) return;
+      const status = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
+      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return;
+      const due = dueOverride || row.duedate || row.est_duedate || null;
+      const dedupeKey = `overdue:${ticketId}:${due ? due.toISOString() : 'none'}`;
+      const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
+      if (existing > 0) return;
+      const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
+      const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
+      const number = clean(row.number) || String(ticketId);
+      const subject = clean(data?.subject) || '(no subject)';
+      const when = formatWhen(due);
+      await this.emitForTicket(
+        { id: ticketId, number, subject, dueAt: due?.toISOString(), slaName: sla?.name || '' },
+        {
+          type: 'ticket_overdue',
+          title: `Ticket #${number} is overdue`,
+          body: `"${subject}" has passed its deadline${when ? ` (${when}${sla?.name ? `, ${sla.name}` : ''})` : ''}.`,
+          dedupeKey,
+        },
+        { audience: 'all' },
+      );
+    } catch (error) {
+      console.warn('[notifications] overdue notification failed for ticket', ticketId, error);
+    }
+  }
+
+  async notifyAccountRegistered(userId: bigint | number | string, name?: string | null, email?: string | null) {
+    try {
+      const entries: NotificationEntry[] = [];
+      const userIdBig = biOrNull(userId);
+      if (userIdBig) {
+        entries.push({
+          recipientType: 'client',
+          recipientId: userIdBig,
+          type: 'account_registered',
+          title: 'Registration received',
+          body: `Thanks${name ? `, ${clean(name)}` : ''}! Your account is pending administrator approval. We will notify you once it is reviewed.`,
+          link: '/',
+        });
+      }
+      const admins = await this.prisma.staff.findMany({ where: { isactive: 1, isadmin: 1 }, select: { staff_id: true } });
+      for (const admin of admins) {
+        entries.push({
+          recipientType: 'staff',
+          recipientId: admin.staff_id,
+          type: 'account_pending',
+          title: 'New account pending verification',
+          body: `${clean(name) || clean(email) || 'A new user'} (${clean(email) || 'no email'}) registered and is waiting for verification.`,
+          link: '/scp/admin/users',
+        });
+      }
+      await this.emit(entries);
+    } catch (error) {
+      console.warn('[notifications] registration notification failed', error);
+    }
+  }
+
+  async notifyAccountVerification(userId: bigint | number | string, status: 'approved' | 'rejected' | string) {
+    try {
+      const userIdBig = biOrNull(userId);
+      if (!userIdBig) return;
+      const approved = status === 'approved';
+      await this.emit([
+        {
+          recipientType: 'client',
+          recipientId: userIdBig,
+          type: 'account_verification',
+          title: approved ? 'Account approved' : 'Account verification rejected',
+          body: approved
+            ? 'Your account has been approved. You can now sign in and open tickets.'
+            : 'Your account verification was not approved. Please contact support if you believe this is a mistake.',
+          link: approved ? '/login' : '/',
+        },
+      ]);
+    } catch (error) {
+      console.warn('[notifications] verification notification failed', error);
+    }
+  }
+
+  async listFor(recipientType: NotificationRecipientType, recipientId: bigint) {
+    const [rows, unreadCount] = await Promise.all([
+      this.prisma.notification.findMany({
+        where: { recipient_type: recipientType, recipient_id: recipientId },
+        orderBy: { created: 'desc' },
+        take: 50,
+      }),
+      this.prisma.notification.count({
+        where: { recipient_type: recipientType, recipient_id: recipientId, read_at: null },
+      }),
+    ]);
+    return {
+      unreadCount,
+      notifications: rows.map((row) => ({
+        id: String(row.id),
+        type: row.type,
+        title: row.title,
+        body: row.body || '',
+        link: row.link || (recipientType === 'client' ? '/tickets' : '/scp/tickets'),
+        ticketNumber: row.ticket_number || '',
+        read: Boolean(row.read_at),
+        createdAt: row.created instanceof Date ? row.created.toISOString() : new Date(row.created).toISOString(),
+      })),
+    };
+  }
+
+  async markRead(id: bigint, recipientType: NotificationRecipientType, recipientId: bigint) {
+    await this.prisma.notification.updateMany({
+      where: { id, recipient_type: recipientType, recipient_id: recipientId, read_at: null },
+      data: { read_at: new Date() },
+    });
+    const unreadCount = await this.prisma.notification.count({
+      where: { recipient_type: recipientType, recipient_id: recipientId, read_at: null },
+    });
+    return { read: true, unreadCount };
+  }
+
+  async markAllRead(recipientType: NotificationRecipientType, recipientId: bigint) {
+    await this.prisma.notification.updateMany({
+      where: { recipient_type: recipientType, recipient_id: recipientId, read_at: null },
+      data: { read_at: new Date() },
+    });
+    return { read: true, unreadCount: 0 };
+  }
+
+  async sweepDeadlines(): Promise<number> {
+    const now = new Date();
+    const soon = new Date(now.getTime() + DUE_SOON_WINDOW_MS);
+    const statuses = await this.prisma.ticketStatus.findMany({ select: { id: true, state: true, name: true } });
+    const openStatusIds = statuses
+      .filter((status) => String(status.state || status.name || '').toLowerCase() !== 'closed')
+      .map((status) => status.id);
+    if (!openStatusIds.length) return 0;
+    const rows = await this.prisma.ticket.findMany({
+      where: {
+        status_id: { in: openStatusIds },
+        isoverdue: 0,
+        OR: [{ duedate: { gt: now, lte: soon } }, { est_duedate: { gt: now, lte: soon } }],
+      },
+      orderBy: { ticket_id: 'asc' },
+      take: 250,
+    });
+    let notified = 0;
+    for (const row of rows) {
+      const due = row.duedate || row.est_duedate;
+      if (!due || due.getTime() <= now.getTime() || due.getTime() > soon.getTime()) continue;
+      await this.notifyTicketDueSoon(row.ticket_id, due);
+      notified += 1;
+    }
+    return notified;
+  }
+}

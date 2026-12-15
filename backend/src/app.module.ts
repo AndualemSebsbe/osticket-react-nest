@@ -7,6 +7,7 @@ import { MailModule } from './mail/mail.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { WizardModule } from './wizard/wizard.module';
 import { TasksModule } from './tasks/tasks.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
-@Module({ imports: [PrismaModule, MailModule, AuthModule, TicketsModule, AdminModule, DashboardModule, TasksModule, WizardModule] })
+@Module({ imports: [PrismaModule, MailModule, AuthModule, NotificationsModule, TicketsModule, AdminModule, DashboardModule, TasksModule, WizardModule] })
 export class AppModule {}

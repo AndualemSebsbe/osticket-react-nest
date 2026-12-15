@@ -6,5 +6,6 @@ import { SlaScheduleService } from './sla-schedule.service';
 import { TicketOverdueService } from './ticket-overdue.service';
 import { AuthModule } from '../auth/auth.module';
 import { MailModule } from '../mail/mail.module';
-@Module({ imports:[MailModule,AuthModule], controllers:[TicketsController], providers:[TicketsService,AdvancedSearchService,SlaScheduleService,TicketOverdueService], exports:[TicketsService,AdvancedSearchService] })
+import { NotificationsModule } from '../notifications/notifications.module';
+@Module({ imports:[MailModule,AuthModule,NotificationsModule], controllers:[TicketsController], providers:[TicketsService,AdvancedSearchService,SlaScheduleService,TicketOverdueService], exports:[TicketsService,AdvancedSearchService] })
 export class TicketsModule {}

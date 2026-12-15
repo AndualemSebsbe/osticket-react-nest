@@ -2,6 +2,7 @@ import { Inject, BadRequestException, ConflictException, Injectable, NotFoundExc
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService, AccountRole, Session } from '../common/api-security.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 type Extra = Record<string, any>;
 type ApiUser = { id: string; name: string; email: string; phone: string; employeeId?: string; branchId?: string; branchName?: string; org: string; title: string; deptId: string; roleId: string; avatar?: string };
@@ -18,7 +19,7 @@ function clientStatus(role: AccountRole, accountStatus: bigint | number, verific
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(ApiSecurityService) private readonly security: ApiSecurityService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(ApiSecurityService) private readonly security: ApiSecurityService, @Inject(NotificationsService) private readonly notifications: NotificationsService) {}
 
   async profileFromSession(token: string) {
     const session = await this.security.readSession(token);
@@ -160,6 +161,7 @@ export class AuthService {
       this.prisma.userAccount.create({ data: { user_id: id, status: 0n, username: input.email.toLowerCase(), passwd: encodePassword(input.password), backend: 'react', extra, registered: new Date() } }),
       this.prisma.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: input.email.toLowerCase() } }, create: { namespace: 'react_user_verification', key: input.email.toLowerCase(), value: 'pending' }, update: { value: 'pending', updated: new Date() } }),
     ]);
+    await this.notifications.notifyAccountRegistered(id, input.name, input.email);
     return true;
   }
 
@@ -271,5 +273,6 @@ export class AuthService {
       await tx.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: email.toLowerCase() } }, create: { namespace: 'react_user_verification', key: email.toLowerCase(), value: status }, update: { value: status, updated: new Date() } });
       await tx.audit.create({ data: { object_type: 'U', object_id: userId, user_id: userId, data: JSON.stringify({ action: 'verification_' + status, actor: actorName, email }), ip: '127.0.0.1', timestamp: new Date() } });
     });
+    await this.notifications.notifyAccountVerification(userId, status);
   }
 }

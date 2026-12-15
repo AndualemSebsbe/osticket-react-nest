@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { randomBytes, scryptSync } from 'node:crypto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const key = (value: unknown) => BigInt(String(value || 0));
 const stamp = () => new Date();
@@ -9,7 +10,7 @@ const extraOf = (value?: string | null) => { try { return JSON.parse(value || '{
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService, @Inject(NotificationsService) private readonly notifications: NotificationsService) {}
 
   async options() {
     const [departments, slas, priorities] = await Promise.all([
@@ -640,6 +641,7 @@ export class AdminService {
       this.prisma.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: email } }, create: { namespace: 'react_user_verification', key: email, value: status }, update: { value: status, updated: stamp() } }),
       ...(account ? [this.prisma.userAccount.update({ where: { user_id: row.user_id }, data: { status: status === 'approved' ? 1n : 0n, extra: JSON.stringify(extra) } })] : []),
     ]);
+    await this.notifications.notifyAccountVerification(row.user_id, status);
     return { updated: true, verificationStatus: status };
   }
 
