@@ -1603,7 +1603,7 @@ export function AdminSettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Company, system, ticket, agent, user, and knowledgebase options from settings.php." />
+      <PageHeader title="Settings" subtitle="Company, system, ticket, agent, user, and knowledgebase options" />
       <div className="mb-4 grid gap-2 sm:hidden">
         <select
           className={inputClass}

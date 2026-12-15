@@ -63,7 +63,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (alive) setUser(saved)
         }
       } finally {
-        inFlight = false
         if (alive && revision === authRevision.current) setReady(true)
       }
     }
