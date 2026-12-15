@@ -24,9 +24,10 @@ import { MailModule } from '../mail/mail.module';
 import { AdminGuard } from '../common/admin.guard';
 import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [MailModule, AuthModule, PrismaModule],
+  imports: [MailModule, AuthModule, PrismaModule, NotificationsModule],
   controllers: [
     AdminController,
     CompanyController,

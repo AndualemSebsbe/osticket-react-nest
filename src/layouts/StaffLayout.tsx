@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import { adminGroupForPath, adminGroups, agentNav, type NavItem } from './staffNav'
 import { useLogo } from '../hooks/useLogo'
@@ -285,6 +286,7 @@ export function StaffLayout() {
             </div>
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <ThemeToggle variant="ghost" />
+              <NotificationBell variant="staff" />
               {/* Avatar dropdown — right side */}
               <div className="relative">
                 <button

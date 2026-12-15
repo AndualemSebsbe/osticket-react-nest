@@ -5,6 +5,7 @@ import { ApiSecurityService } from '../common/api-security.service';
 import { MailService } from '../mail/mail.service';
 import { BUILTIN_TICKET_QUEUES } from './queue-defaults';
 import { SlaScheduleService } from './sla-schedule.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const bi = (v: unknown) => BigInt(String(v || 0));
 const idOrZero = (v: unknown) => /^\d+$/.test(String(v ?? '')) ? BigInt(String(v)) : 0n;
@@ -59,7 +60,7 @@ function randomSequenceNumber(digits: number) {
 
 @Injectable()
 export class TicketsService {
-  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(ApiSecurityService) private security: ApiSecurityService, @Inject(MailService) private mail: MailService, @Inject(SlaScheduleService) private slaSchedule: SlaScheduleService) {}
+  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(ApiSecurityService) private security: ApiSecurityService, @Inject(MailService) private mail: MailService, @Inject(SlaScheduleService) private slaSchedule: SlaScheduleService, @Inject(NotificationsService) private notifications: NotificationsService) {}
 
   private async view(row: any) {
     const [data, userEmail, user, dept, topic, status, staff, thread, sla] = await Promise.all([
@@ -557,6 +558,7 @@ export class TicketsService {
       return t;
     });
     const view = await this.view(ticket);
+    await this.notifications.notifyTicketCreated(view);
     if (!helpTopic?.noautoresp) {
       void this.mail.sendNotice(email, 'Ticket #' + number + ' received', 'Your ticket has been created: ' + subject + '\n\n' + message, number);
     }
@@ -626,6 +628,7 @@ export class TicketsService {
     });
     const update: any = { updated: timestamp };
     let transitionEventId: bigint | null = null;
+    let statusTransition: { from: string; to: string } | null = null;
     if (!staff && view.status === 'closed') {
       const open = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: 'open', mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
       if (open) {
@@ -633,12 +636,17 @@ export class TicketsService {
         update.reopened = timestamp;
         update.closed = null;
         transitionEventId = 3n; // reopened
+        statusTransition = { from: view.statusName, to: open.name || open.state || 'Open' };
       }
     }
     if (staff && ['open','pending','closed'].includes(String(body.status))) {
       const next = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: String(body.status), mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
       if (next) {
         update.status_id = next.id;
+        if (next.id !== row.status_id) {
+          const currentStatus = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
+          statusTransition = { from: currentStatus?.name || currentStatus?.state || 'Previous', to: next.name || next.state || String(body.status) };
+        }
         if (String(body.status) === 'closed' && view.status !== 'closed') {
           update.closed = timestamp;
           update.isoverdue = 0;
@@ -670,12 +678,23 @@ export class TicketsService {
     }
     const recipients = staff ? (Array.isArray(body.recipients) ? body.recipients : [view.requesterEmail]) : [view.requesterEmail];
     if (!internal) void this.mail.sendNotice(recipients, (staff ? 'Reply to' : 'Customer reply on') + ' ticket #' + number, message, number);
+    const refreshedView = await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } }));
+    await this.notifications.notifyTicketReply(refreshedView, { entryId: entry.id, from: staff ? 'staff' : 'client', actorName: entry.poster, message, internal });
+    if (statusTransition) {
+      await this.notifications.notifyTicketStatusChanged(refreshedView, {
+        from: statusTransition.from,
+        to: statusTransition.to,
+        excludeStaffIds: staff && staffRow ? [staffRow.staff_id] : [],
+        excludeClientIds: !staff && actor ? [actor.user_id] : [],
+        dedupeKey: `status-reply:${row.ticket_id}:${timestamp.getTime()}`,
+      });
+    }
     const attached = await this.prisma.attachment.findMany({ where: { object_id: entry.id, type: 'H' }, orderBy: { id: 'asc' } });
-    return { message: { id: String(entry.id), ticketNumber: number, author: entry.poster, authorEmail: staff ? session!.email : email, kind: staff ? 'agent' : collaborator ? 'collaborator' : 'client', internal, body: message, attachments: attached.map(item => item.name || ''), attachmentFiles: attached.map(item => ({ id: String(item.id), name: item.name || '' })), recipients, createdAt: timestamp.toISOString() }, ticket: await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } })) };
+    return { message: { id: String(entry.id), ticketNumber: number, author: entry.poster, authorEmail: staff ? session!.email : email, kind: staff ? 'agent' : collaborator ? 'collaborator' : 'client', internal, body: message, attachments: attached.map(item => item.name || ''), attachmentFiles: attached.map(item => ({ id: String(item.id), name: item.name || '' })), recipients, createdAt: timestamp.toISOString() }, ticket: refreshedView };
   }
 
-  async update(number: string, input: any) {
-    const { row } = await this.get(number);
+  async update(number: string, input: any, actorStaffId?: number) {
+    const { row, view: before } = await this.get(number);
     const now = new Date();
     const ticketUpdate: any = { updated: now };
     const eventsToCreate: Array<{
@@ -685,6 +704,10 @@ export class TicketsService {
       dept_id?: bigint;
       topic_id?: bigint;
     }> = [];
+    let statusTransition: { from: string; to: string } | null = null;
+    let assignedStaff: { staffId: number; name: string } | null = null;
+    let departmentChanged: string | null = null;
+    let priorityChanged: string | null = null;
 
     if (input.statusId !== undefined || input.status !== undefined) {
       const status = await this.resolveStatus(input.statusId, input.status);
@@ -692,6 +715,12 @@ export class TicketsService {
       const nextState = String(status.state || status.name || '').toLowerCase();
       const currentStatusRow = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
       const currentState = String(currentStatusRow?.state || currentStatusRow?.name || 'open').toLowerCase();
+      if (status.id !== row.status_id) {
+        statusTransition = {
+          from: currentStatusRow?.name || currentStatusRow?.state || 'Previous',
+          to: status.name || status.state || 'Updated',
+        };
+      }
       if (nextState === 'closed' && currentState !== 'closed') {
         ticketUpdate.closed = now;
         ticketUpdate.isoverdue = 0;
@@ -714,6 +743,10 @@ export class TicketsService {
       ticketUpdate.staff_id = BigInt(staff?.staff_id || 0);
       if (staff && BigInt(staff.staff_id) !== row.staff_id) {
         eventsToCreate.push({ event_id: 4n, staff_id: BigInt(staff.staff_id) });
+        assignedStaff = {
+          staffId: staff.staff_id,
+          name: [staff.firstname, staff.lastname].filter(Boolean).join(' ') || staff.username || '',
+        };
       } else if (!staff && row.staff_id > 0n) {
         eventsToCreate.push({ event_id: 5n, staff_id: 0n });
       }
@@ -723,6 +756,9 @@ export class TicketsService {
       const priority = await this.prisma.ticketPriority.findFirst({ where: { priority: { equals: String(input.priority), mode: 'insensitive' } } });
       if (!priority) throw new BadRequestException('Choose a valid ticket priority.');
       cdata.priority = priority.priority;
+      if (priority.priority.toLowerCase() !== String(before.priority || '').toLowerCase()) {
+        priorityChanged = priority.priority;
+      }
     }
     if (input.subject !== undefined) cdata.subject = this.security.clean(input.subject, 255);
     if (input.department !== undefined) {
@@ -731,6 +767,7 @@ export class TicketsService {
       ticketUpdate.dept_id = d.id;
       if (d.id !== row.dept_id) {
         eventsToCreate.push({ event_id: 6n, dept_id: d.id });
+        departmentChanged = d.name;
       }
     }
     if (input.topic !== undefined) {
@@ -832,7 +869,50 @@ export class TicketsService {
         }
       }
     });
-    return { ticket: await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } })) };
+    const updatedView = await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } }));
+    const excludeStaffIds = actorStaffId ? [actorStaffId] : [];
+    const stampKey = now.getTime();
+    if (statusTransition) {
+      await this.notifications.notifyTicketStatusChanged(updatedView, {
+        from: statusTransition.from,
+        to: statusTransition.to,
+        excludeStaffIds,
+        dedupeKey: `status:${row.ticket_id}:${stampKey}`,
+      });
+    }
+    if (assignedStaff && assignedStaff.staffId !== actorStaffId) {
+      await this.notifications.notifyTicketAssigned(updatedView, assignedStaff);
+    }
+    if (priorityChanged) {
+      await this.notifications.notifyTicketChange(updatedView, {
+        type: 'ticket_priority',
+        title: `Priority changed on ticket #${updatedView.number}`,
+        body: `Priority changed from ${before.priority} to ${updatedView.priority} for "${before.subject}".`,
+        dedupeKey: `priority:${row.ticket_id}:${stampKey}`,
+        excludeStaffIds,
+      });
+    }
+    if (departmentChanged) {
+      await this.notifications.notifyTicketChange(updatedView, {
+        type: 'ticket_department',
+        title: `Ticket #${updatedView.number} transferred`,
+        body: `Ticket moved to ${departmentChanged} for "${before.subject}".`,
+        dedupeKey: `department:${row.ticket_id}:${stampKey}`,
+        excludeStaffIds,
+      });
+    }
+    if ((slaIdChanged || dueChanged) && (updatedView.dueAt !== before.dueAt || String(updatedView.slaId) !== String(before.slaId))) {
+      await this.notifications.notifyDeadlineChanged(updatedView, {
+        dueAt: updatedView.dueAt || null,
+        slaName: updatedView.slaName,
+        excludeStaffIds,
+        dedupeKey: `deadline:${row.ticket_id}:${stampKey}`,
+      });
+    }
+    if (input.overdue !== undefined && input.overdue && !row.isoverdue) {
+      await this.notifications.notifyTicketOverdue(row.ticket_id);
+    }
+    return { ticket: updatedView };
   }
 
   async banEmail(number: string) {
@@ -908,15 +988,28 @@ export class TicketsService {
       unique.set(email, { name: this.security.clean(person?.name, 128) || email, email, active: person?.active !== false });
     }
     const thread = await this.threadFor(row.ticket_id);
+    const existingRows = await this.prisma.threadCollaborator.findMany({ where: { thread_id: Number(thread.id) } });
+    const existingActive = new Set(
+      existingRows.filter(item => Number(item.flags || 0) & 1).map(item => String(item.user_id)),
+    );
+    const addedUserIds: bigint[] = [];
     await this.prisma.$transaction(async tx => {
       await tx.threadCollaborator.deleteMany({ where: { thread_id: Number(thread.id) } });
       for (const person of unique.values()) {
         if (!person.active) continue;
         const userId = await this.ensureUser(person.name, person.email);
+        if (!existingActive.has(String(userId))) addedUserIds.push(userId);
         await tx.threadCollaborator.create({ data: { thread_id: Number(thread.id), user_id: Number(userId), flags: 1, created: new Date(), updated: new Date() } });
       }
       await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: { updated: new Date() } });
     });
+    if (addedUserIds.length) {
+      const cdata = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } });
+      await this.notifications.notifyCollaboratorsAdded(
+        { id: row.ticket_id, number: row.number, subject: cdata?.subject || '' },
+        addedUserIds,
+      );
+    }
     return { collaborators: [...unique.values()] };
   }
 
