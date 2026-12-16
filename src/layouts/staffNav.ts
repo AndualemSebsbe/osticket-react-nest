@@ -10,6 +10,7 @@ import {
   Filter,
   FolderOpen,
   Gauge,
+  GitBranch,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -26,6 +27,7 @@ import {
   Tags,
   Ticket,
   User,
+  UserCheck,
   UserCog,
   Users,
   UsersRound,
@@ -53,6 +55,7 @@ export const agentGroups: NavGroup[] = [
     icon: Gauge,
     items: [
       { to: "/scp", label: "Dashboard", end: true, icon: LayoutDashboard },
+      { to: "/scp/directory", label: "Agent Directory", icon: UserCog },
       { to: "/scp/profile", label: "My Profile", icon: User },
     ],
   },
@@ -173,6 +176,15 @@ export const adminGroups: NavGroup[] = [
       { to: "/scp/admin/teams", label: "Teams", icon: UsersRound },
       { to: "/scp/admin/roles", label: "Roles", icon: ShieldCheck },
       { to: "/scp/admin/departments", label: "Departments", icon: Building },
+    ],
+  },
+  {
+    id: "users",
+    label: "Users",
+    icon: Users,
+    items: [
+      { to: "/scp/admin/users", label: "Users verification", icon: UserCheck },
+      { to: "/scp/admin/branches", label: "Branches", icon: GitBranch },
     ],
   },
 ];
