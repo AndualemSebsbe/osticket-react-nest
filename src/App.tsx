@@ -130,6 +130,7 @@ export default function App() {
             <Route path="/scp/login/pwreset" element={<ForgotPasswordPage staff />} />
             <Route path="/scp" element={<StaffShell />}>
               <Route index element={<StaffDashboardPage />} />
+              <Route path="directory" element={<StaffUsersPage />} />
               <Route path="tickets" element={<StaffQueuePage />} />
               <Route path="tickets/new" element={<StaffOpenTicketPage />} />
               <Route path="tickets/:id" element={<StaffTicketPage />} />
