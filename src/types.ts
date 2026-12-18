@@ -306,6 +306,8 @@ export interface SystemSettings {
   phone: string
   address: string
   helpdeskName: string
+  /** When true, the client portal shows the active offline page. */
+  helpdeskOffline?: boolean
   defaultDeptId: string
   timezone: string
   language: string

@@ -122,7 +122,7 @@ export function StaffTicketPage() {
     return () => window.clearTimeout(timeout)
   }, [toast])
 
-  if (!ticket || !user) return <EmptyState title="Ticket not found" body="It may have been removed from the demo set." to="/scp/tickets" cta="Back to queue" />
+  if (!ticket || !user) return <EmptyState title="Ticket not found" body="This ticket may have been deleted or is no longer available." to="/scp/tickets" cta="Back to queue" />
 
   const current = ticket
   const actor = user

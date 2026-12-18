@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
 import { accountSessionToken, removeRecord, upsertRecord } from '../../lib/store'
 import {
@@ -287,6 +287,29 @@ export function AdminDepartmentsPage() {
   )
   const orderedDepartments = useMemo(() => orderDepartments(options.departments), [options.departments])
 
+  const departmentHeading = (department: ApiDepartment, depth: number) => (
+    <div style={{ paddingLeft: depth ? `${depth * 1.25}rem` : undefined }}>
+      <div className={`flex min-w-0 flex-wrap items-center gap-2 ${depth ? 'border-l-2 border-line pl-3' : ''}`}>
+        <span className="font-semibold">{department.name}</span>
+        <StatusBadge status={department.status} />
+        <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-medium capitalize text-ink-600">{department.type}</span>
+        {department.isDefault ? <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">System default</span> : null}
+      </div>
+      {department.parentName ? <p className="mt-1 text-xs text-ink-500">Parent: {department.parentName}</p> : null}
+    </div>
+  )
+
+  const departmentActions = (department: ApiDepartment) => (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" disabled={saving} className="text-sm font-medium text-brand-700 disabled:opacity-50" onClick={() => open(department)}>Edit</button>
+      {department.isDefault ? (
+        <span className="text-xs text-ink-400">Default department</span>
+      ) : (
+        <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void remove(department)}>Delete</button>
+      )}
+    </div>
+  )
+
   return (
     <div>
       <PageHeader
@@ -550,47 +573,90 @@ export function AdminDepartmentsPage() {
 
       {loading ? (
         <p className="text-sm text-ink-500">Loading departments…</p>
-      ) : orderedDepartments.length === 0 ? (
-        <Card>
-          <p className="text-sm text-ink-600">No departments have been created. Add the first department to start routing tickets.</p>
-        </Card>
       ) : (
-        <ul className="grid gap-3">
-          {orderedDepartments.map(({ department, depth }) => (
-            <li key={department.id}>
+        <DataTable
+          rows={orderedDepartments as unknown as Record<string, unknown>[]}
+          rowKey={(row) => (row as unknown as { department: ApiDepartment }).department.id}
+          empty="No departments have been created. Add the first department to start routing tickets."
+          columns={[
+            {
+              key: 'department',
+              label: 'Department',
+              render: (row) => {
+                const { department, depth } = row as unknown as { department: ApiDepartment; depth: number }
+                return departmentHeading(department, depth)
+              },
+            },
+            {
+              key: 'access',
+              label: 'Access',
+              render: (row) => {
+                const { department } = row as unknown as { department: ApiDepartment }
+                return (
+                  <div className="space-y-1 text-sm text-ink-600">
+                    <p>{department.primaryMembers.length} primary · {department.extendedMembers.length} extended access</p>
+                    <p className="text-xs text-ink-500">Manager: {department.managerName || 'None'}</p>
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'routing',
+              label: 'Routing',
+              render: (row) => {
+                const { department } = row as unknown as { department: ApiDepartment }
+                return (
+                  <div className="space-y-1 text-xs text-ink-500">
+                    <p>SLA: {department.slaName || 'System default'}</p>
+                    <p>Schedule: {department.scheduleName || "SLA's default"}</p>
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'email',
+              label: 'Email',
+              render: (row) => {
+                const { department } = row as unknown as { department: ApiDepartment }
+                return (
+                  <div className="space-y-1 text-xs text-ink-500">
+                    <p>Outgoing email: {department.emailName || 'System default'}</p>
+                    <p>Template: {department.templateName || 'System default'}</p>
+                    <p>Auto-response email: {department.autoresponderEmailName || 'Department email'}</p>
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'actions',
+              label: 'Actions',
+              render: (row) => {
+                const { department } = row as unknown as { department: ApiDepartment }
+                return departmentActions(department)
+              },
+            },
+          ]}
+          renderCard={(row) => {
+            const { department, depth } = row as unknown as { department: ApiDepartment; depth: number }
+            return (
               <Card>
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="min-w-0" style={{ paddingLeft: depth ? `${depth * 1.25}rem` : undefined }}>
-                    <div className={`flex min-w-0 flex-wrap items-center gap-2 ${depth ? 'border-l-2 border-line pl-3' : ''}`}>
-                      <h2 className="font-semibold">{department.name}</h2>
-                      <StatusBadge status={department.status} />
-                      <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-medium capitalize text-ink-600">{department.type}</span>
-                      {department.isDefault ? <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">System default</span> : null}
-                    </div>
-                    <p className="mt-1 text-sm text-ink-600">
-                      {department.parentName ? `${department.parentName} › ` : ''}
-                      {department.primaryMembers.length} primary · {department.extendedMembers.length} extended access
-                    </p>
-                    <p className="mt-1 text-xs text-ink-500">
-                      Manager: {department.managerName || 'None'} · SLA: {department.slaName || 'System default'} · Schedule: {department.scheduleName || "SLA's default"}
-                    </p>
-                    <p className="mt-1 text-xs text-ink-500">
-                      Outgoing email: {department.emailName || 'System default'} · Template: {department.templateName || 'System default'} · Auto-response email: {department.autoresponderEmailName || 'Department email'}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-3">
-                    <button type="button" disabled={saving} className="text-sm font-medium text-brand-700 disabled:opacity-50" onClick={() => open(department)}>Edit</button>
-                    {department.isDefault ? (
-                      <span className="text-xs text-ink-400">Default department</span>
-                    ) : (
-                      <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void remove(department)}>Delete</button>
-                    )}
-                  </div>
+                <div className="flex flex-col gap-3">
+                  {departmentHeading(department, depth)}
+                  <p className="text-sm text-ink-600">
+                    {department.primaryMembers.length} primary · {department.extendedMembers.length} extended access
+                  </p>
+                  <p className="text-xs text-ink-500">
+                    Manager: {department.managerName || 'None'} · SLA: {department.slaName || 'System default'} · Schedule: {department.scheduleName || "SLA's default"}
+                  </p>
+                  <p className="text-xs text-ink-500">
+                    Outgoing email: {department.emailName || 'System default'} · Template: {department.templateName || 'System default'} · Auto-response email: {department.autoresponderEmailName || 'Department email'}
+                  </p>
+                  {departmentActions(department)}
                 </div>
               </Card>
-            </li>
-          ))}
-        </ul>
+            )
+          }}
+        />
       )}
     </div>
   )

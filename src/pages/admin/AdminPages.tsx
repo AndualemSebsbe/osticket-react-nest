@@ -8,7 +8,7 @@ import { adminGroups } from '../../layouts/staffNav'
 import { createApiBranch, listApiSlaPlans, createApiSlaPlan, updateApiSlaPlan, deleteApiSlaPlan, createApiFaqCategory, createApiAgent, updateApiAgent, deleteApiBranch, deleteApiFaqCategory, deleteApiAgent, listApiAdminBranches, listApiUsers, listApiAgents, getApiAgentOptions, saveApiTicketVisibility, sendMailTest, updateApiBranch, updateApiFaqCategory, updateApiUserVerification, massAgentAction, listApiSchedules, createApiSchedule, updateApiSchedule, cloneApiSchedule, deleteApiSchedule, setApiDefaultSchedule, type ApiBranch, type ApiSlaPlan, type ApiSchedule, type ApiScheduleEntry, type ApiSchedulesResponse, type ApiAgent, type ApiAgentOptions, type ApiDeptAccess, type ApiTeamMembership } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken, addLog, newId, saveSettings, syncUserVerification } from '../../lib/store'
-import type { LogLevel, SystemSettings } from '../../types'
+import type { Audit, LogLevel, SystemSettings } from '../../types'
 import { EntityManager } from './EntityManager'
 import { AdminDepartmentsPage } from './AdminDepartmentsPage'
 import { AdminRolesPage } from './AdminRolesPage'
@@ -1782,9 +1782,48 @@ export function AdminAuditsPage() {
   return (
     <div>
       <PageHeader title="Audit logs" subtitle="Who changed tickets, users, and settings." />
-      <ul className="space-y-3">
-        {db.audits.map((audit) => (
-          <li key={audit.id}>
+      <DataTable
+        rows={db.audits as unknown as Record<string, unknown>[]}
+        rowKey={(row) => String((row as unknown as Audit).id)}
+        empty="No audit events yet."
+        columns={[
+          {
+            key: 'createdAt',
+            label: 'Time',
+            render: (row) => <span className="whitespace-nowrap text-sm text-ink-600">{formatDate((row as unknown as Audit).createdAt)}</span>,
+          },
+          {
+            key: 'actor',
+            label: 'Actor',
+            render: (row) => <span className="font-medium">{(row as unknown as Audit).actorName}</span>,
+          },
+          {
+            key: 'action',
+            label: 'Action',
+            render: (row) => <span className="text-sm text-ink-700">{(row as unknown as Audit).action}</span>,
+          },
+          {
+            key: 'object',
+            label: 'Object',
+            render: (row) => {
+              const audit = row as unknown as Audit
+              return (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-paper px-2 py-0.5 text-xs uppercase text-ink-600">{audit.objectType}</span>
+                  {audit.objectId ? <span className="text-xs text-ink-400">#{audit.objectId}</span> : null}
+                </div>
+              )
+            },
+          },
+          {
+            key: 'details',
+            label: 'Details',
+            render: (row) => <span className="text-sm text-ink-600">{(row as unknown as Audit).details}</span>,
+          },
+        ]}
+        renderCard={(row) => {
+          const audit = row as unknown as Audit
+          return (
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-medium">
@@ -1795,10 +1834,9 @@ export function AdminAuditsPage() {
               <p className="mt-1 text-sm text-ink-600">{audit.details}</p>
               <p className="mt-2 text-xs text-ink-400">{formatDate(audit.createdAt)}</p>
             </Card>
-          </li>
-        ))}
-      </ul>
-      {db.audits.length === 0 ? <p className="text-sm text-ink-600">No audit events yet.</p> : null}
+          )
+        }}
+      />
     </div>
   )
 }

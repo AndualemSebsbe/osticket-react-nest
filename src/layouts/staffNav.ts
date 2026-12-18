@@ -26,7 +26,6 @@ import {
   Stethoscope,
   Tags,
   Ticket,
-  User,
   UserCheck,
   UserCog,
   Users,
@@ -56,7 +55,6 @@ export const agentGroups: NavGroup[] = [
     items: [
       { to: "/scp", label: "Dashboard", end: true, icon: LayoutDashboard },
       { to: "/scp/directory", label: "Agent Directory", icon: UserCog },
-      { to: "/scp/profile", label: "My Profile", icon: User },
     ],
   },
   {
@@ -120,7 +118,12 @@ export const adminGroups: NavGroup[] = [
     label: "Dashboard",
     icon: Gauge,
     items: [
-      { to: "/scp/admin", label: "Dashboard", end: true, icon: LayoutDashboard },
+      {
+        to: "/scp/admin",
+        label: "Dashboard",
+        end: true,
+        icon: LayoutDashboard,
+      },
       { to: "/scp/admin/logs", label: "System Logs", icon: ScrollText },
       { to: "/scp/admin/info", label: "Information", icon: Info },
     ],
@@ -136,7 +139,11 @@ export const adminGroups: NavGroup[] = [
       { to: "/scp/admin/settings?t=tasks", label: "Task", icon: ListChecks },
       { to: "/scp/admin/settings?t=agents", label: "Agents", icon: UserCog },
       { to: "/scp/admin/settings?t=users", label: "User", icon: Users },
-      { to: "/scp/admin/settings?t=kb", label: "Knowledgebase", icon: BookOpen },
+      {
+        to: "/scp/admin/settings?t=kb",
+        label: "Knowledgebase",
+        icon: BookOpen,
+      },
     ],
   },
   {
@@ -197,18 +204,30 @@ function toPath(to: string) {
 
 function matchesPath(pathname: string, item: NavItem) {
   const base = toPath(item.to);
-  return item.end ? pathname === base : pathname === base || pathname.startsWith(`${base}/`);
+  return item.end
+    ? pathname === base
+    : pathname === base || pathname.startsWith(`${base}/`);
 }
 
 export function agentGroupForPath(pathname: string) {
-  return agentGroups.find((g) => g.items.some((item) => matchesPath(pathname, item))) ?? agentGroups[0];
+  return (
+    agentGroups.find((g) =>
+      g.items.some((item) => matchesPath(pathname, item)),
+    ) ?? agentGroups[0]
+  );
 }
 
 export function adminGroupForPath(pathname: string) {
-  return adminGroups.find((g) => g.items.some((item) => matchesPath(pathname, item))) ?? adminGroups[0];
+  return (
+    adminGroups.find((g) =>
+      g.items.some((item) => matchesPath(pathname, item)),
+    ) ?? adminGroups[0]
+  );
 }
 
 export function adminItemForPath(pathname: string) {
   const group = adminGroupForPath(pathname);
-  return group.items.find((item) => matchesPath(pathname, item)) ?? group.items[0];
+  return (
+    group.items.find((item) => matchesPath(pathname, item)) ?? group.items[0]
+  );
 }

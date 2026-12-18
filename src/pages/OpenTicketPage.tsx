@@ -239,19 +239,19 @@ export function OpenTicketPage() {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+  const handleDragOver = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+  const handleDragLeave = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
@@ -784,37 +784,39 @@ export function OpenTicketPage() {
           </div>
 
           {/* Drag and Drop Box */}
-          <div
+          <label
+            htmlFor="client-ticket-attachments"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition focus-within:ring-2 focus-within:ring-brand-500 ${
               isDragging
                 ? "border-brand-500 bg-brand-50/50 dark:bg-brand-950/20"
                 : "border-line bg-paper/50 dark:bg-slate-900/40 hover:bg-paper"
             }`}
           >
             <Upload className="h-8 w-8 text-ink-400 dark:text-slate-500 mb-2" />
-            <p className="text-sm font-medium text-ink-800 dark:text-slate-200">
-              Drag & drop files here, or{" "}
-              <label className="text-brand-600 dark:text-brand-400 hover:underline cursor-pointer">
-                browse
-                <input
-                  type="file"
-                  multiple
-                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
-                  onChange={(e) => {
-                    if (e.target.files) handleFilesAdded(e.target.files);
-                    e.target.value = "";
-                  }}
-                  className="hidden"
-                />
-              </label>
-            </p>
-            <p className="mt-1 text-xs text-ink-400 dark:text-slate-500">
+            <span className="text-sm text-ink-600 dark:text-slate-300">
+              Drag &amp; drop files here, or click to attach
+            </span>
+            <span className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+              <Paperclip className="h-4 w-4" /> Attach files
+            </span>
+            <span className="mt-2 text-xs text-ink-400 dark:text-slate-500">
               PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each
-            </p>
-          </div>
+            </span>
+            <input
+              id="client-ticket-attachments"
+              type="file"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
+              onChange={(e) => {
+                if (e.target.files) handleFilesAdded(e.target.files);
+                e.target.value = "";
+              }}
+              className="sr-only"
+            />
+          </label>
 
           {/* List of chosen files */}
           {attachments.length > 0 && (

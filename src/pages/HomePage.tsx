@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, type FormEvent, type ChangeEvent } from "react";
+import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useDb } from "../hooks/useDb";
@@ -81,8 +81,6 @@ export function HomePage() {
   const [statusSearching, setStatusSearching] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string>("");
   const [statusResult, setStatusResult] = useState<ApiWizardTicketStatusResult["ticket"] | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sync user profile when logged in
   useEffect(() => {
@@ -358,14 +356,17 @@ export function HomePage() {
       const selected = Array.from(e.target.files);
       setTicketFiles((prev) => [...prev, ...selected].slice(0, 5));
     }
+    e.target.value = "";
   }
 
   function removeFile(index: number) {
     setTicketFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
-  // Check offline page setting
-  const offlinePage = pages.find((p) => p.type === "offline" && p.active);
+  // Show the offline page only when the help desk offline setting is enabled
+  const offlinePage = storeSettings.helpdeskOffline
+    ? pages.find((p) => p.type === "offline" && p.active)
+    : undefined;
   if (offlinePage) {
     return (
       <div className="rounded-3xl border border-line bg-surface p-6 sm:p-10 shadow-sm">
@@ -1272,24 +1273,24 @@ export function HomePage() {
                         Attachments (Screenshots, Logs, Documents)
                       </label>
                       <div className="rounded-2xl border-2 border-dashed border-line p-4 text-center hover:border-brand-400 transition bg-paper/20">
+                        <label
+                          htmlFor="wizard-ticket-attachments"
+                          className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+                        >
+                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                          </svg>
+                          Attach files (max 5)
+                        </label>
                         <input
-                          ref={fileInputRef}
+                          id="wizard-ticket-attachments"
                           type="file"
                           multiple
                           onChange={handleFileChange}
-                          className="hidden"
+                          className="sr-only"
+                          accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
                         />
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="inline-flex items-center gap-2 text-xs font-bold text-brand-600 hover:text-brand-700"
-                        >
-                          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-                          </svg>
-                          Select files to upload (max 5)
-                        </button>
-                        <p className="mt-1 text-[11px] text-ink-400">PDF, PNG, JPG, DOCX, TXT up to 8MB each</p>
+                        <p className="mt-2 text-[11px] text-ink-400">PDF, PNG, JPG, DOCX, TXT up to 8MB each</p>
 
                         {ticketFiles.length > 0 && (
                           <div className="mt-3 flex flex-wrap gap-2 justify-center">
