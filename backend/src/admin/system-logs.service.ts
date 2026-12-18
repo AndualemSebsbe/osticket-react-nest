@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SyslogLogTypeEnum } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
 import { ApiSecurityService } from '../common/api-security.service';
+import { IMMUTABLE_SYSTEM_LOG_LOGGERS, isImmutableSystemLog } from '../common/audit-log.constants';
 
 const CORE = 'core';
 
@@ -24,6 +25,7 @@ export interface SerializedSyslog {
   log: string;
   logger: string;
   ipAddress: string;
+  immutable: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -299,6 +301,7 @@ export class SystemLogsService {
       log: row.log,
       logger: row.logger,
       ipAddress: row.ip_address,
+      immutable: isImmutableSystemLog(row.logger),
       createdAt: row.created.toISOString(),
       updatedAt: row.updated.toISOString(),
     }));
@@ -337,6 +340,7 @@ export class SystemLogsService {
       log: row.log,
       logger: row.logger,
       ipAddress: row.ip_address,
+      immutable: isImmutableSystemLog(row.logger),
       createdAt: row.created.toISOString(),
       updatedAt: row.updated.toISOString(),
     };
@@ -350,6 +354,9 @@ export class SystemLogsService {
     const existing = await this.prisma.syslog.findUnique({ where: { log_id: logId } });
     if (!existing) {
       throw new NotFoundException(`System log entry #${id} not found.`);
+    }
+    if (isImmutableSystemLog(existing.logger)) {
+      throw new ForbiddenException('Ticket deletion audit logs are immutable and cannot be deleted.');
     }
 
     await this.prisma.syslog.delete({
@@ -368,6 +375,13 @@ export class SystemLogsService {
     }
 
     const bigIntIds = ids.map(id => BigInt(id));
+    const protectedRows = await this.prisma.syslog.findMany({
+      where: { log_id: { in: bigIntIds }, logger: { in: IMMUTABLE_SYSTEM_LOG_LOGGERS } },
+      select: { log_id: true },
+    });
+    if (protectedRows.length) {
+      throw new ForbiddenException('Ticket deletion audit logs are immutable and cannot be deleted.');
+    }
     const result = await this.prisma.syslog.deleteMany({
       where: {
         log_id: { in: bigIntIds },
@@ -399,6 +413,7 @@ export class SystemLogsService {
     const result = await this.prisma.syslog.deleteMany({
       where: {
         created: { lt: cutoff },
+        logger: { notIn: IMMUTABLE_SYSTEM_LOG_LOGGERS },
       },
     });
 

@@ -6,6 +6,16 @@ import { MailService } from '../mail/mail.service';
 import { BUILTIN_TICKET_QUEUES } from './queue-defaults';
 import { SlaScheduleService } from './sla-schedule.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SyslogLogTypeEnum } from '@prisma/client';
+import { TICKET_DELETION_LOGGER } from '../common/audit-log.constants';
+
+type TicketDeleteActor = {
+  staffId: number | bigint | string;
+  name?: string | null;
+  email?: string | null;
+  role?: string | null;
+  ipAddress?: string | null;
+};
 
 const bi = (v: unknown) => BigInt(String(v || 0));
 const idOrZero = (v: unknown) => /^\d+$/.test(String(v ?? '')) ? BigInt(String(v)) : 0n;
@@ -75,7 +85,19 @@ export class TicketsService {
       Number(row.sla_id) > 0 ? this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null,
     ]);
     const entries = thread ? await this.prisma.threadEntry.findMany({ where: { thread_id: thread.id }, orderBy: { created: 'asc' } }) : [];
-    const attachments = entries.length ? await this.prisma.attachment.findMany({where:{object_id:{in:entries.map(entry=>entry.id)},type:'H'}}) : [];
+    const entryStaffIds = Array.from(new Set(entries.map(e => Number(e.staff_id || 0)).filter(id => id > 0)));
+    const entryUserIds = Array.from(new Set(entries.map(e => Number(e.user_id || 0)).filter(id => id > 0)));
+    const [entryStaffRows, entryUserEmailRows, attachments] = await Promise.all([
+      entryStaffIds.length ? this.prisma.staff.findMany({ where: { staff_id: { in: entryStaffIds } }, select: { staff_id: true, email: true } }) : Promise.resolve([]),
+      entryUserIds.length ? this.prisma.userEmail.findMany({ where: { user_id: { in: entryUserIds.map(id => BigInt(id)) } }, select: { user_id: true, address: true }, orderBy: { id: 'asc' } }) : Promise.resolve([]),
+      entries.length ? this.prisma.attachment.findMany({ where: { object_id: { in: entries.map(entry => entry.id) }, type: 'H' } }) : Promise.resolve([]),
+    ]);
+    const entryStaffEmail = new Map<number, string>(entryStaffRows.map((s: { staff_id: number; email: string | null }): [number, string] => [Number(s.staff_id), s.email || '']))
+    const entryUserEmail = new Map<number, string>();
+    for (const row of entryUserEmailRows as Array<{ user_id: bigint; address: string }>) {
+      const key = Number(row.user_id);
+      if (!entryUserEmail.has(key)) entryUserEmail.set(key, row.address || '');
+    }
     const files = await Promise.all(attachments.map(async a=>({id:String(a.id),entryId:String(a.object_id),name:a.name||'',file:await this.prisma.file.findUnique({where:{id:a.file_id}})}))); 
     const collaborators = thread ? await this.prisma.threadCollaborator.findMany({ where: { thread_id: Number(thread.id) } }) : [];
     const branch = data?.branch_id ? await this.prisma.branch.findUnique({ where: { id: data.branch_id } }) : null;
@@ -104,7 +126,7 @@ export class TicketsService {
     const parentId = row.ticket_pid ? String(row.ticket_pid) : null;
     return {
       id: String(row.ticket_id), number: row.number || String(row.ticket_id), subject: data?.subject || '(no subject)',
-      requesterName: user?.name || '', requesterEmail: userEmail?.address || '', status: statusState, statusId: status ? String(status.id) : '', statusName,
+      requesterName: user?.name || '', requesterEmail: userEmail?.address || '', requesterUserId: String(row.user_id || ''), status: statusState, statusId: status ? String(status.id) : '', statusName,
       priority: priorityName, department: dept?.name || '', departmentId: String(row.dept_id),
       topic: topic?.topic || '', topicId: String(row.topic_id), branchId: String(data?.branch_id || ''),
       branchName: branch?.name || '', assignee: staff ? [staff.firstname, staff.lastname].filter(Boolean).join(' ') : '',
@@ -119,7 +141,17 @@ export class TicketsService {
       duedate: row.duedate ? row.duedate.toISOString() : undefined,
       estDueAt: row.est_duedate ? row.est_duedate.toISOString() : undefined,
       slaId: String(row.sla_id || 0), slaName: sla?.name || '',
-      messages: entries.map(e => { const attached = files.filter(f=>f.entryId===String(e.id)); return { id: String(e.id), author: e.poster, authorEmail: '', kind: e.type === 'R' ? 'agent' : e.type === 'N' ? 'note' : 'client', internal: e.type === 'N', body: e.body, attachments: attached.map(f=>f.name), attachmentFiles: attached.map(f=>({ id: f.id, name: f.name })), recipients: parse(e.recipients).list || [], createdAt: e.created.toISOString() } }),
+      messages: entries.map(e => {
+        const attached = files.filter(f => f.entryId === String(e.id));
+        const staffIdNum = Number(e.staff_id || 0);
+        const userIdNum = Number(e.user_id || 0);
+        const authorEmail = staffIdNum > 0
+          ? entryStaffEmail.get(staffIdNum) || ''
+          : userIdNum > 0
+            ? entryUserEmail.get(userIdNum) || ''
+            : '';
+        return { id: String(e.id), author: e.poster, authorEmail, kind: e.type === 'R' ? 'agent' : e.type === 'N' ? 'note' : 'client', internal: e.type === 'N', body: e.body, attachments: attached.map(f => f.name), attachmentFiles: attached.map(f => ({ id: f.id, name: f.name })), recipients: parse(e.recipients).list || [], createdAt: e.created.toISOString() };
+      }),
     };
   }
 
@@ -413,18 +445,26 @@ export class TicketsService {
     const defaultStatus = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: 'open', mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }) || await this.prisma.ticketStatus.findFirst({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
     if (!address || !defaultStatus) throw new BadRequestException('Ticket system is missing the requester email or an initial status.');
 
-    const helpTopic = data.topicId
-      ? await this.prisma.helpTopic.findUnique({ where: { topic_id: bi(data.topicId) } })
+    const rawTopicId = data.topicId === undefined || data.topicId === null ? '' : String(data.topicId).trim();
+    if (rawTopicId && !/^\d+$/.test(rawTopicId)) throw new BadRequestException('Choose a valid help topic.');
+    const helpTopic = rawTopicId
+      ? await this.prisma.helpTopic.findUnique({ where: { topic_id: BigInt(rawTopicId) } })
       : data.topic
         ? await this.prisma.helpTopic.findFirst({ where: { topic: { equals: String(data.topic), mode: 'insensitive' } } })
         : null;
-    if ((data.topicId || data.topic) && !helpTopic) throw new BadRequestException('Choose a valid help topic.');
+    if ((rawTopicId || data.topic) && !helpTopic) throw new BadRequestException('Choose a valid help topic.');
     const topicStatus = helpTopic && Number(helpTopic.status_id) > 0
       ? await this.prisma.ticketStatus.findUnique({ where: { id: helpTopic.status_id } })
       : null;
     const status = topicStatus || defaultStatus;
 
-    const dept = data.departmentId ? await this.prisma.department.findUnique({where:{id:bi(data.departmentId)}}) : data.department ? await this.prisma.department.findFirst({where:{name:{equals:String(data.department),mode:'insensitive'}}}) : null;
+    const rawDeptId = data.departmentId === undefined || data.departmentId === null ? '' : String(data.departmentId).trim();
+    if (rawDeptId && !/^\d+$/.test(rawDeptId)) throw new BadRequestException('Choose a valid department.');
+    const dept = rawDeptId && rawDeptId !== '0'
+      ? await this.prisma.department.findUnique({ where: { id: BigInt(rawDeptId) } })
+      : data.department
+        ? await this.prisma.department.findFirst({ where: { name: { equals: String(data.department), mode: 'insensitive' } } })
+        : null;
     const topicDept = helpTopic && Number(helpTopic.dept_id) > 0
       ? await this.prisma.department.findUnique({ where: { id: helpTopic.dept_id } })
       : null;
@@ -433,8 +473,10 @@ export class TicketsService {
       ? await this.prisma.ticketPriority.findUnique({ where: { priority_id: Number(helpTopic.priority_id) } })
       : null;
     const priority = this.security.clean(data.priority, 32) || topicPriority?.priority || 'normal';
-    const branch = data.branchId ? await this.prisma.branch.findFirst({where:{id:bi(data.branchId),active:1}}) : null;
-    if(data.branchId && !branch) throw new BadRequestException('Selected branch is unavailable.');
+    const rawBranchId = data.branchId === undefined || data.branchId === null ? '' : String(data.branchId).trim();
+    if (rawBranchId && !/^\d+$/.test(rawBranchId)) throw new BadRequestException('Selected branch is unavailable.');
+    const branch = rawBranchId && rawBranchId !== '0' ? await this.prisma.branch.findFirst({ where: { id: BigInt(rawBranchId), active: 1 } }) : null;
+    if (rawBranchId && rawBranchId !== '0' && !branch) throw new BadRequestException('Selected branch is unavailable.');
     const assigneeEmail=this.security.email(data.assigneeEmail); const assignee=assigneeEmail?await this.prisma.staff.findFirst({where:{email:{equals:assigneeEmail,mode:'insensitive'},isactive:1}}):null;
     if(assigneeEmail&&!assignee) throw new BadRequestException('Choose an active agent or administrator.');
     const topicStaff = helpTopic && Number(helpTopic.staff_id) > 0
@@ -485,7 +527,7 @@ export class TicketsService {
     const accessToken = randomBytes(32).toString('base64url');
     const ticket = await this.prisma.$transaction(async tx => {
       const t = await tx.ticket.create({ data: { number, user_id: userId, user_email_id: address.id, status_id: status.id, dept_id: effectiveDept?.id || 0n, topic_id: helpTopic?.topic_id || 0n, staff_id: staffId, team_id: teamId, sla_id: slaId, duedate: explicitDue, est_duedate: estimatedDue, source: data.source === 'email' ? 'EMAIL' : data.source === 'phone' ? 'PHONE' : 'WEB', ip_address: ip, created: timestamp, updated: timestamp } });
-      await tx.ticketCdata.create({ data: { ticket_id: t.ticket_id, subject, priority, employee_id: String(data.employeeId || ''), branch_id: bi(data.branchId) } });
+      await tx.ticketCdata.create({ data: { ticket_id: t.ticket_id, subject, priority, employee_id: String(data.employeeId || ''), branch_id: branch ? branch.id : 0n } });
       if (data.phone) {
         const cleanPhone = this.security.clean(String(data.phone), 64);
         if (cleanPhone) {
@@ -935,9 +977,31 @@ export class TicketsService {
     return { banned: true, email, reason: entry.reason };
   }
 
-  async delete(number: string) {
+  async delete(number: string, actor: TicketDeleteActor) {
+    if (!actor || !/^\d+$/.test(String(actor.staffId ?? '')) || Number(actor.staffId) <= 0) {
+      throw new BadRequestException('Deleting a ticket requires an authenticated staff actor.');
+    }
     const row = await this.prisma.ticket.findFirst({ where: { OR: [{ number }, ...(/^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : [])] } });
     if (!row) throw new NotFoundException('Ticket not found.');
+    const [cdata, requesterEmailRow, requester, department, status] = await Promise.all([
+      this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } }),
+      this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
+      row.user_id > 0n ? this.prisma.user.findUnique({ where: { id: row.user_id } }) : null,
+      row.dept_id > 0n ? this.prisma.department.findUnique({ where: { id: row.dept_id } }) : null,
+      row.status_id > 0n ? this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } }) : null,
+    ]);
+    const deletedAt = new Date();
+    const actorName = String(actor.name || '').replace(/\s+/g, ' ').trim() || `Staff #${String(actor.staffId)}`;
+    const actorEmail = String(actor.email || '').trim() || 'unknown';
+    const actorRole = String(actor.role || 'staff');
+    const actorIp = String(actor.ipAddress || '').trim() || '127.0.0.1';
+    const ticketNumber = String(row.number || row.ticket_id);
+    const subject = String(cdata?.subject || '').replace(/\s+/g, ' ').trim() || '(no subject)';
+    const requesterName = String(requester?.name || '').replace(/\s+/g, ' ').trim() || 'Unknown requester';
+    const requesterEmail = String(requesterEmailRow?.address || '').trim() || 'unknown';
+    const departmentName = String(department?.name || '').trim() || `Department #${String(row.dept_id)}`;
+    const statusName = String(status?.name || status?.state || '').trim() || `Status #${String(row.status_id)}`;
+    const priority = String(cdata?.priority || '').trim() || 'normal';
     await this.prisma.$transaction(async (tx) => {
       const thread = await tx.thread.findUnique({ where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } } });
       await tx.threadEvent.create({
@@ -949,8 +1013,8 @@ export class TicketsService {
           team_id: row.team_id,
           dept_id: row.dept_id,
           topic_id: row.topic_id,
-          username: 'SYSTEM',
-          timestamp: new Date(),
+          username: actorName.slice(0, 64),
+          timestamp: deletedAt,
         },
       });
       if (thread) {
@@ -970,10 +1034,51 @@ export class TicketsService {
           }
         }
       }
+      // Remove every in-app notification that points at the deleted ticket so
+      // no bell item can navigate to a missing record.
+      await tx.notification.deleteMany({
+        where: {
+          OR: [
+            { ticket_id: row.ticket_id },
+            ...(row.number ? [{ ticket_id: null, ticket_number: row.number }] : []),
+          ],
+        },
+      });
       await tx.task.deleteMany({ where: { object_id: row.ticket_id, object_type: 'T' } });
       await tx.ticket.updateMany({ where: { ticket_pid: row.ticket_id }, data: { ticket_pid: null } });
       await tx.ticketCdata.deleteMany({ where: { ticket_id: row.ticket_id } });
       await tx.ticket.delete({ where: { ticket_id: row.ticket_id } });
+      // Immutable audit trail for ticket deletion. Written regardless of the
+      // configured syslog threshold and protected from delete/purge endpoints.
+      await tx.syslog.create({
+        data: {
+          log_type: SyslogLogTypeEnum.WARNING,
+          title: `Ticket #${ticketNumber} deleted by ${actorName}`.slice(0, 255),
+          log: [
+            'Ticket deletion audit record (immutable)',
+            `Deleted by: ${actorName} <${actorEmail}>`,
+            `Staff ID: ${String(actor.staffId)}`,
+            `Role: ${actorRole}`,
+            `IP address: ${actorIp}`,
+            `Deleted at: ${deletedAt.toISOString()}`,
+            '',
+            `Ticket ID: ${String(row.ticket_id)}`,
+            `Ticket number: #${ticketNumber}`,
+            `Subject: ${subject}`,
+            `Requester: ${requesterName} <${requesterEmail}>`,
+            `Department: ${departmentName}`,
+            `Status: ${statusName}`,
+            `Priority: ${priority}`,
+            `Source: ${String(row.source)}`,
+            `Assigned staff ID: ${String(row.staff_id || 0)}`,
+            `Ticket created: ${row.created instanceof Date ? row.created.toISOString() : String(row.created)}`,
+          ].join('\n'),
+          logger: TICKET_DELETION_LOGGER,
+          ip_address: actorIp.slice(0, 64),
+          created: deletedAt,
+          updated: deletedAt,
+        },
+      });
     });
     return { deleted: true };
   }

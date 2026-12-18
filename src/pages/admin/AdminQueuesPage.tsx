@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react'
-import { Card, Field, inputClass, PageHeader, btnGhost, btnPrimary } from '../../components/ui'
+import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
 import { useDb } from '../../hooks/useDb'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
@@ -10,6 +10,15 @@ const choices = {
   priority: [{value:'low',label:'Low'},{value:'normal',label:'Normal'},{value:'high',label:'High'},{value:'emergency',label:'Emergency'}],
   source: [{value:'web',label:'Web'},{value:'email',label:'Email'},{value:'phone',label:'Phone'}],
 }
+
+const sortLabels: Record<TicketQueue['sortBy'], string> = {
+  updatedDesc: 'Recently updated',
+  updatedAsc: 'Least recently updated',
+  createdDesc: 'Newest created',
+  priorityDesc: 'Highest priority',
+  numberAsc: 'Ticket number',
+}
+
 export function AdminQueuesPage() {
   const db=useDb()
   const { confirm } = useDialogs()
@@ -34,6 +43,27 @@ export function AdminQueuesPage() {
     upsertRecord('queues',queue)
     setEditing(null)
   }
+  function criteriaSummary(q: TicketQueue) {
+    if (!q.criteria.length) return 'No filters'
+    return q.criteria.map(c => {
+      const val = c.field==='deptId'
+        ? db.departments.find(d => d.id === c.value)?.name
+        : c.field==='assignee'
+          ? c.value==='mine' ? 'Current agent' : c.value==='unassigned' ? 'Unassigned' : db.users.find(u => u.id === c.value)?.name
+          : c.value
+      return c.field + ': ' + (val || '')
+    }).join(' · ')
+  }
+  function queueActions(q: TicketQueue, card = false) {
+    const buttonClass = card ? btnGhost : 'text-sm text-brand-600 hover:text-brand-700'
+    const deleteClass = card ? btnGhost : 'text-sm text-rose-600 hover:text-rose-700'
+    return (
+      <div className="flex gap-2">
+        <button type="button" className={buttonClass} onClick={() => setEditing(q)}>Edit</button>
+        <button type="button" className={deleteClass} onClick={() => void removeQueue(q.id)}>Delete</button>
+      </div>
+    )
+  }
   return <div>
     <PageHeader title="Custom ticket queues" subtitle="Save AND filters for agents and choose how matching tickets are sorted." actions={<button className={btnPrimary} onClick={()=>setEditing({id:'',title:'',sort:db.queues.length+1,enabled:true,criteria:[],sortBy:'updatedDesc'})}>Create queue</button>} />
     {editing ? <Card className="mb-5"><form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
@@ -49,6 +79,65 @@ export function AdminQueuesPage() {
       <Field label="Enabled"><input name="enabled" type="checkbox" defaultChecked={editing.enabled} className="h-4 w-4"/></Field>
       <div className="flex gap-2 sm:col-span-2"><button className={btnPrimary}>Save queue</button><button type="button" className={btnGhost} onClick={()=>setEditing(null)}>Cancel</button></div>
     </form></Card>:null}
-    <ul className="grid gap-3">{db.queues.map(q=><li key={q.id}><Card className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><div className="font-semibold">{q.title}{!q.enabled?<span className="ml-2 text-xs text-ink-400">Disabled</span>:null}</div><p className="mt-1 text-sm text-ink-600">{q.criteria.length?q.criteria.map(c=>{const val=c.field==='deptId'?db.departments.find(d=>d.id===c.value)?.name:c.field==='assignee'?c.value==='mine'?'Current agent':c.value==='unassigned'?'Unassigned':db.users.find(u=>u.id===c.value)?.name:c.value;return c.field+': '+(val||'')}).join(' · '):'No filters'} · {q.sortBy}</p>{q.notes?<p className="mt-1 text-sm text-ink-500">{q.notes}</p>:null}</div><div className="flex gap-2"><button className={btnGhost} onClick={()=>setEditing(q)}>Edit</button><button className={btnGhost} onClick={()=>void removeQueue(q.id)}>Delete</button></div></Card></li>)}{db.queues.length===0?<li><Card>No custom queues yet.</Card></li>:null}</ul>
+    <DataTable
+      rows={db.queues as unknown as Record<string, unknown>[]}
+      rowKey={(row) => String((row as unknown as TicketQueue).id)}
+      empty="No custom queues yet."
+      columns={[
+        {
+          key: 'title',
+          label: 'Queue',
+          render: (row) => {
+            const q = row as unknown as TicketQueue
+            return (
+              <div className="min-w-0">
+                <p className="font-semibold">{q.title}</p>
+                {q.notes ? <p className="mt-1 text-xs text-ink-500">{q.notes}</p> : null}
+              </div>
+            )
+          },
+        },
+        {
+          key: 'filters',
+          label: 'Filters',
+          render: (row) => <span className="text-sm text-ink-600">{criteriaSummary(row as unknown as TicketQueue)}</span>,
+        },
+        {
+          key: 'sort',
+          label: 'Sort',
+          render: (row) => <span className="whitespace-nowrap text-sm text-ink-600">{sortLabels[(row as unknown as TicketQueue).sortBy] || (row as unknown as TicketQueue).sortBy}</span>,
+        },
+        {
+          key: 'status',
+          label: 'Status',
+          render: (row) => {
+            const q = row as unknown as TicketQueue
+            return (
+              <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${q.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                {q.enabled ? 'Enabled' : 'Disabled'}
+              </span>
+            )
+          },
+        },
+        {
+          key: 'actions',
+          label: 'Actions',
+          render: (row) => queueActions(row as unknown as TicketQueue),
+        },
+      ]}
+      renderCard={(row) => {
+        const q = row as unknown as TicketQueue
+        return (
+          <Card className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <div className="font-semibold">{q.title}{!q.enabled?<span className="ml-2 text-xs text-ink-400">Disabled</span>:null}</div>
+              <p className="mt-1 text-sm text-ink-600">{criteriaSummary(q)} · {sortLabels[q.sortBy] || q.sortBy}</p>
+              {q.notes?<p className="mt-1 text-sm text-ink-500">{q.notes}</p>:null}
+            </div>
+            {queueActions(q, true)}
+          </Card>
+        )
+      }}
+    />
   </div>
 }

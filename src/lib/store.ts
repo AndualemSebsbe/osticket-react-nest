@@ -1,7 +1,13 @@
 import type {
   CannedResponse,
+  CmsPage,
+  CustomForm,
   Database,
+  Department,
+  EmailAccount,
+  EmailTemplate,
   Faq,
+  FaqCategory,
   HelpTopic,
   Message,
   SystemSettings,
@@ -13,7 +19,46 @@ import type {
   User,
 } from '../types'
 import { seed } from './seed'
-import { ApiRequestError, banApiTicketEmail, createApiTask, deleteApiTicket, getApiAppState, getApiPublicAppState, getApiPublicBranding, getApiStaffTicket, listApiAccountTickets, listApiTasks, listApiTickets, listApiAssignableStaff, lockApiTicket, mergeApiTicket, mirrorReply, mirrorTicket, registerApiUser, saveApiAppState, saveApiTicketCollaborators, unlockApiTicket, updateApiTask, updateApiTicket, updateApiUserVerification, type ApiClientUser, type ApiPersistedMessage, type ApiPersistedTicket } from './api'
+import {
+  ApiRequestError,
+  banApiTicketEmail,
+  createApiTask,
+  deleteApiTicket,
+  getApiAppState,
+  getApiPublicAppState,
+  getApiPublicBranding,
+  getApiStaffTicket,
+  listApiAccountTickets,
+  listApiDepartments,
+  listApiDirectoryUsers,
+  listApiForms,
+  listApiHelpTopics,
+  listApiLists,
+  listApiOrganizations,
+  listApiPublicHelpTopics,
+  listApiRoles,
+  listApiSchedules,
+  listApiSlaPlans,
+  listApiStaffDepartments,
+  listApiTasks,
+  listApiTeams,
+  listApiTickets,
+  listApiAssignableStaff,
+  lockApiTicket,
+  mergeApiTicket,
+  mirrorReply,
+  mirrorTicket,
+  registerApiUser,
+  saveApiAppState,
+  saveApiTicketCollaborators,
+  unlockApiTicket,
+  updateApiTask,
+  updateApiTicket,
+  updateApiUserVerification,
+  type ApiClientUser,
+  type ApiPersistedMessage,
+  type ApiPersistedTicket,
+} from './api'
 
 const KEY = 'ctms-react-db-v4'
 const SESSION = 'ctms-react-session'
@@ -27,7 +72,7 @@ const postgresStateKeys: Array<keyof Database> = ['faqs','categories','teams','r
 
 function migrate(raw: Partial<Database>): Database {
   const base = seed()
-  return {
+  const db: Database = {
     ...base,
     ...raw,
     users: raw.users?.length ? raw.users : base.users,
@@ -58,6 +103,181 @@ function migrate(raw: Partial<Database>): Database {
     audits: raw.audits ?? base.audits,
     settings: { ...base.settings, ...raw.settings },
   }
+  cleanupPollutedState(db)
+  return db
+}
+
+function normalizePages(rows: any[]): CmsPage[] {
+  return rows.map((row) => {
+    const rawType = String(row?.type || 'landing').toLowerCase().replace(/_/g, '-')
+    const type: CmsPage['type'] =
+      rawType === 'thank-you' || rawType === 'thankyou'
+        ? 'thank-you'
+        : rawType === 'offline'
+          ? 'offline'
+          : rawType === 'registration'
+            ? 'registration'
+            : 'landing'
+    return {
+      id: String(row?.id ?? ''),
+      name: String(row?.name ?? row?.title ?? ''),
+      type,
+      body: String(row?.body ?? row?.content ?? ''),
+      active: row?.active !== undefined ? Boolean(row.active) : Number(row?.isactive ?? row?.is_active ?? 1) !== 0,
+    }
+  })
+}
+
+function normalizeFaqs(rows: any[]): Faq[] {
+  return rows.map((row) => ({
+    id: String(row?.id ?? ''),
+    categoryId: String(row?.categoryId ?? row?.category_id ?? ''),
+    question: String(row?.question ?? ''),
+    answer: String(row?.answer ?? ''),
+    published: row?.published !== undefined ? Boolean(row.published) : Number(row?.ispublished ?? 1) !== 0,
+  }))
+}
+
+function normalizeCategories(rows: any[]): FaqCategory[] {
+  return rows.map((row) => ({
+    id: String(row?.id ?? ''),
+    name: String(row?.name ?? ''),
+    description: String(row?.description ?? ''),
+    published: row?.published !== undefined ? Boolean(row.published) : Number(row?.ispublic ?? 1) !== 0,
+  }))
+}
+
+function normalizeBanlist(rows: any[]): Database['banlist'] {
+  return rows.map((row) => ({
+    id: String(row?.id ?? ''),
+    email: String(row?.email ?? ''),
+    reason: String(row?.reason ?? ''),
+  }))
+}
+
+const LEGACY_USER_IDS = new Set(['u-maria', 'u-jordan', 'u-alex', 'u-priya'])
+const LEGACY_USER_EMAILS = new Set([
+  'maria@acme.com',
+  'jordan@acme.com',
+  'alex@support.local',
+  'priya@support.local',
+])
+const LEGACY_DEPARTMENT_IDS = new Set(['d-support', 'd-billing', 'd-sales'])
+const LEGACY_TOPIC_IDS = new Set(['t-general', 't-access', 't-billing', 't-bug', 't-feature'])
+const LEGACY_TICKET_IDS = new Set(['tk-1', 'tk-2', 'tk-3', 'tk-4'])
+const LEGACY_TICKET_NUMBERS = new Set(['481204', '481188', '480991', '479550'])
+const LEGACY_MESSAGE_IDS = new Set(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9'])
+const LEGACY_CATEGORY_IDS = new Set(['c-start', 'c-tickets', 'c-billing'])
+const LEGACY_FAQ_IDS = new Set(['f1', 'f2', 'f3', 'f4', 'f5'])
+const LEGACY_ORG_IDS = new Set(['o-acme', 'o-north'])
+const LEGACY_TEAM_IDS = new Set(['tm-front', 'tm-leads'])
+const LEGACY_ROLE_IDS = new Set(['r-admin', 'r-agent', 'r-expanded'])
+const LEGACY_SLA_IDS = new Set(['sla-default', 'sla-billing'])
+const LEGACY_FILTER_IDS = new Set(['flt-vip', 'flt-spam'])
+const LEGACY_EMAIL_IDS = new Set(['em-support', 'em-alerts'])
+const LEGACY_TEMPLATE_IDS = new Set(['tpl-en', 'tpl-es'])
+const LEGACY_CANNED_IDS = new Set(['can-1', 'can-2', 'can-3'])
+const LEGACY_TASK_IDS = new Set(['task-1', 'task-2'])
+const LEGACY_LOG_IDS = new Set(['log-1', 'log-2', 'log-3'])
+const LEGACY_API_KEY_IDS = new Set(['api-1'])
+const LEGACY_PAGE_IDS = new Set(['pg-land', 'pg-thanks', 'pg-off'])
+const LEGACY_FORM_IDS = new Set(['frm-ticket', 'frm-user'])
+const LEGACY_LIST_IDS = new Set(['lst-src', 'lst-pri'])
+const LEGACY_PLUGIN_IDS = new Set(['pl-auth', 'pl-audit'])
+const LEGACY_SCHEDULE_IDS = new Set(['sch-biz', 'sch-24'])
+const LEGACY_AUDIT_IDS = new Set(['aud-1', 'aud-2'])
+
+function purgeLegacyRecords(db: Database) {
+  const has = (set: Set<string>, value: unknown) => set.has(String(value ?? ''))
+  db.users = db.users.filter((user) =>
+    !has(LEGACY_USER_IDS, user.id) && !LEGACY_USER_EMAILS.has(String(user.email || '').trim().toLowerCase())
+  )
+  db.departments = db.departments.filter((department) => !has(LEGACY_DEPARTMENT_IDS, department.id))
+  db.topics = db.topics.filter((topic) => !has(LEGACY_TOPIC_IDS, topic.id))
+  db.tickets = db.tickets.filter((ticket) =>
+    !has(LEGACY_TICKET_IDS, ticket.id) && !has(LEGACY_TICKET_NUMBERS, ticket.number)
+  )
+  db.messages = db.messages.filter((message) =>
+    !has(LEGACY_MESSAGE_IDS, message.id) && !has(LEGACY_TICKET_IDS, message.ticketId)
+  )
+  db.categories = db.categories.filter((category) => !has(LEGACY_CATEGORY_IDS, category.id))
+  db.faqs = db.faqs.filter((faq) => !has(LEGACY_FAQ_IDS, faq.id))
+  db.organizations = db.organizations.filter((organization) => !has(LEGACY_ORG_IDS, organization.id))
+  db.teams = db.teams.filter((team) => !has(LEGACY_TEAM_IDS, team.id))
+  db.roles = db.roles.filter((role) => !has(LEGACY_ROLE_IDS, role.id))
+  db.slas = db.slas.filter((sla) => !has(LEGACY_SLA_IDS, sla.id))
+  db.filters = db.filters.filter((filter) => !has(LEGACY_FILTER_IDS, filter.id))
+  db.emails = db.emails.filter((email) => !has(LEGACY_EMAIL_IDS, email.id))
+  db.banlist = db.banlist.filter((entry) => !has(new Set(['ban-1']), entry.id) && String(entry.email || '').toLowerCase() !== 'spam@example.com')
+  db.templates = db.templates.filter((template) => !has(LEGACY_TEMPLATE_IDS, template.id))
+  db.canned = db.canned.filter((canned) => !has(LEGACY_CANNED_IDS, canned.id))
+  db.tasks = db.tasks.filter((task) => !has(LEGACY_TASK_IDS, task.id))
+  db.logs = db.logs.filter((log) => !has(LEGACY_LOG_IDS, log.id))
+  db.apiKeys = db.apiKeys.filter((apiKey) => !has(LEGACY_API_KEY_IDS, apiKey.id))
+  db.pages = db.pages.filter((page) => !has(LEGACY_PAGE_IDS, page.id))
+  db.forms = db.forms.filter((form) => !has(LEGACY_FORM_IDS, form.id))
+  db.lists = db.lists.filter((list) => !has(LEGACY_LIST_IDS, list.id))
+  db.plugins = db.plugins.filter((plugin) => !has(LEGACY_PLUGIN_IDS, plugin.id))
+  db.schedules = db.schedules.filter((schedule) => !has(LEGACY_SCHEDULE_IDS, schedule.id))
+  db.audits = db.audits.filter((audit) => !has(LEGACY_AUDIT_IDS, audit.id))
+
+  const settings = db.settings
+  if (settings) {
+    const legacyValues: Partial<Record<keyof SystemSettings, string[]>> = {
+      companyName: ['support local'],
+      website: ['https://support.local', 'support.local'],
+      phone: ['+1 800 555 0199'],
+      address: ['100 help desk way, san francisco, ca'],
+      helpdeskName: ['ctms support center'],
+      defaultDeptId: ['d-support'],
+    }
+    for (const [field, values] of Object.entries(legacyValues) as Array<[keyof SystemSettings, string[]]>) {
+      const current = String(settings[field] ?? '').trim()
+      if (values.includes(current.toLowerCase())) (settings as any)[field] = ''
+    }
+    if (String(settings.defaultFromEmail || '').toLowerCase().includes('support.local')) {
+      settings.defaultFromEmail = ''
+    }
+  }
+}
+
+/**
+ * Older API snapshots could synthesize client/staff records with blank emails
+ * and placeholder help topics/departments from legacy seed ids. Remove those
+ * unreferenced placeholders so dropdowns and ticket validation only see real
+ * directory records.
+ */
+function cleanupPollutedState(db: Database) {
+  purgeLegacyRecords(db)
+  const placeholderUsers = db.users.filter((u) =>
+    !String(u.email || '').trim() && (u.id.startsWith('api-staff-') || u.id.startsWith('api-user-'))
+  )
+  if (placeholderUsers.length) {
+    const replacements = new Map<string, string>()
+    for (const person of placeholderUsers) {
+      const name = String(person.name || '').trim().toLowerCase()
+      const match = name
+        ? db.users.find((u) => !placeholderUsers.includes(u) && u.role === person.role && String(u.email || '').trim() && String(u.name || '').trim().toLowerCase() === name)
+        : undefined
+      replacements.set(person.id, match?.id || 'system')
+    }
+    const removed = new Set(placeholderUsers.map((u) => u.id))
+    for (const ticket of db.tickets) {
+      if (removed.has(ticket.userId)) ticket.userId = replacements.get(ticket.userId) || ticket.userId
+      if (ticket.collaboratorIds) ticket.collaboratorIds = ticket.collaboratorIds.map((id) => removed.has(id) ? replacements.get(id) || id : id)
+      if (ticket.assigneeId && removed.has(ticket.assigneeId)) ticket.assigneeId = undefined
+    }
+    for (const message of db.messages) {
+      if (removed.has(message.authorId)) message.authorId = replacements.get(message.authorId) || 'system'
+    }
+    db.users = db.users.filter((u) => !removed.has(u.id))
+  }
+  const referencedTopicIds = new Set(db.tickets.map((t) => t.topicId))
+  db.topics = db.topics.filter((t) => !(t.id.startsWith('api-topic-') && !referencedTopicIds.has(t.id)))
+  const referencedDeptIds = new Set(db.tickets.map((t) => t.deptId).filter(Boolean))
+  db.departments = db.departments.filter((d) =>
+    !(((!d.name || !d.name.trim()) || d.id.startsWith('api-dept-')) && !referencedDeptIds.has(d.id))
+  )
 }
 
 let cache: Database | null = null
@@ -65,6 +285,7 @@ let cache: Database | null = null
 let revision = 0
 let appStateHydrated = false
 let hydratingAppState = false
+let workspaceHydratedKey = ''
 let appStateSaveTimer: number | undefined
 let appStateSaveQueue = Promise.resolve()
 let lastPostgresStateSnapshot: Partial<Database> | null = null
@@ -151,34 +372,51 @@ export function resetDemo() {
   emit()
 }
 
+function applySavedAppState(db: Database, state: Record<string, any> | null | undefined) {
+  if (!state) return
+  for (const key of postgresStateKeys) {
+    if (!Object.hasOwn(state, key)) continue
+    if (key === 'settings') {
+      const prev = db.settings
+      db.settings = {
+        ...seed().settings,
+        ...prev,
+        ...(state.settings || {}),
+        clientLogoId: state.settings?.clientLogoId || prev.clientLogoId || '0',
+        staffLogoId: state.settings?.staffLogoId || prev.staffLogoId || '0',
+        staffBackdropId: state.settings?.staffBackdropId || prev.staffBackdropId || '0',
+      }
+    } else if (key === 'faqs') {
+      db.faqs = normalizeFaqs(Array.isArray(state.faqs) ? state.faqs : [])
+    } else if (key === 'categories') {
+      db.categories = normalizeCategories(Array.isArray(state.categories) ? state.categories : [])
+    } else if (key === 'pages') {
+      db.pages = normalizePages(Array.isArray(state.pages) ? state.pages : [])
+    } else if (key === 'banlist') {
+      db.banlist = normalizeBanlist(Array.isArray(state.banlist) ? state.banlist : [])
+    } else {
+      Object.assign(db, { [key]: state[key] })
+    }
+  }
+  cleanupPollutedState(db)
+}
+
 export async function hydrateAppStateFromApi(token: string, _role: User['role']) {
   if (appStateHydrated) return
   const { state: savedState } = await getApiAppState(token)
-  const state = savedState
-  if (state) {
-    const db = load()
-    for (const key of postgresStateKeys) {
-      if (!Object.hasOwn(state,key)) continue
-      if (key === 'settings') {
-        const prev = db.settings
-        db.settings = {
-          ...seed().settings,
-          ...prev,
-          ...(state.settings || {}),
-          clientLogoId: state.settings?.clientLogoId || prev.clientLogoId || '0',
-          staffLogoId: state.settings?.staffLogoId || prev.staffLogoId || '0',
-          staffBackdropId: state.settings?.staffBackdropId || prev.staffBackdropId || '0',
-        }
-      }
-      else Object.assign(db, { [key]: state[key] })
-    }
+  const db = load()
+  if (savedState) {
+    applySavedAppState(db, savedState)
     lastPostgresStateSnapshot = postgresStateSnapshot(db)
     hydratingAppState = true
-    persist(db)
-    hydratingAppState = false
+    try {
+      persist(db)
+    } finally {
+      hydratingAppState = false
+    }
     emit()
   } else {
-    lastPostgresStateSnapshot = postgresStateSnapshot(load())
+    lastPostgresStateSnapshot = postgresStateSnapshot(db)
   }
   appStateHydrated = true
   void hydratePublicBrandingFromApi()
@@ -191,26 +429,49 @@ function staffSessionActive() {
 
 export async function hydratePublicAppStateFromApi() {
   if (staffSessionActive()) return
-  const { state } = await getApiPublicAppState()
-  if (!state) return
+  const [{ state }, publicTopics] = await Promise.all([
+    getApiPublicAppState(),
+    listApiPublicHelpTopics(),
+  ])
   const db = load()
-  for (const key of ['faqs','categories','pages'] as const) {
-    if (state[key]) Object.assign(db, { [key]: state[key] })
-  }
-  if (state.settings) {
-    const prev = db.settings
-    db.settings = {
-      ...seed().settings,
-      ...prev,
-      ...state.settings,
-      clientLogoId: state.settings.clientLogoId || prev.clientLogoId || '0',
-      staffLogoId: state.settings.staffLogoId || prev.staffLogoId || '0',
-      staffBackdropId: state.settings.staffBackdropId || prev.staffBackdropId || '0',
+  if (state) {
+    if (state.faqs) db.faqs = normalizeFaqs(state.faqs)
+    if (state.categories) db.categories = normalizeCategories(state.categories)
+    if (state.pages) db.pages = normalizePages(state.pages)
+    if (state.banlist) db.banlist = normalizeBanlist(state.banlist)
+    if (state.settings) {
+      const prev = db.settings
+      db.settings = {
+        ...seed().settings,
+        ...prev,
+        ...state.settings,
+        clientLogoId: state.settings.clientLogoId || prev.clientLogoId || '0',
+        staffLogoId: state.settings.staffLogoId || prev.staffLogoId || '0',
+        staffBackdropId: state.settings.staffBackdropId || prev.staffBackdropId || '0',
+      }
     }
   }
+  db.topics = (publicTopics.topics || []).filter((topic) => topic.active !== false).map((topic) => ({
+    id: topic.id,
+    name: topic.name,
+    deptId: topic.deptId || '',
+    hint: topic.hint || '',
+    priority: (topic.priority as HelpTopic['priority']) || 'normal',
+    slaId: topic.slaId || undefined,
+    active: true,
+  }))
+  db.departments = (publicTopics.departments || []).map((department) => ({
+    id: department.id,
+    name: department.name,
+    active: true,
+  }))
+  cleanupPollutedState(db)
   hydratingAppState = true
-  persist(db)
-  hydratingAppState = false
+  try {
+    persist(db)
+  } finally {
+    hydratingAppState = false
+  }
   emit()
 }
 
@@ -226,12 +487,320 @@ export async function hydratePublicBrandingFromApi() {
       staffBackdropId: branding.staffBackdropId || '0',
     }
     hydratingAppState = true
-    persist(db)
-    hydratingAppState = false
+    try {
+      persist(db)
+    } finally {
+      hydratingAppState = false
+    }
     emit()
   } catch {
     // non-critical – logos simply fall back to the default icon
   }
+}
+
+function mergeClientRecord(db: Database, fromId: string, toId: string) {
+  if (!fromId || fromId === toId) return
+  for (const ticket of db.tickets) {
+    if (ticket.userId === fromId) ticket.userId = toId
+    if (ticket.collaboratorIds?.includes(fromId)) ticket.collaboratorIds = ticket.collaboratorIds.map((value) => value === fromId ? toId : value)
+  }
+  for (const message of db.messages) {
+    if (message.authorId === fromId) message.authorId = toId
+  }
+  db.users = db.users.filter((user) => !(user.role === 'client' && user.id === fromId))
+}
+
+function applyDirectoryUsers(db: Database, rows: any[]) {
+  const rowsById = new Map<string, any>()
+  for (const row of rows || []) {
+    const rawId = String(row?.id ?? row?.userId ?? '').trim()
+    if (!rawId) continue
+    const localId = /^\d+$/.test(rawId) ? clientRecordId(rawId) : rawId
+    if (!rowsById.has(localId)) rowsById.set(localId, row)
+  }
+  const keepIds = new Set<string>()
+  for (const [localId, row] of rowsById) {
+    const rawId = String(row?.id ?? row?.userId ?? '').trim()
+    const email = String(row?.email || '').trim().toLowerCase()
+    const matches = db.users.filter((user) => user.role === 'client' && (
+      user.id === localId ||
+      user.id === rawId ||
+      (email && String(user.email || '').trim().toLowerCase() === email)
+    ))
+    let target = matches.find((user) => user.id === localId)
+      ?? matches.find((user) => email && String(user.email || '').trim().toLowerCase() === email)
+      ?? matches.find((user) => user.id === rawId)
+      ?? matches[0]
+    if (target && target.id !== localId) {
+      const occupied = db.users.find((user) => user.role === 'client' && user.id === localId)
+      if (occupied && occupied !== target) {
+        mergeClientRecord(db, target.id, occupied.id)
+        target = occupied
+      } else {
+        rekeyClientRecord(db, target.id, localId)
+      }
+    }
+    for (const duplicate of matches) {
+      if (!duplicate || duplicate === target) continue
+      if (db.users.includes(duplicate)) mergeClientRecord(db, duplicate.id, localId)
+    }
+    const next: User = {
+      id: localId,
+      name: String(row?.name || target?.name || '').trim() || target?.name || '',
+      email: String(row?.email || target?.email || '').trim(),
+      phone: row?.phone !== undefined ? String(row.phone || '') : target?.phone,
+      employeeId: row?.employeeId ? String(row.employeeId) : target?.employeeId,
+      branchId: row?.branchId ? String(row.branchId) : target?.branchId,
+      branchName: row?.branchName ? String(row.branchName) : target?.branchName,
+      org: row?.org !== undefined ? String(row.org || '') : target?.org,
+      orgId: row?.orgId !== undefined ? String(row.orgId || '') : target?.orgId,
+      avatar: target?.avatar,
+      password: '',
+      role: 'client',
+      active: row?.active !== undefined ? Boolean(row.active) : (target?.active ?? true),
+      verificationStatus: (row?.verificationStatus as User['verificationStatus']) || target?.verificationStatus || 'approved',
+    }
+    if (target) Object.assign(target, next)
+    else db.users.push(next)
+    keepIds.add(localId)
+  }
+  // Locally registered accounts (random UUID ids) are kept; stale API-backed
+  // `client-<n>` records that disappeared from the directory are dropped.
+  db.users = db.users.filter((user) =>
+    user.role !== 'client' ||
+    keepIds.has(user.id) ||
+    (!/^\d+$/.test(user.id) && !user.id.startsWith('client-'))
+  )
+}
+
+export async function syncDirectoryUsersFromApi(token: string) {
+  const result = await listApiDirectoryUsers(token)
+  const db = load()
+  applyDirectoryUsers(db, result.users || [])
+  cleanupPollutedState(db)
+  hydratingAppState = true
+  try {
+    persist(db)
+  } finally {
+    hydratingAppState = false
+  }
+  emit()
+  return (result.users || []).map((row) => {
+    const rawId = String(row.id ?? '')
+    const localId = /^\d+$/.test(rawId) ? clientRecordId(rawId) : rawId
+    return db.users.find((user) => user.role === 'client' && user.id === localId)
+  }).filter((user): user is User => Boolean(user))
+}
+
+function mapOrganizations(rows: any[]): Database['organizations'] {
+  return (rows || []).map((row) => ({
+    id: String(row?.id ?? ''),
+    name: String(row?.name ?? ''),
+    address: row?.address ? String(row.address) : undefined,
+    domain: row?.domain ? String(row.domain) : undefined,
+    phone: row?.phone ? String(row.phone) : undefined,
+    website: row?.website ? String(row.website) : undefined,
+    notes: row?.notes ? String(row.notes) : undefined,
+  }))
+}
+
+function parseEmailLookup(item: { id: string; name?: string }): EmailAccount {
+  const raw = String(item?.name || '').trim()
+  const match = raw.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/)
+  const name = match ? match[1].trim() : raw.includes('@') ? '' : raw
+  const email = match ? match[2].trim() : raw.includes('@') ? raw : ''
+  return {
+    id: String(item?.id ?? ''),
+    name: name || email,
+    email,
+    deptId: '',
+    protocol: 'IMAP',
+    host: '',
+    active: true,
+  }
+}
+
+function mapAdminDepartments(options: any): { departments: Department[]; emails: EmailAccount[]; templates: EmailTemplate[] } {
+  const emailLookups = Array.isArray(options?.emails) ? options.emails : []
+  const emails = emailLookups.map(parseEmailLookup)
+  const templates: EmailTemplate[] = (Array.isArray(options?.templates) ? options.templates : []).map((item: any) => ({
+    id: String(item?.id ?? ''),
+    name: String(item?.name ?? ''),
+    language: 'en_US',
+    notes: '',
+  }))
+  const departments: Department[] = (Array.isArray(options?.departments) ? options.departments : []).map((dept: any) => {
+    const emailName = String(dept?.emailName || '').trim()
+    const parsed = emailName ? parseEmailLookup({ id: String(dept?.emailId ?? ''), name: emailName }).email : ''
+    return {
+      id: String(dept?.id ?? ''),
+      name: String(dept?.name ?? ''),
+      email: parsed || undefined,
+      managerId: dept?.managerId && String(dept.managerId) !== '0' ? String(dept.managerId) : undefined,
+      slaId: dept?.slaId && String(dept.slaId) !== '0' ? String(dept.slaId) : undefined,
+      active: dept?.status ? dept.status === 'active' : dept?.active !== false,
+    }
+  })
+  return { departments, emails, templates }
+}
+
+function mapAdminTopics(rows: any[]): HelpTopic[] {
+  return (rows || []).map((topic) => {
+    const status = topic?.status ? String(topic.status) : ''
+    const active = topic?.active !== undefined
+      ? Boolean(topic.active)
+      : status
+        ? status === 'active'
+        : true
+    return {
+      id: String(topic?.id ?? topic?.topicId ?? ''),
+      name: String(topic?.name ?? topic?.topic ?? ''),
+      deptId: String(topic?.deptId ?? topic?.departmentId ?? ''),
+      hint: String(topic?.hint ?? topic?.notes ?? ''),
+      priority: ((String(topic?.priority || 'normal').toLowerCase()) as HelpTopic['priority']) || 'normal',
+      slaId: topic?.slaId && String(topic.slaId) !== '0' ? String(topic.slaId) : undefined,
+      active: active && status !== 'disabled' && status !== 'archived',
+    }
+  })
+}
+
+function mapPublicTopics(rows: any[]): HelpTopic[] {
+  return (rows || []).filter((topic) => topic?.active !== false).map((topic) => ({
+    id: String(topic?.id ?? ''),
+    name: String(topic?.name ?? topic?.topic ?? ''),
+    deptId: String(topic?.deptId ?? topic?.departmentId ?? ''),
+    hint: String(topic?.hint ?? ''),
+    priority: ((String(topic?.priority || 'normal').toLowerCase()) as HelpTopic['priority']) || 'normal',
+    slaId: topic?.slaId && String(topic.slaId) !== '0' ? String(topic.slaId) : undefined,
+    active: true,
+  }))
+}
+
+function firstRejected(results: PromiseSettledResult<unknown>[]) {
+  return results.find((result): result is PromiseRejectedResult => result.status === 'rejected')?.reason
+}
+
+/**
+ * Load the staff/admin workspace collections from the real API. Agents may
+ * only call the directory/organization endpoints plus the staff/public ones;
+ * administrators load the full admin set (including /app-state).
+ */
+export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['role'], force = false) {
+  const user = currentUser()
+  if (!token || !user || (user.role !== 'agent' && user.role !== 'admin')) return
+  const effectiveRole = user.role
+  const cacheKey = `${effectiveRole}:${user.id}`
+  if (!force && workspaceHydratedKey === cacheKey) return
+
+  if (effectiveRole === 'admin') {
+    const settled = await Promise.allSettled([
+      getApiAppState(token),
+      listApiDirectoryUsers(token),
+      listApiOrganizations(token),
+      listApiDepartments(token),
+      listApiRoles(token),
+      listApiTeams(token),
+      listApiSlaPlans(token),
+      listApiSchedules(token),
+      listApiForms(token),
+      listApiLists(token),
+      listApiHelpTopics(token),
+    ])
+    const failure = firstRejected(settled)
+    if (failure) throw failure
+    const [appStateRes, usersRes, orgsRes, deptRes, rolesRes, teamsRes, slasRes, schedulesRes, formsRes, listsRes, topicsRes] = settled as Array<PromiseFulfilledResult<any>>
+    const db = load()
+    hydratingAppState = true
+    try {
+      applySavedAppState(db, appStateRes.value?.state)
+      applyDirectoryUsers(db, usersRes.value?.users || [])
+      db.organizations = mapOrganizations(orgsRes.value?.organizations || [])
+      const mappedDepartments = mapAdminDepartments(deptRes.value)
+      db.departments = mappedDepartments.departments
+      db.emails = mappedDepartments.emails
+      db.templates = mappedDepartments.templates
+      db.roles = (rolesRes.value?.roles || []).map((role: any) => ({
+        id: String(role?.id ?? ''),
+        name: String(role?.name ?? ''),
+        permissions: Array.isArray(role?.permissions) ? role.permissions.map(String) : [],
+      }))
+      db.teams = (teamsRes.value?.teams || []).map((team: any) => ({
+        id: String(team?.id ?? team?.teamId ?? team?.team_id ?? ''),
+        name: String(team?.name ?? ''),
+        leadId: team?.leadId && String(team.leadId) !== '0' ? String(team.leadId) : undefined,
+        memberIds: (Array.isArray(team?.members) ? team.members : []).map((member: any) => String(member?.staffId ?? member?.id ?? '')).filter(Boolean),
+        notes: String(team?.notes ?? ''),
+        enabled: team?.enabled !== undefined ? Boolean(team.enabled) : Boolean(team?.active ?? true),
+      }))
+      db.slas = (slasRes.value?.slas || []).map((sla: any) => ({
+        id: String(sla?.id ?? ''),
+        name: String(sla?.name ?? ''),
+        graceHours: Number(sla?.graceHours || 0),
+        transient: Boolean(sla?.transient),
+        notes: String(sla?.notes ?? ''),
+      }))
+      db.schedules = (schedulesRes.value?.schedules || []).map((schedule: any) => ({
+        id: String(schedule?.id ?? ''),
+        name: String(schedule?.name ?? ''),
+        timezone: String(schedule?.timezone ?? ''),
+        hours: (Array.isArray(schedule?.entries) ? schedule.entries : [])
+          .map((entry: any) => `${entry?.startsAt || ''}-${entry?.endsAt || ''}`)
+          .filter((value: string) => value !== '-')
+          .join(', '),
+      }))
+      db.forms = (formsRes.value?.forms || []).map((form: any) => {
+        const code = String(form?.type || '').toUpperCase()
+        const mappedType: CustomForm['type'] = code === 'U' ? 'user' : code === 'O' ? 'org' : code === 'A' ? 'task' : 'ticket'
+        return {
+          id: String(form?.id ?? ''),
+          name: String(form?.title || form?.name || ''),
+          type: mappedType,
+          fields: (Array.isArray(form?.fieldsSummary) ? form.fieldsSummary : []).map(String).join(', '),
+        }
+      })
+      db.lists = (listsRes.value?.lists || []).map((list: any) => ({
+        id: String(list?.id ?? ''),
+        name: String(list?.name ?? ''),
+        items: String(list?.itemCount ?? 0),
+      }))
+      db.topics = mapAdminTopics(topicsRes.value?.topics || [])
+      cleanupPollutedState(db)
+      lastPostgresStateSnapshot = postgresStateSnapshot(db)
+      appStateHydrated = true
+      persist(db)
+    } finally {
+      hydratingAppState = false
+    }
+    emit()
+  } else {
+    const settled = await Promise.allSettled([
+      listApiDirectoryUsers(token),
+      listApiOrganizations(token),
+      listApiStaffDepartments(token),
+      listApiPublicHelpTopics(),
+    ])
+    const failure = firstRejected(settled)
+    if (failure) throw failure
+    const [usersRes, orgsRes, deptRes, topicsRes] = settled as Array<PromiseFulfilledResult<any>>
+    const db = load()
+    hydratingAppState = true
+    try {
+      applyDirectoryUsers(db, usersRes.value?.users || [])
+      db.organizations = mapOrganizations(orgsRes.value?.organizations || [])
+      db.departments = (deptRes.value?.departments || []).map((dept: any) => ({
+        id: String(dept?.id ?? ''),
+        name: String(dept?.name ?? ''),
+        active: dept?.active !== undefined ? Boolean(dept.active) : dept?.status ? dept.status === 'active' : true,
+      }))
+      db.topics = mapPublicTopics(topicsRes.value?.topics || [])
+      cleanupPollutedState(db)
+      persist(db)
+    } finally {
+      hydratingAppState = false
+    }
+    emit()
+  }
+  workspaceHydratedKey = cacheKey
 }
 
 export function findUserByEmail(email: string) {
@@ -266,6 +835,7 @@ export function logout() {
   if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
   appStateSaveTimer = undefined
   appStateHydrated = false
+  workspaceHydratedKey = ''
   lastPostgresStateSnapshot = null
   localStorage.removeItem(SESSION)
 }
@@ -382,6 +952,7 @@ export function establishApiClientSession(account: ApiClientUser, _accessToken?:
     if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
     lastPostgresStateSnapshot = null
     appStateHydrated = false
+    workspaceHydratedKey = ''
   }
   const db = load()
   const email = account.email.toLowerCase()
@@ -409,6 +980,7 @@ export function establishApiStaffSession(account: ApiClientUser & { role: 'agent
     if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
     lastPostgresStateSnapshot = null
     appStateHydrated = false
+    workspaceHydratedKey = ''
   }
   const db = load()
   const email = account.email.toLowerCase()
@@ -496,7 +1068,7 @@ export function upsertUser(input: Partial<User> & { name: string; email: string;
       return existing
     }
     const user: User = {
-      password: input.password || 'demo123',
+      password: input.password || '',
       active: true,
       ...input,
       id: localId || id(),
@@ -518,7 +1090,7 @@ export function upsertUser(input: Partial<User> & { name: string; email: string;
   // A staff record with this id replaces any colliding client record.
   if (localId) rekeyClientRecord(db, localId, clientRecordId(localId))
   const user: User = {
-    password: input.password || 'demo123',
+    password: input.password || '',
     active: true,
     ...input,
     id: localId || id(),
@@ -567,23 +1139,52 @@ export async function createTicket(input: {
   }
   const db = load()
   let user = db.users.find((u) => u.id === input.userId)
-  if (!user && input.email) {
-    user = db.users.find((u) => u.email.toLowerCase() === input.email!.toLowerCase())
-    if (!user) {
-      user = {
+  const overrideName = String(input.name || '').trim()
+  const overrideEmail = String(input.email || '').trim().toLowerCase()
+  const selectedEmail = String(user?.email || '').trim().toLowerCase()
+  const effectiveEmailEarly = overrideEmail || selectedEmail
+  if (!user && effectiveEmailEarly) {
+    user = db.users.find((u) => u.email && u.email.toLowerCase() === effectiveEmailEarly)
+  }
+  if (user && overrideEmail && overrideEmail !== selectedEmail) {
+    const match = db.users.find((u) => u.email && u.email.toLowerCase() === overrideEmail)
+    if (match) {
+      user = match
+    } else {
+      const created: User = {
         id: id(),
-        name: input.name || 'Guest',
-        email: input.email,
-        password: 'guest',
+        name: overrideName || user.name || 'Guest',
+        email: overrideEmail,
+        password: '',
         phone: input.phone,
         role: 'client',
         active: true,
       }
-      db.users.push(user)
+      db.users.push(created)
+      user = created
     }
   }
-  if (!user) throw new Error('A name and email are required.')
-  if (db.banlist.some((b) => b.email.toLowerCase() === user.email.toLowerCase())) {
+  if (!user && effectiveEmailEarly) {
+    const created: User = {
+      id: id(),
+      name: overrideName || 'Guest',
+      email: effectiveEmailEarly,
+      password: '',
+      phone: input.phone,
+      role: 'client',
+      active: true,
+    }
+    db.users.push(created)
+    user = created
+  }
+  if (!user) throw new Error('Select a client or enter a contact name and email.')
+  const requesterEmail = overrideEmail || String(user.email || '').trim().toLowerCase()
+  if (!requesterEmail) throw new Error('Enter a contact email.')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requesterEmail)) throw new Error('Enter a valid contact email.')
+  // Keep overrides local to this ticket instead of renaming a shared client account.
+  const requesterName = overrideName || String(user.name || '').trim() || 'Guest'
+  const requester: User = { ...user, name: requesterName, email: requesterEmail }
+  if (db.banlist.some((b) => b.email.toLowerCase() === requesterEmail)) {
     throw new Error('This email is on the ban list. The ticket was not created.')
   }
   const openCount = db.tickets.filter((t) => t.userId === user.id && t.status !== 'closed').length
@@ -594,14 +1195,10 @@ export async function createTicket(input: {
   if (!topic || topic.active === false) throw new Error('Select a help topic.')
   let priority = input.priority || topic.priority || db.settings.defaultPriority
   let deptId = topic.deptId
-  const hay = `${user.email} ${input.subject} ${input.body}`.toLowerCase()
+  const hay = `${requesterEmail} ${input.subject} ${input.body}`.toLowerCase()
   for (const filter of db.filters.filter((f) => f.active)) {
     if (filter.match.toLowerCase().includes('out of office') && hay.includes('out of office')) {
       throw new Error('This message was rejected by a ticket filter.')
-    }
-    if (filter.match.toLowerCase().includes('acme.com') && user.email.toLowerCase().endsWith('@acme.com')) {
-      priority = 'high'
-      if (filter.targetDeptId) deptId = filter.targetDeptId
     }
   }
   const ticket: Ticket = {
@@ -632,7 +1229,7 @@ export async function createTicket(input: {
     id: id(),
     ticketId: ticket.id,
     authorId: user.id,
-    authorName: user.name,
+    authorName: requesterName,
     kind: 'client',
     body: input.body,
     attachments: input.attachments?.map((file) => file.name),
@@ -643,7 +1240,7 @@ export async function createTicket(input: {
   emit()
   let thankYouPage: { id: string; name: string; body: string } | null = null
   try {
-    const mirrored = await mirrorTicket(ticket, user, input.body, db, input.attachments, input.formValues)
+    const mirrored = await mirrorTicket(ticket, requester, input.body, db, input.attachments, input.formValues)
     thankYouPage = mirrored.thankYouPage ?? null
     const serverNumber = mirrored.ticket?.number
     if (serverNumber && serverNumber !== ticket.number) {
@@ -801,33 +1398,92 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
   const db = load()
   const existingByNumber = new Map(db.tickets.map((ticket) => [ticket.number, ticket]))
   const idByNumber = new Map<string, string>()
+  const ownerByNumber = new Map<string, User>()
   const mappedTickets: Ticket[] = tickets.map((row) => {
-    let owner = db.users.find((person) => person.email.toLowerCase() === row.requesterEmail.toLowerCase())
-    if (!owner) {
-      owner = { id: `api-user-${row.requesterEmail.toLowerCase()}`, name: row.requesterName, email: row.requesterEmail, password: '', role: 'client', active: true }
-      db.users.push(owner)
-    } else {
-      owner.name = row.requesterName
-    }
-    let department = db.departments.find((item) => item.name.toLowerCase() === row.department.toLowerCase())
-    if (!department) {
-      department = { id: `api-dept-${row.department.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: row.department, active: true }
-      db.departments.push(department)
-    }
-    let topic = db.topics.find((item) => item.name.toLowerCase() === row.topic.toLowerCase() && item.deptId === department!.id)
-    if (!topic) {
-      topic = { id: `api-topic-${row.topic.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: row.topic, deptId: department.id, hint: '', active: true }
-      db.topics.push(topic)
-    }
     const old = existingByNumber.get(row.number)
+    const requesterEmail = String(row.requesterEmail || '').trim()
+    const requesterUserId = /^\d+$/.test(String(row.requesterUserId || '')) ? clientRecordId(String(row.requesterUserId)) : ''
+    let owner = requesterEmail
+      ? db.users.find((person) => person.email && person.email.toLowerCase() === requesterEmail.toLowerCase())
+      : undefined
+    if (!owner && old) owner = db.users.find((person) => person.id === old.userId)
+    if (!owner && requesterUserId) owner = db.users.find((person) => person.id === requesterUserId)
+    if (!owner && !requesterEmail && row.requesterName) {
+      owner = db.users.find((person) => person.role === 'client' && person.name && person.name.toLowerCase() === row.requesterName.toLowerCase())
+    }
+    if (!owner) {
+      const fallbackId = requesterUserId || (requesterEmail ? `api-user-${requesterEmail.toLowerCase()}` : `api-user-ticket-${row.id}`)
+      owner = db.users.find((person) => person.id === fallbackId)
+        ?? { id: fallbackId, name: row.requesterName || 'Guest', email: requesterEmail, password: '', role: 'client', active: true }
+      if (!db.users.some((person) => person.id === owner!.id)) db.users.push(owner)
+    }
+    if (requesterEmail && row.requesterName) owner.name = row.requesterName
+
+    const departmentName = String(row.department || '').trim()
+    const departmentIdRaw = String(row.departmentId || '').trim()
+    let department = departmentIdRaw && departmentIdRaw !== '0'
+      ? db.departments.find((item) => item.id === departmentIdRaw)
+      : undefined
+    if (!department && departmentName) {
+      department = db.departments.find((item) =>
+        item.name && item.name.toLowerCase() === departmentName.toLowerCase() &&
+        (!departmentIdRaw || departmentIdRaw === '0' || item.id === departmentIdRaw)
+      )
+      if (!department) {
+        department = {
+          id: departmentIdRaw && departmentIdRaw !== '0' ? departmentIdRaw : `api-dept-${departmentName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          name: departmentName,
+          active: true,
+        }
+        db.departments.push(department)
+      }
+    }
+
+    const topicName = String(row.topic || '').trim()
+    const topicIdRaw = String(row.topicId || '').trim()
+    let topic = topicIdRaw && topicIdRaw !== '0'
+      ? db.topics.find((item) => item.id === topicIdRaw)
+      : undefined
+    if (!topic && topicIdRaw && topicIdRaw !== '0') {
+      // API help topics use their numeric database id; never substitute a
+      // same-named legacy seed topic whose id the backend rejects.
+      topic = {
+        id: topicIdRaw,
+        name: topicName || `Topic ${topicIdRaw}`,
+        deptId: department?.id || '',
+        hint: '',
+        active: true,
+      }
+      db.topics.push(topic)
+    } else if (!topic && topicName) {
+      topic = db.topics.find((item) => item.name && item.name.toLowerCase() === topicName.toLowerCase())
+      if (!topic) {
+        topic = {
+          id: `api-topic-${topicName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+          name: topicName,
+          deptId: department?.id || '',
+          hint: '',
+          active: true,
+        }
+        db.topics.push(topic)
+      }
+    } else if (topic && topicName && topic.name !== topicName) {
+      topic.name = topicName
+    }
+
     const assignee = row.assigneeEmail
-      ? db.users.find((person) => person.role !== 'client' && person.email.toLowerCase() === row.assigneeEmail!.toLowerCase())
-      : row.assignee ? db.users.find((person) => person.role !== 'client' && person.name.toLowerCase() === row.assignee!.toLowerCase()) : undefined
+      ? db.users.find((person) => person.role !== 'client' && person.email && person.email.toLowerCase() === row.assigneeEmail!.toLowerCase())
+      : row.assignee ? db.users.find((person) => person.role !== 'client' && person.name && person.name.toLowerCase() === row.assignee!.toLowerCase()) : undefined
     const collaboratorIds = (row.collaborators || []).filter((person) => person.active).map((person) => {
-      const localCollabId = person.userId ? clientRecordId(String(person.userId)) : `api-user-${person.email.toLowerCase()}`
-      let collaborator = db.users.find((item) => item.role === 'client' && item.email.toLowerCase() === person.email.toLowerCase())
+      const email = String(person.email || '').trim().toLowerCase()
+      const localCollabId = person.userId && /^\d+$/.test(String(person.userId))
+        ? clientRecordId(String(person.userId))
+        : `api-user-${email || String(person.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+      let collaborator = email
+        ? db.users.find((item) => item.email && item.email.toLowerCase() === email)
+        : db.users.find((item) => item.id === localCollabId)
       if (!collaborator) {
-        collaborator = { id: localCollabId, name: person.name, email: person.email, password: '', role: 'client', active: true }
+        collaborator = { id: localCollabId, name: person.name, email, password: '', role: 'client', active: true }
         db.users.push(collaborator)
       }
       return collaborator.id
@@ -841,8 +1497,8 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       statusName: row.statusName || old?.statusName,
       priority: row.priority,
       source: (['web', 'email', 'phone'].includes(String(row.source || 'web').toLowerCase()) ? String(row.source || 'web').toLowerCase() : 'web') as Ticket['source'],
-      topicId: topic.id,
-      deptId: department.id,
+      topicId: topic?.id || topicIdRaw,
+      deptId: department?.id || (departmentIdRaw && departmentIdRaw !== '0' ? departmentIdRaw : ''),
       userId: owner.id,
       employeeId: row.employeeId,
       branchId: row.branchId,
@@ -865,6 +1521,7 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       lockedBy: row.lockedBy,
     }
     idByNumber.set(row.number, mapped.id)
+    ownerByNumber.set(row.number, owner)
     return mapped
   })
   const ticketByNumber = new Map(tickets.map((ticket) => [ticket.number, ticket]))
@@ -872,13 +1529,41 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
     const ticketId = idByNumber.get(row.ticketNumber)
     const ticket = ticketByNumber.get(row.ticketNumber)
     if (!ticketId || !ticket) return []
-    let author = row.authorEmail ? db.users.find((person) => person.email.toLowerCase() === row.authorEmail.toLowerCase()) : undefined
-    if (!author && row.kind === 'agent') author = db.users.find((person) => person.role !== 'client' && person.name.toLowerCase() === row.author.toLowerCase())
-    if (!author && row.kind !== 'system') {
-      author = { id: row.authorEmail ? `api-user-${row.authorEmail.toLowerCase()}` : `api-staff-${row.author.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: row.author, email: row.authorEmail || '', password: '', role: row.kind === 'agent' ? 'agent' : 'client', active: true }
+    const authorEmail = String(row.authorEmail || '').trim().toLowerCase()
+    let author = authorEmail
+      ? db.users.find((person) => person.email && person.email.toLowerCase() === authorEmail)
+      : undefined
+    if (!author && row.kind === 'agent') {
+      author = db.users.find((person) => person.role !== 'client' && person.name && person.name.toLowerCase() === String(row.author || '').toLowerCase())
+    }
+    if (!author && row.kind === 'client') {
+      const owner = ownerByNumber.get(row.ticketNumber)
+      if (owner && (!authorEmail || !owner.email || owner.email.toLowerCase() === authorEmail)) author = owner
+    }
+    if (!author && row.kind !== 'system' && authorEmail) {
+      author = {
+        id: `api-user-${authorEmail}`,
+        name: row.author,
+        email: authorEmail,
+        password: '',
+        role: row.kind === 'agent' ? 'agent' : 'client',
+        active: true,
+      }
       if (!db.users.some((person) => person.id === author!.id)) db.users.push(author)
     }
-    return [{ id: row.id, ticketId, authorId: author?.id || 'system', authorName: row.author, kind: row.kind, internal: row.internal, body: row.body, attachments: row.attachments, attachmentFiles: row.attachmentFiles, recipients: row.recipients || [], createdAt: row.createdAt }]
+    return [{
+      id: row.id,
+      ticketId,
+      authorId: author?.id || 'system',
+      authorName: row.author,
+      kind: row.kind,
+      internal: row.internal,
+      body: row.body,
+      attachments: row.attachments,
+      attachmentFiles: row.attachmentFiles,
+      recipients: row.recipients || [],
+      createdAt: row.createdAt,
+    }]
   })
   if (replaceAll) {
     db.tickets = mappedTickets
@@ -889,6 +1574,7 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
     const ticketIds = new Set(mappedTickets.map((ticket) => ticket.id))
     db.messages = [...db.messages.filter((message) => !ticketIds.has(message.ticketId)), ...mappedMessages]
   }
+  cleanupPollutedState(db)
   save(db)
   emit()
 }

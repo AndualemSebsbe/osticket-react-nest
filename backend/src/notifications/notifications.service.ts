@@ -507,7 +507,41 @@ export class NotificationsService {
     }
   }
 
+  private async purgeStaleTicketNotifications() {
+    const rows = await this.prisma.notification.findMany({
+      where: { OR: [{ ticket_id: { not: null } }, { ticket_number: { not: null } }] },
+      select: { id: true, ticket_id: true, ticket_number: true },
+    });
+    if (!rows.length) return;
+
+    const ticketIds = [...new Set(rows.flatMap((row) => (row.ticket_id === null ? [] : [row.ticket_id])))];
+    const ticketNumbers = [...new Set(rows.flatMap((row) => (row.ticket_id === null && row.ticket_number ? [row.ticket_number] : [])))];
+    const [existingTickets, existingNumbers] = await Promise.all([
+      ticketIds.length
+        ? this.prisma.ticket.findMany({ where: { ticket_id: { in: ticketIds } }, select: { ticket_id: true } })
+        : Promise.resolve([]),
+      ticketNumbers.length
+        ? this.prisma.ticket.findMany({ where: { number: { in: ticketNumbers } }, select: { number: true } })
+        : Promise.resolve([]),
+    ]);
+    const existingIds = new Set(existingTickets.map((row) => row.ticket_id.toString()));
+    const existingNumberSet = new Set(existingNumbers.map((row) => String(row.number || '')));
+    const staleIds = rows
+      .filter((row) => {
+        if (row.ticket_id !== null) return !existingIds.has(row.ticket_id.toString());
+        return row.ticket_number ? !existingNumberSet.has(row.ticket_number) : false;
+      })
+      .map((row) => row.id);
+    if (staleIds.length) {
+      await this.prisma.notification.deleteMany({ where: { id: { in: staleIds } } });
+    }
+  }
+
   async listFor(recipientType: NotificationRecipientType, recipientId: bigint) {
+    // Defense-in-depth for tickets deleted before notification cleanup existed:
+    // never return (or count) notifications pointing at missing tickets, and
+    // clear orphaned rows for every recipient so no account sees stale links.
+    await this.purgeStaleTicketNotifications();
     const [rows, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
         where: { recipient_type: recipientType, recipient_id: recipientId },

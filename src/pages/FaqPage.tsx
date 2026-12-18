@@ -1,10 +1,10 @@
 import { Link, useParams } from 'react-router-dom'
 import { EmptyState } from '../components/TicketThread'
-import { getDb } from '../lib/store'
+import { useDb } from '../hooks/useDb'
 
 export function FaqPage() {
   const { id } = useParams()
-  const db = getDb()
+  const db = useDb()
   const faq = db.faqs.find((f) => f.id === id)
   if (!faq) return <EmptyState title="Article not found" body="It may have been unpublished." to="/kb" cta="Back to knowledge base" />
   const category = db.categories.find((c) => c.id === faq.categoryId)

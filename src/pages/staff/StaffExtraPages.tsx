@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } fro
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
-import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
 import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
@@ -44,11 +44,13 @@ import { useDb } from '../../hooks/useDb'
 import { formatDate, relativeTime } from '../../lib/format'
 import {
   accountSessionToken,
+  clientRecordId,
   hydrateTasksFromApi,
   removeCanned,
   removeFaq,
   removeRecord,
   replaceFaqs,
+  syncDirectoryUsersFromApi,
   updateProfile,
   upsertCanned,
   upsertFaq,
@@ -408,11 +410,10 @@ export function StaffUsersPage() {
     const token = accountSessionToken()
     if (!token) { setError('Staff session expired. Sign in again.'); setLoading(false); return }
     try {
-      const [result, orgResult] = await Promise.all([listApiDirectoryUsers(token), listApiOrganizations(token)])
+      const [result, orgResult] = await Promise.all([listApiDirectoryUsers(token), listApiOrganizations(token), syncDirectoryUsersFromApi(token)])
       setClients(result.users)
       setOrganizations(orgResult.organizations)
       orgResult.organizations.forEach((org) => upsertRecord('organizations', { id: org.id, name: org.name, address: org.address, domain: org.domain || '', phone: org.phone || '', website: org.website, notes: org.notes || '' }))
-      result.users.forEach((u: any) => upsertUser({ ...u, password: '', active: true, role: 'client' }))
       setError('')
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load users from PostgreSQL.') }
     finally { setLoading(false) }
@@ -649,6 +650,16 @@ export function StaffOrgsPage() {
       setAdding(false)
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save organization to PostgreSQL.') }
   }
+  async function onDelete(org: ApiOrganization) {
+    const token = accountSessionToken()
+    if (!token) { setError('Staff session expired. Sign in again.'); return }
+    try {
+      await deleteApiOrganization(org.id, token)
+      setOrganizations((items) => items.filter((item) => item.id !== org.id))
+      removeRecord('organizations', org.id)
+      setError('')
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete organization.') }
+  }
   return (
     <div>
       <PageHeader
@@ -667,25 +678,90 @@ export function StaffOrgsPage() {
           <OrgForm onSubmit={onAdd} onCancel={() => setAdding(false)} />
         </Card>
       ) : null}
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {organizations.map((org) => (
-          <li key={org.id}>
-            <Card>
-              <Link to={`/scp/orgs/${org.id}`} className="font-medium hover:text-brand-600">
-                {org.name}
-              </Link>
-              <p className="text-sm text-ink-600">
-                {org.domain} {org.phone ? `· ${org.phone}` : ''}
-              </p>
-              <p className="mt-2 text-sm text-ink-400">{org.notes}</p>
-              <p className="mt-2 text-xs text-ink-400">{db.users.filter((u) => u.orgId === org.id).length} users</p>
-              <button type="button" className="mt-3 text-sm text-rose-600" onClick={async () => { const token = accountSessionToken(); if (!token) { setError('Staff session expired. Sign in again.'); return }; try { await deleteApiOrganization(org.id, token); setOrganizations((items) => items.filter((item) => item.id !== org.id)); removeRecord('organizations', org.id); setError('') } catch (err) { setError(err instanceof Error ? err.message : 'Could not delete organization.') } }}>
-                Delete
-              </button>
-            </Card>
-          </li>
-        ))}
-      </ul>
+      {!loading ? (
+        <DataTable
+          rows={organizations as unknown as Record<string, unknown>[]}
+          rowKey={(row) => String((row as unknown as ApiOrganization).id)}
+          empty="No organizations have been created."
+          columns={[
+            {
+              key: 'organization',
+              label: 'Organization',
+              render: (row) => {
+                const org = row as unknown as ApiOrganization
+                return (
+                  <Link to={`/scp/orgs/${org.id}`} className="font-medium text-brand-600 hover:underline">
+                    {org.name}
+                  </Link>
+                )
+              },
+            },
+            {
+              key: 'contact',
+              label: 'Domain / Contact',
+              render: (row) => {
+                const org = row as unknown as ApiOrganization
+                if (!org.domain && !org.phone && !org.website) return <span className="text-ink-400">—</span>
+                return (
+                  <div className="space-y-1 text-sm text-ink-600">
+                    {org.domain ? <p>{org.domain}</p> : null}
+                    {org.phone ? <p>{org.phone}</p> : null}
+                    {org.website ? <p className="break-all">{org.website}</p> : null}
+                  </div>
+                )
+              },
+            },
+            {
+              key: 'users',
+              label: 'Users',
+              render: (row) => {
+                const org = row as unknown as ApiOrganization
+                const count = db.users.filter((u) => u.orgId === org.id).length
+                return <span className="whitespace-nowrap">{count} {count === 1 ? 'user' : 'users'}</span>
+              },
+            },
+            {
+              key: 'notes',
+              label: 'Notes',
+              render: (row) => {
+                const org = row as unknown as ApiOrganization
+                return org.notes ? <span className="text-sm text-ink-600">{org.notes}</span> : <span className="text-ink-400">—</span>
+              },
+            },
+            {
+              key: 'actions',
+              label: 'Actions',
+              render: (row) => {
+                const org = row as unknown as ApiOrganization
+                return (
+                  <button type="button" className="text-sm text-rose-600 hover:text-rose-700" onClick={() => void onDelete(org)}>
+                    Delete
+                  </button>
+                )
+              },
+            },
+          ]}
+          renderCard={(row) => {
+            const org = row as unknown as ApiOrganization
+            const count = db.users.filter((u) => u.orgId === org.id).length
+            const contact = [org.domain, org.phone].filter(Boolean).join(' · ')
+            return (
+              <Card>
+                <Link to={`/scp/orgs/${org.id}`} className="font-medium text-brand-600 hover:underline">
+                  {org.name}
+                </Link>
+                {contact ? <p className="mt-1 text-sm text-ink-600">{contact}</p> : null}
+                {org.website ? <p className="mt-1 break-all text-sm text-ink-600">{org.website}</p> : null}
+                {org.notes ? <p className="mt-2 text-sm text-ink-500">{org.notes}</p> : null}
+                <p className="mt-2 text-xs text-ink-400">{count} {count === 1 ? 'user' : 'users'}</p>
+                <button type="button" className="mt-3 text-sm text-rose-600" onClick={() => void onDelete(org)}>
+                  Delete
+                </button>
+              </Card>
+            )
+          }}
+        />
+      ) : null}
     </div>
   )
 }
@@ -775,6 +851,8 @@ export function StaffKbManagePage() {
       setError(err instanceof Error ? err.message : 'Could not delete the FAQ article.')
     } finally { setSaving(false) }
   }
+  const categoryName = (categoryId: string) => db.categories.find((c) => c.id === categoryId)?.name || 'Uncategorized'
+  const statusLabel = (faq: Faq) => faq.published === false ? 'Draft' : 'Published'
   return (
     <div>
       <PageHeader
@@ -818,32 +896,85 @@ export function StaffKbManagePage() {
         </Card>
       ) : null}
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      {loading ? <p className="text-sm text-ink-500">Loading FAQ articles from PostgreSQL…</p> : null}
-      <ul className="space-y-3">
-        {db.faqs.map((faq) => (
-          <li key={faq.id}>
-            <Card>
-              <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-                <div>
-                  <p className="font-medium">{faq.question}</p>
-                  <p className="mt-1 line-clamp-2 text-sm text-ink-600">{faq.answer}</p>
-                  <p className="mt-2 text-xs text-ink-400">
-                    {db.categories.find((c) => c.id === faq.categoryId)?.name} · {faq.published === false ? 'Draft' : 'Published'}
-                  </p>
+      {loading ? (
+        <p className="text-sm text-ink-500">Loading FAQ articles from PostgreSQL…</p>
+      ) : (
+        <DataTable
+          rows={db.faqs as unknown as Record<string, unknown>[]}
+          rowKey={(row) => String((row as unknown as Faq).id)}
+          empty="No FAQ articles have been created."
+          columns={[
+            {
+              key: 'question',
+              label: 'Question',
+              render: (row) => <span className="font-medium">{(row as unknown as Faq).question}</span>,
+            },
+            {
+              key: 'category',
+              label: 'Category',
+              render: (row) => <span className="text-sm text-ink-600">{categoryName((row as unknown as Faq).categoryId)}</span>,
+            },
+            {
+              key: 'answer',
+              label: 'Answer',
+              render: (row) => <p className="line-clamp-2 text-sm text-ink-600">{(row as unknown as Faq).answer}</p>,
+            },
+            {
+              key: 'status',
+              label: 'Status',
+              render: (row) => {
+                const faq = row as unknown as Faq
+                return (
+                  <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${faq.published === false ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                    {statusLabel(faq)}
+                  </span>
+                )
+              },
+            },
+            {
+              key: 'actions',
+              label: 'Actions',
+              render: (row) => {
+                const faq = row as unknown as Faq
+                return (
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" className="text-sm text-brand-600 hover:text-brand-700" onClick={() => { setEditing(faq); setAdding(false) }}>
+                      Edit
+                    </button>
+                    <button type="button" disabled={saving} className="text-sm text-rose-600 hover:text-rose-700 disabled:opacity-50" onClick={() => void onDelete(faq.id)}>
+                      Delete
+                    </button>
+                  </div>
+                )
+              },
+            },
+          ]}
+          renderCard={(row) => {
+            const faq = row as unknown as Faq
+            return (
+              <Card>
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-medium">{faq.question}</p>
+                    <p className="mt-1 line-clamp-2 text-sm text-ink-600">{faq.answer}</p>
+                    <p className="mt-2 text-xs text-ink-400">
+                      {categoryName(faq.categoryId)} · {statusLabel(faq)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-3">
+                    <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(faq); setAdding(false) }}>
+                      Edit
+                    </button>
+                    <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void onDelete(faq.id)}>
+                      Delete
+                    </button>
+                  </div>
                 </div>
-                <div className="flex gap-3">
-                  <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(faq); setAdding(false) }}>
-                    Edit
-                  </button>
-                  <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void onDelete(faq.id)}>
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </Card>
-          </li>
-        ))}
-      </ul>
+              </Card>
+            )
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -903,24 +1034,66 @@ export function StaffCannedPage() {
           </form>
         </Card>
       ) : null}
-      <ul className="space-y-3">
-        {db.canned.map((c) => (
-          <li key={c.id}>
+      <DataTable
+        rows={db.canned as unknown as Record<string, unknown>[]}
+        rowKey={(row) => String((row as unknown as CannedResponse).id)}
+        empty="No canned responses have been created."
+        columns={[
+          {
+            key: 'title',
+            label: 'Title',
+            render: (row) => <span className="font-medium">{(row as unknown as CannedResponse).title}</span>,
+          },
+          {
+            key: 'department',
+            label: 'Department',
+            render: (row) => {
+              const canned = row as unknown as CannedResponse
+              return <span className="text-sm text-ink-600">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</span>
+            },
+          },
+          {
+            key: 'body',
+            label: 'Body',
+            render: (row) => <p className="line-clamp-2 text-sm text-ink-600">{(row as unknown as CannedResponse).body}</p>,
+          },
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (row) => {
+              const canned = row as unknown as CannedResponse
+              return (
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" className="text-sm text-brand-600 hover:text-brand-700" onClick={() => { setEditing(canned); setAdding(false) }}>
+                    Edit
+                  </button>
+                  <button type="button" className="text-sm text-rose-600 hover:text-rose-700" onClick={() => removeCanned(canned.id)}>
+                    Delete
+                  </button>
+                </div>
+              )
+            },
+          },
+        ]}
+        renderCard={(row) => {
+          const canned = row as unknown as CannedResponse
+          return (
             <Card>
-              <p className="font-medium">{c.title}</p>
-              <p className="mt-1 text-sm text-ink-600">{c.body}</p>
+              <p className="font-medium">{canned.title}</p>
+              <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
+              <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
               <div className="mt-2 flex gap-3">
-                <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(c); setAdding(false) }}>
+                <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(canned); setAdding(false) }}>
                   Edit
                 </button>
-                <button type="button" className="text-sm text-rose-600" onClick={() => removeCanned(c.id)}>
+                <button type="button" className="text-sm text-rose-600" onClick={() => removeCanned(canned.id)}>
                   Delete
                 </button>
               </div>
             </Card>
-          </li>
-        ))}
-      </ul>
+          )
+        }}
+      />
     </div>
   )
 }
@@ -1278,7 +1451,7 @@ export function StaffUserPage() {
     void loadDetails()
     return () => { active = false }
   }, [id])
-  const person = db.users.find((u) => u.id === id) || details?.user
+  const person = details?.user || db.users.find((u) => u.role === 'client' && u.id === clientRecordId(id || ''))
   if (!person && !loadingDetails) {
     return (
       <div>
@@ -1318,27 +1491,51 @@ export function StaffUserPage() {
             <button className={`pb-2 text-sm ${tab === 'notes' ? 'border-b-2 border-brand-600 text-brand-700' : 'text-ink-600'}`} onClick={() => setTab('notes')}>Notes</button>
           </div>
           {tab === 'tickets' ? (
-            <ul className="space-y-2 text-sm">
-              {tickets.map((t: any) => (
-                <li key={t.id}>
-                  <Link to={`/scp/tickets/${t.id}`} className="text-brand-600">
-                    #{t.number || t.id} {t.subject || ''}
-                  </Link>
-                  <span className="ml-2 text-ink-400">{t.status}</span>
-                </li>
-              ))}
-              {tickets.length === 0 ? <li className="text-ink-400">No tickets.</li> : null}
-            </ul>
+            tickets.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[24rem] text-left text-sm">
+                  <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Ticket</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tickets.map((t: any) => (
+                      <tr key={t.id} className="border-b border-line last:border-0">
+                        <td className="px-3 py-2">
+                          <Link to={`/scp/tickets/${t.id}`} className="text-brand-600 hover:underline">
+                            #{t.number || t.id} {t.subject || ''}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2 capitalize text-ink-600">{t.status || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="text-sm text-ink-400">No tickets.</p>
           ) : (
-            <ul className="space-y-2 text-sm">
-              {notes.map((n: any) => (
-                <li key={n.id} className="rounded-lg border border-line p-3">
-                  <div className="text-ink-700 whitespace-pre-wrap">{n.body}</div>
-                  <div className="mt-1 text-xs text-ink-400">{n.created ? formatDate(n.created) : ''}</div>
-                </li>
-              ))}
-              {notes.length === 0 ? <li className="text-ink-400">No notes.</li> : null}
-            </ul>
+            notes.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[24rem] text-left text-sm">
+                  <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Note</th>
+                      <th className="px-3 py-2 font-medium">Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {notes.map((n: any) => (
+                      <tr key={n.id} className="border-b border-line align-top last:border-0">
+                        <td className="whitespace-pre-wrap px-3 py-2 text-ink-700">{n.body}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-400">{n.created ? formatDate(n.created) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="text-sm text-ink-400">No notes.</p>
           )}
         </Card>
         <Card>
@@ -1429,17 +1626,30 @@ export function StaffOrgPage() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <h2 className="font-semibold">Users</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {members.map((u) => (
-              <li key={u.id}>
-                <Link to={`/scp/users/${u.id}`} className="text-brand-600">
-                  {u.name}
-                </Link>
-                <span className="ml-2 break-all text-ink-400">{u.email}</span>
-              </li>
-            ))}
-            {members.length === 0 ? <li className="text-ink-400">No users linked.</li> : null}
-          </ul>
+          {members.length ? (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[18rem] text-left text-sm">
+                <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Name</th>
+                    <th className="px-3 py-2 font-medium">Email</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((u) => (
+                    <tr key={u.id} className="border-b border-line last:border-0">
+                      <td className="px-3 py-2">
+                        <Link to={`/scp/users/${u.id}`} className="text-brand-600 hover:underline">
+                          {u.name}
+                        </Link>
+                      </td>
+                      <td className="break-all px-3 py-2 text-ink-500">{u.email}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="mt-3 text-sm text-ink-400">No users linked.</p>}
         </Card>
         <Card>
           <h2 className="font-semibold">Edit organization</h2>

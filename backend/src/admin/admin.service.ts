@@ -401,6 +401,23 @@ export class AdminService {
     return categories.map(c => ({ id: String(c.category_id), name: c.name || '', description: c.description, published: Boolean(c.ispublic) }));
   }
 
+  private pageView(page: any) {
+    const active = page?.active !== undefined
+      ? Boolean(page.active)
+      : Boolean(Number(page?.isactive ?? page?.is_active ?? 0));
+    return {
+      id: String(page?.id ?? page?.page_id ?? ''),
+      name: page?.name || page?.title || '',
+      type: page?.type || 'landing',
+      body: page?.body || page?.content || '',
+      active,
+    };
+  }
+
+  private pageViews(pages: any[]) {
+    return pages.map(page => this.pageView(page));
+  }
+
   private async savedState() {
     const rows = await this.prisma.config.findMany({ where: { namespace: 'react_app_state' } });
     const state: Record<string, any> = {};
@@ -426,14 +443,15 @@ export class AdminService {
       ...state,
       faqs: this.faqViews(faqs),
       categories: this.categoryViews(categories),
-      pages: state.pages ?? pages,
+      pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages).filter(page => page.active),
     };
   }
 
   async appState() {
-    const [faqs, categories, state, coreRows] = await Promise.all([
+    const [faqs, categories, pages, state, coreRows] = await Promise.all([
       this.prisma.faq.findMany({ orderBy: { updated: 'desc' } }),
       this.prisma.faqCategory.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.content.findMany({ orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
       this.savedState(),
       this.prisma.config.findMany({ where: { namespace: 'core', key: { in: ['client_logo_id', 'staff_logo_id', 'staff_backdrop_id'] } } }).catch(() => []),
     ]);
@@ -447,6 +465,7 @@ export class AdminService {
       ...state,
       faqs: state.faqs ?? this.faqViews(faqs),
       categories: this.categoryViews(categories),
+      pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages),
     };
   }
 

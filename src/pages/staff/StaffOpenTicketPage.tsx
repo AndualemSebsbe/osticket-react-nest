@@ -1,5 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { DragEvent, FormEvent, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Paperclip, Upload, X } from 'lucide-react'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { RichTextEditor } from '../../components/RichTextEditor'
@@ -7,9 +8,22 @@ import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
 import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
-import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField } from '../../lib/api'
-import { createTicket } from '../../lib/store'
-import type { Priority, Source } from '../../types'
+import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField, type ApiPublicHelpTopic } from '../../lib/api'
+import { accountSessionToken, createTicket, syncDirectoryUsersFromApi, upsertRecord } from '../../lib/store'
+import type { Priority, Source, User } from '../../types'
+
+const ALLOWED_EXTENSIONS = new Set([
+  'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
+])
+const ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip'
+const MAX_FILES = 5
+const MAX_FILE_SIZE = 8 * 1024 * 1024
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export function StaffOpenTicketPage() {
   const db = useDb()
@@ -20,6 +34,10 @@ export function StaffOpenTicketPage() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [topicId, setTopicId] = useState('')
+  const [topics, setTopics] = useState<ApiPublicHelpTopic[]>([])
+  const [clients, setClients] = useState<User[]>([])
+  const [clientsLoading, setClientsLoading] = useState(true)
+  const [clientsError, setClientsError] = useState('')
   const [slaId, setSlaId] = useState('')
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
   const [showCollaborators, setShowCollaborators] = useState(false)
@@ -27,9 +45,33 @@ export function StaffOpenTicketPage() {
   const [ticketDetailsFields, setTicketDetailsFields] = useState<ApiHelpTopicFormField[]>([])
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
+  const [attachments, setAttachments] = useState<File[]>([])
+  const [attachmentError, setAttachmentError] = useState('')
+  const [isDragging, setIsDragging] = useState(false)
 
   const topic = useMemo(() => db.topics.find((t) => t.id === topicId), [db.topics, topicId])
-  const clients = db.users.filter((u) => u.role === 'client')
+
+  useEffect(() => {
+    let active = true
+    const token = accountSessionToken()
+    if (!token) {
+      setClientsError('Staff session expired. Sign in again.')
+      setClientsLoading(false)
+      return
+    }
+    setClientsLoading(true)
+    void syncDirectoryUsersFromApi(token)
+      .then((users) => {
+        if (!active) return
+        setClients(users.filter((u) => u.role === 'client' && Boolean(u.email?.trim())))
+        setClientsError('')
+      })
+      .catch((err: unknown) => {
+        if (active) setClientsError(err instanceof Error ? err.message : 'Could not load clients from PostgreSQL.')
+      })
+      .finally(() => { if (active) setClientsLoading(false) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -37,8 +79,23 @@ export function StaffOpenTicketPage() {
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : 'Could not load branches.') })
     void listApiPublicHelpTopics().then((res) => {
       if (!active) return
+      const loadedTopics = (res.topics || []).filter((topic) => topic.active !== false)
+      setTopics(loadedTopics)
       if (res.ticketDetailsForm?.fields) {
         setTicketDetailsFields(res.ticketDetailsForm.fields)
+      }
+      for (const item of loadedTopics) {
+        upsertRecord('topics', {
+          id: item.id,
+          name: item.name,
+          deptId: item.deptId || '',
+          hint: item.hint || '',
+          priority: (item.priority as Priority) || 'normal',
+          active: true,
+        })
+      }
+      for (const department of res.departments || []) {
+        upsertRecord('departments', { id: department.id, name: department.name, active: true })
       }
     }).catch(() => {})
     return () => { active = false }
@@ -55,6 +112,54 @@ export function StaffOpenTicketPage() {
     (issueDetailsField?.configuration?.placeholder as string) ||
     'Please provide full details, error messages, and steps to reproduce ...'
   const isBodyHtml = issueDetailsField?.configuration?.html !== false
+
+  const addAttachments = (files: FileList | File[]) => {
+    setAttachmentError('')
+    const incoming = Array.from(files)
+    if (!incoming.length) return
+    if (attachments.length + incoming.length > MAX_FILES) {
+      setAttachmentError(`You can attach up to ${MAX_FILES} files in total.`)
+      return
+    }
+    const accepted: File[] = []
+    for (const file of incoming) {
+      if (file.size > MAX_FILE_SIZE) {
+        setAttachmentError(`File "${file.name}" exceeds the maximum limit of 8 MB.`)
+        return
+      }
+      const ext = file.name.split('.').pop()?.toLowerCase() || ''
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        setAttachmentError(`File "${file.name}" has an unsupported extension.`)
+        return
+      }
+      accepted.push(file)
+    }
+    setAttachments((prev) => [...prev, ...accepted])
+  }
+
+  const handleAttachmentInput = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files) addAttachments(event.target.files)
+    event.target.value = ''
+  }
+
+  const handleAttachmentDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(true)
+  }
+
+  const handleAttachmentDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(false)
+  }
+
+  const handleAttachmentDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(false)
+    if (event.dataTransfer.files?.length) addAttachments(event.dataTransfer.files)
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -80,7 +185,7 @@ export function StaffOpenTicketPage() {
         collaborators,
         fromEmail: String(form.get('fromEmail') || db.settings.defaultFromEmail),
         collaboratorNotice: String(form.get('collaboratorNotice') || 'all') as 'all' | 'user' | 'none',
-        attachments: form.getAll('attachments').filter((item): item is File => item instanceof File && item.size > 0),
+        attachments,
       })
       navigate(`/scp/tickets/${ticket.id}`)
     } catch (err) {
@@ -97,14 +202,18 @@ export function StaffOpenTicketPage() {
       <Card>
         <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
           <Field label="User">
-            <select name="userId" required className={inputClass} defaultValue="">
-              <option value="" disabled>Select client</option>
+            <select name="userId" required={clients.length > 0} className={inputClass} defaultValue="" disabled={clientsLoading}>
+              <option value="" disabled>
+                {clientsLoading ? 'Loading clients…' : clients.length ? 'Select client' : 'No clients — enter contact details below for a guest ticket'}
+              </option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} &lt;{c.email}&gt;
                 </option>
               ))}
             </select>
+            {clientsLoading ? <p className="mt-1 text-xs text-ink-500">Loading clients from PostgreSQL…</p> : null}
+            {clientsError ? <p role="alert" className="mt-1 text-xs text-rose-600">{clientsError}</p> : null}
           </Field>
           <Field label="Source">
             <select name="source" className={inputClass} defaultValue="Phone">
@@ -152,7 +261,7 @@ export function StaffOpenTicketPage() {
           <Field label="Help topic">
             <select name="topicId" required className={inputClass} value={topicId} onChange={(e) => setTopicId(e.target.value)}>
               <option value="" disabled>Select topic</option>
-              {db.topics.map((t) => (
+              {topics.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>
@@ -204,37 +313,90 @@ export function StaffOpenTicketPage() {
               className={inputClass}
             />
           </Field>
-          <Field label={issueDetailsField?.label || "Issue details"} className="sm:col-span-2">
-            {isBodyHtml ? (
-              <div className="space-y-1">
-                <RichTextEditor
+          <div className="min-w-0 sm:col-span-2">
+            <div className="text-sm font-medium text-ink-800">{issueDetailsField?.label || 'Issue details'}</div>
+            <div className="mt-1">
+              {isBodyHtml ? (
+                <div className="space-y-1">
+                  <RichTextEditor
+                    value={body}
+                    onChange={setBody}
+                    placeholder={bodyPlaceholder}
+                  />
+                  <input type="hidden" name="body" value={body} />
+                </div>
+              ) : (
+                <textarea
+                  name="body"
+                  required
+                  rows={6}
                   value={body}
-                  onChange={setBody}
+                  onChange={(e) => setBody(e.target.value)}
                   placeholder={bodyPlaceholder}
+                  aria-label={issueDetailsField?.label || 'Issue details'}
+                  className={inputClass}
                 />
-                <input type="hidden" name="body" value={body} />
-              </div>
-            ) : (
-              <textarea
-                name="body"
-                required
-                rows={6}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder={bodyPlaceholder}
-                className={inputClass}
+              )}
+            </div>
+          </div>
+          <div className="min-w-0 sm:col-span-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-ink-800">Attachments</span>
+              <span className="text-xs text-ink-500">{attachments.length} / {MAX_FILES} files</span>
+            </div>
+            <div
+              onDragOver={handleAttachmentDragOver}
+              onDragLeave={handleAttachmentDragLeave}
+              onDrop={handleAttachmentDrop}
+              className={`mt-1 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-line bg-paper/50 hover:bg-paper'
+              }`}
+            >
+              <Upload className="mb-2 h-7 w-7 text-ink-400" />
+              <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
+              <label
+                htmlFor="staff-ticket-attachments"
+                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+              >
+                <Paperclip className="h-4 w-4" /> Attach files
+              </label>
+              <input
+                id="staff-ticket-attachments"
+                type="file"
+                multiple
+                accept={ATTACHMENT_ACCEPT}
+                onChange={handleAttachmentInput}
+                className="sr-only"
               />
-            )}
-          </Field>
-          <Field label="Attach files (up to 5; 8 MB each)" className="sm:col-span-2">
-            <input
-              name="attachments"
-              type="file"
-              multiple
-              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
-              className={inputClass}
-            />
-          </Field>
+              <p className="mt-2 text-xs text-ink-400">PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each</p>
+            </div>
+            {attachmentError ? <p role="alert" className="mt-1 text-xs text-rose-600">{attachmentError}</p> : null}
+            {attachments.length > 0 ? (
+              <ul className="mt-2 space-y-2">
+                {attachments.map((file, idx) => (
+                  <li
+                    key={`${file.name}-${idx}`}
+                    className="flex items-center justify-between rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Paperclip className="h-4 w-4 shrink-0 text-brand-600" />
+                      <span className="truncate font-medium text-ink-800">{file.name}</span>
+                      <span className="shrink-0 text-xs text-ink-400">({formatFileSize(file.size)})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
+                      title="Remove file"
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
             <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Create ticket'}</button>
             <button type="button" className={btnGhost} onClick={() => navigate('/scp/tickets')}>

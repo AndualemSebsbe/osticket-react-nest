@@ -164,15 +164,19 @@ export function AdminSystemLogsPage() {
     setPage(1)
   }
 
-  // Selection helpers
-  const allCurrentIds = useMemo(() => (data?.logs || []).map(l => l.id), [data?.logs])
-  const isAllSelected = allCurrentIds.length > 0 && allCurrentIds.every(id => selectedIds.includes(id))
+  // Selection helpers (immutable audit entries can be viewed but never deleted)
+  const selectableIds = useMemo(
+    () => (data?.logs || []).filter(l => !l.immutable).map(l => l.id),
+    [data?.logs],
+  )
+  const isAllSelected = selectableIds.length > 0 && selectableIds.every(id => selectedIds.includes(id))
+  const isLogImmutable = (id: string) => Boolean(data?.logs.find(log => log.id === id)?.immutable)
 
   function toggleSelectAll() {
     if (isAllSelected) {
-      setSelectedIds(prev => prev.filter(id => !allCurrentIds.includes(id)))
+      setSelectedIds(prev => prev.filter(id => !selectableIds.includes(id)))
     } else {
-      setSelectedIds(prev => Array.from(new Set([...prev, ...allCurrentIds])))
+      setSelectedIds(prev => Array.from(new Set([...prev, ...selectableIds])))
     }
   }
 
@@ -181,13 +185,14 @@ export function AdminSystemLogsPage() {
   }
 
   function toggleSelection(id: string) {
+    if (isLogImmutable(id)) return
     setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
   }
 
   function toggleInvert() {
     setSelectedIds(prev => {
       const set = new Set(prev)
-      for (const id of allCurrentIds) {
+      for (const id of selectableIds) {
         if (set.has(id)) set.delete(id)
         else set.add(id)
       }
@@ -197,11 +202,17 @@ export function AdminSystemLogsPage() {
 
   // Deletions
   async function confirmDelete(logId?: string) {
+    if (logId && isLogImmutable(logId)) {
+      setError('Ticket deletion audit logs are immutable and cannot be deleted.')
+      return
+    }
+    const deletableSelection = selectedIds.filter(id => !isLogImmutable(id))
+    if (!logId && deletableSelection.length === 0) return
     const confirmed = await confirm({
       title: 'Please Confirm',
       description: (
         <>
-          Are you sure you want to DELETE {logId ? 'this log entry' : `${selectedIds.length} selected log entries`}?
+          Are you sure you want to DELETE {logId ? 'this log entry' : `${deletableSelection.length} selected log entries`}?
           <span className="mt-2 block text-xs text-ink-500">Deleted log entries CANNOT be recovered.</span>
         </>
       ),
@@ -215,8 +226,8 @@ export function AdminSystemLogsPage() {
         setSuccessNotice('System log entry deleted successfully.')
         setSelectedIds(prev => prev.filter(id => id !== logId))
         if (activeLog?.id === logId) setActiveLog(null)
-      } else if (selectedIds.length > 0) {
-        const res = await massDeleteApiSystemLogs(selectedIds)
+      } else if (deletableSelection.length > 0) {
+        const res = await massDeleteApiSystemLogs(deletableSelection)
         setSuccessNotice(`Successfully deleted ${res.deleted} selected log ${res.deleted === 1 ? 'entry' : 'entries'}.`)
         setSelectedIds([])
       }
@@ -784,8 +795,10 @@ export function AdminSystemLogsPage() {
                         <input
                           type="checkbox"
                           checked={isChecked}
+                          disabled={Boolean(log.immutable)}
                           onChange={() => toggleSelection(log.id)}
-                          className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                          title={log.immutable ? 'Immutable audit record — cannot be deleted' : 'Select log'}
+                          className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-35"
                         />
                       </td>
 
@@ -800,11 +813,24 @@ export function AdminSystemLogsPage() {
                           >
                             {log.title}
                           </button>
-                          {log.logger ? (
-                            <span className="mt-0.5 inline-block text-[11px] text-ink-400">
-                              logger: {log.logger}
-                            </span>
-                          ) : null}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            {log.logger ? (
+                              <span className="inline-block text-[11px] text-ink-400">
+                                logger: {log.logger}
+                              </span>
+                            ) : null}
+                            {log.immutable ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300"
+                                title="Immutable audit record — cannot be deleted or purged"
+                              >
+                                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                                </svg>
+                                Immutable
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </td>
 
@@ -852,16 +878,27 @@ export function AdminSystemLogsPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                             </svg>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void confirmDelete(log.id)}
-                            className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
-                            title="Delete this log"
-                          >
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
-                          </button>
+                          {log.immutable ? (
+                            <span
+                              className="inline-flex items-center rounded-lg p-1 text-ink-400"
+                              title="Immutable audit record — cannot be deleted"
+                            >
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                              </svg>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void confirmDelete(log.id)}
+                              className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
+                              title="Delete this log"
+                            >
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                              </svg>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -988,6 +1025,15 @@ export function AdminSystemLogsPage() {
                 </div>
               </div>
 
+              {activeLog.immutable ? (
+                <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                  <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                  </svg>
+                  <span>This is an immutable ticket deletion audit record. It is visible only to administrators and cannot be deleted or purged.</span>
+                </div>
+              ) : null}
+
               {/* Backtrace / Log content */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -1013,16 +1059,25 @@ export function AdminSystemLogsPage() {
 
             {/* Modal Footer */}
             <div className="flex items-center justify-between border-t border-line bg-paper/40 p-4 sm:p-5">
-              <button
-                type="button"
-                onClick={() => void confirmDelete(activeLog.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                </svg>
-                <span>Delete Entry</span>
-              </button>
+              {activeLog.immutable ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                  </svg>
+                  Protected audit entry
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void confirmDelete(activeLog.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  <span>Delete Entry</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1056,6 +1111,9 @@ export function AdminSystemLogsPage() {
                 Notice: Log purging is currently disabled in System Settings (&quot;Never purge&quot;). Please update the Log Grace Period under Settings &gt; System before purging.
               </p>
             )}
+            <p className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-700 dark:bg-zinc-900 dark:text-zinc-300">
+              Immutable ticket deletion audit records are always excluded from purging.
+            </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"

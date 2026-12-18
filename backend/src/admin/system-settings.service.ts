@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable } from '@nes
 import { isIP } from 'node:net';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
+import { IMMUTABLE_SYSTEM_LOG_LOGGERS } from '../common/audit-log.constants';
 
 const CORE = 'core';
 const CORE_KEYS = [
@@ -647,7 +648,9 @@ export class SystemSettingsService {
     if (months <= 0) throw new ConflictException('Log purging is disabled. Choose a purge period before running this action.');
     const cutoff = new Date();
     cutoff.setMonth(cutoff.getMonth() - months);
-    const result = await this.prisma.syslog.deleteMany({ where: { created: { lt: cutoff } } });
+    const result = await this.prisma.syslog.deleteMany({
+      where: { created: { lt: cutoff }, logger: { notIn: IMMUTABLE_SYSTEM_LOG_LOGGERS } },
+    });
     return { deleted: result.count, cutoff: cutoff.toISOString(), months };
   }
 

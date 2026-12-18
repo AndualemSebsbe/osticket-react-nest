@@ -15,9 +15,12 @@ export interface ApiPersistedTicket {
   priority: Ticket["priority"];
   source: string;
   topic: string;
+  topicId?: string;
   department: string;
+  departmentId?: string;
   requesterName: string;
   requesterEmail: string;
+  requesterUserId?: string;
   employeeId?: string;
   branchId?: string;
   branchName?: string;
@@ -1545,28 +1548,33 @@ export function deleteApiOrganization(id: string, token: string) {
     { method: "DELETE", headers: { "x-user-session": token } },
   );
 }
+function directoryApiId(id: string) {
+  const value = String(id ?? '')
+  return /^client-\d+$/.test(value) ? value.slice('client-'.length) : value
+}
 export function listApiDirectoryUsers(token: string) {
   return request<{ users: ApiDirectoryUser[] }>("/admin/directory-users", {
     headers: { "x-user-session": token },
   });
 }
 export function getApiDirectoryUser(id: string, token: string) {
-  return request<any>('/admin/directory-users/' + encodeURIComponent(id), { headers: { 'x-user-session': token } })
+  return request<any>('/admin/directory-users/' + encodeURIComponent(directoryApiId(id)), { headers: { 'x-user-session': token } })
 }
 export function saveApiDirectoryUser(input: { name: string; email: string; phone?: string; org?: string; orgId?: string } & Record<string, any>, token: string) {
   if (input.id) {
-    return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(input.id), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
+    const id = directoryApiId(String(input.id))
+    return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(id), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify({ ...input, id }) })
   }
   return request<{ user: ApiDirectoryUser }>('/admin/directory-users', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
 }
 export function updateApiDirectoryUser(id: string, input: any, token: string) {
-  return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(id), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
+  return request<{ user: ApiDirectoryUser }>('/admin/directory-users/' + encodeURIComponent(directoryApiId(id)), { method: 'PUT', headers: { 'x-user-session': token }, body: JSON.stringify(input) })
 }
 export function deleteApiDirectoryUser(id: string, token: string) {
-  return request<{ deleted: boolean }>('/admin/directory-users/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-user-session': token } })
+  return request<{ deleted: boolean }>('/admin/directory-users/' + encodeURIComponent(directoryApiId(id)), { method: 'DELETE', headers: { 'x-user-session': token } })
 }
 export function massActionApiDirectoryUsers(action: string, ids: string[], token: string, options: any = {}) {
-  return request<any>('/admin/directory-users/mass-action', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify({ action, ids, ...options }) })
+  return request<any>('/admin/directory-users/mass-action', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify({ action, ids: ids.map(directoryApiId), ...options }) })
 }
 export function listApiUsers(token: string) {
   return request<{ users: Array<ApiClientUser & { role: 'client' | 'admin'; verificationStatus: 'pending' | 'approved' | 'rejected'; registeredAt: string | null }> }>('/admin/users', { headers: { 'x-user-session': token } })
@@ -2373,6 +2381,7 @@ export interface ApiSystemLog {
   log: string
   logger: string
   ipAddress: string
+  immutable?: boolean
   createdAt: string
   updatedAt: string
 }
