@@ -21,7 +21,8 @@ import { AdminCompanySettings } from './AdminCompanySettings'
 import { AdminSystemSettings } from './AdminSystemSettings'
 import { AdminSystemLogsPage } from './AdminSystemLogsPage'
 import { AdminInformationPage } from './AdminInformationPage'
-export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage }
+import { AdminFiltersPage } from './AdminFiltersPage'
+export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage, AdminFiltersPage }
 
 export function RequireStaff({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth()
@@ -443,33 +444,6 @@ export function AdminCategoriesPage() {
       onCreate={async (record) => ({ ...await createApiFaqCategory(categoryPayload(record)) })}
       onUpdate={async (record) => ({ ...await updateApiFaqCategory(String(record.id), categoryPayload(record)) })}
       onDelete={async (id) => { await deleteApiFaqCategory(id) }}
-    />
-  )
-}
-
-export function AdminFiltersPage() {
-  const db = useDb()
-  return (
-    <EntityManager
-      title="Ticket filters"
-      subtitle="Match incoming tickets and apply actions."
-      collection="filters"
-      rows={db.filters}
-      columns={[
-        { key: 'name', label: 'Name' },
-        { key: 'match', label: 'Match' },
-        { key: 'action', label: 'Action' },
-        { key: 'active', label: 'Active', render: (r) => (r.active ? 'Yes' : 'No') },
-      ]}
-      fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'match', label: 'Match rule', type: 'text', required: true },
-        { name: 'action', label: 'Action', type: 'text', required: true, span2: true },
-        { name: 'targetDeptId', label: 'Target department', type: 'select', options: [{ value: '', label: '—' }, ...db.departments.map((d) => ({ value: d.id, label: d.name }))] },
-        { name: 'stopOnMatch', label: 'Stop on match', type: 'checkbox' },
-        { name: 'active', label: 'Active', type: 'checkbox' },
-      ]}
-      defaults={{ name: '', match: '', action: '', stopOnMatch: false, active: true }}
     />
   )
 }

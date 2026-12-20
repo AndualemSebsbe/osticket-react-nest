@@ -20,6 +20,8 @@ import { ListsController } from './lists.controller';
 import { ListsService } from './lists.service';
 import { TicketStatusesController } from './ticket-statuses.controller';
 import { TicketStatusesService } from './ticket-statuses.service';
+import { FiltersController } from './filters.controller';
+import { FiltersService } from './filters.service';
 import { MailModule } from '../mail/mail.module';
 import { AdminGuard } from '../common/admin.guard';
 import { AuthModule } from '../auth/auth.module';
@@ -38,6 +40,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     FormsController,
     ListsController,
     TicketStatusesController,
+    FiltersController,
   ],
   providers: [
     AdminService,
@@ -53,8 +56,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
     FormsService,
     ListsService,
     TicketStatusesService,
+    FiltersService,
     AdminGuard,
   ],
-  exports: [FormsService, ListsService, TicketStatusesService],
+  exports: [FormsService, ListsService, TicketStatusesService, FiltersService],
 })
 export class AdminModule {}

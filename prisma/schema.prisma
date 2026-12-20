@@ -280,7 +280,21 @@ model FilterRule {
   created   DateTime @default(now()) @db.Timestamp(6)
   updated   DateTime @default(now()) @db.Timestamp(6)
 
+  @@index([filter_id])
   @@map("ost_filter_rule")
+  @@schema("osticket")
+}
+
+model FilterAction {
+  id            BigInt   @id @default(autoincrement())
+  filter_id     BigInt
+  sort          BigInt   @default(0)
+  type          String   @db.VarChar(24)
+  configuration String?
+  updated       DateTime @default(now()) @db.Timestamp(6)
+
+  @@index([filter_id])
+  @@map("ost_filter_action")
   @@schema("osticket")
 }
 
