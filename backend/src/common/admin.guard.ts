@@ -70,7 +70,21 @@ export class AdminGuard implements CanActivate {
       throw new ForbiddenException('System Logs are read-only and cannot be changed.');
     }
 
-    if (this.security.authorized(req.headers['x-api-key'])) {
+    const rawSession = Array.isArray(req.headers['x-user-session'])
+      ? req.headers['x-user-session'][0]
+      : req.headers['x-user-session'];
+    const sessionToken = String(rawSession || '').trim();
+    const hasSession = Boolean(
+      sessionToken &&
+      sessionToken !== 'cookie' &&
+      sessionToken !== 'null' &&
+      sessionToken !== 'undefined',
+    );
+
+    // Prefer a user session whenever one is present so RBAC, department scoping,
+    // and audit logs reflect the actual logged-in user (e.g. when a dev proxy
+    // attaches x-api-key to every proxied request).
+    if (!hasSession && this.security.authorized(req.headers['x-api-key'])) {
       this.setActor(req, {
         id: '',
         email: '',
@@ -82,7 +96,7 @@ export class AdminGuard implements CanActivate {
       return true;
     }
 
-    const session = await this.security.readSession(req.headers['x-user-session'], this.security.requestMeta(req));
+    const session = await this.security.readSession(sessionToken, this.security.requestMeta(req));
     const account = session ? await this.auth.validateStaff(session.email) : null;
     if (!this.auth.sessionAccount(account, session, 'staff')) {
       throw new UnauthorizedException('Administrator session required.');
