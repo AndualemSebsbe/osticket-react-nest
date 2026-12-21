@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
@@ -118,53 +119,59 @@ export function EntityManager<K extends keyof Database>({
         }
       />
 
-      {editing && current ? (
-        <Card className="mb-6">
-          <h2 className="mb-4 font-semibold">{editing === 'new' ? 'Add' : 'Edit'}</h2>
-          {saveError ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{saveError}</p> : null}
-          <form onSubmit={onSave} className="grid gap-4 sm:grid-cols-2">
-            {fields.map((field) => (
-              <Field key={field.name} label={field.label} className={field.span2 ? 'sm:col-span-2' : ''}>
-                {field.type === 'textarea' ? (
-                  <textarea
-                    name={field.name}
-                    required={field.required}
-                    rows={4}
-                    defaultValue={Array.isArray(current[field.name]) ? (current[field.name] as string[]).join(', ') : String(current[field.name] ?? '')}
-                    className={inputClass}
-                  />
-                ) : field.type === 'select' ? (
-                  <select name={field.name} defaultValue={String(current[field.name] ?? '')} className={inputClass}>
-                    {(field.options ?? []).map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : field.type === 'checkbox' ? (
-                  <input name={field.name} type="checkbox" defaultChecked={Boolean(current[field.name])} className="h-4 w-4" />
-                ) : (
-                  <input
-                    name={field.name}
-                    type={field.type}
-                    required={field.required}
-                    defaultValue={Array.isArray(current[field.name]) ? (current[field.name] as string[]).join(', ') : String(current[field.name] ?? '')}
-                    className={inputClass}
-                  />
-                )}
-              </Field>
-            ))}
-            <div className="flex flex-wrap gap-2 sm:col-span-2">
-              <button type="submit" className={btnPrimary} disabled={saving}>
-                {saving ? 'Saving…' : 'Save'}
-              </button>
-              <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>
-                Cancel
-              </button>
-            </div>
-          </form>
-        </Card>
-      ) : null}
+      <FormModal
+        open={Boolean(editing && current)}
+        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+        title={editing === 'new' ? `Add ${title}` : `Edit ${title}`}
+        size="lg"
+      >
+        {editing && current ? (
+          <>
+            {saveError ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{saveError}</p> : null}
+            <form key={editing === 'new' ? 'new' : editing} onSubmit={onSave} className="grid gap-4 sm:grid-cols-2">
+              {fields.map((field) => (
+                <Field key={field.name} label={field.label} className={field.span2 ? 'sm:col-span-2' : ''}>
+                  {field.type === 'textarea' ? (
+                    <textarea
+                      name={field.name}
+                      required={field.required}
+                      rows={4}
+                      defaultValue={Array.isArray(current[field.name]) ? (current[field.name] as string[]).join(', ') : String(current[field.name] ?? '')}
+                      className={inputClass}
+                    />
+                  ) : field.type === 'select' ? (
+                    <select name={field.name} defaultValue={String(current[field.name] ?? '')} className={inputClass}>
+                      {(field.options ?? []).map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : field.type === 'checkbox' ? (
+                    <input name={field.name} type="checkbox" defaultChecked={Boolean(current[field.name])} className="h-4 w-4" />
+                  ) : (
+                    <input
+                      name={field.name}
+                      type={field.type}
+                      required={field.required}
+                      defaultValue={Array.isArray(current[field.name]) ? (current[field.name] as string[]).join(', ') : String(current[field.name] ?? '')}
+                      className={inputClass}
+                    />
+                  )}
+                </Field>
+              ))}
+              <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+                <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className={btnPrimary} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </>
+        ) : null}
+      </FormModal>
 
       {!editing && saveError ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{saveError}</p> : null}
 

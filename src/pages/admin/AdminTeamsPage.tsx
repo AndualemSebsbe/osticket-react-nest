@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
@@ -305,33 +306,34 @@ export function AdminTeamsPage() {
       {success ? <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</p> : null}
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
-      {editing ? (
-        <Card className="mb-6">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-semibold">{editing === 'new' ? 'Add new team' : `Update ${editing.name}`}</h2>
-              <p className="mt-1 text-xs text-ink-500">
-                {editing === 'new'
-                  ? 'Create a group of agents that can be assigned tickets, tasks, and help topics.'
-                  : `Team #${editing.id} · ${editing.memberCount} ${editing.memberCount === 1 ? 'member' : 'members'}`}
-              </p>
-            </div>
-            <div role="tablist" aria-label="Team settings" className="flex gap-2">
-              {(['team', 'members'] as Tab[]).map(value => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === value}
-                  key={value}
-                  onClick={() => setTab(value)}
-                  className={`rounded-full px-3 py-1.5 text-sm capitalize ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
-                >
-                  {value}
-                </button>
-              ))}
-            </div>
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open && !saving) closeEditor() }}
+        title={editing === 'new' ? 'Add new team' : editing ? `Update ${editing.name}` : 'Team'}
+        description={editing === 'new'
+          ? 'Create a group of agents that can be assigned tickets, tasks, and help topics.'
+          : editing
+            ? `Team #${editing.id} · ${editing.memberCount} ${editing.memberCount === 1 ? 'member' : 'members'}`
+            : undefined}
+        size="xl"
+        headerExtra={
+          <div role="tablist" aria-label="Team settings" className="flex gap-2">
+            {(['team', 'members'] as Tab[]).map(value => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                key={value}
+                onClick={() => setTab(value)}
+                className={`rounded-full px-3 py-1.5 text-sm capitalize ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
+              >
+                {value}
+              </button>
+            ))}
           </div>
-
+        }
+      >
+        {editing ? (
           <form onSubmit={event => void submit(event)}>
             <div className={tab === 'team' ? 'space-y-5' : 'hidden'}>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -469,24 +471,24 @@ export function AdminTeamsPage() {
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
             <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-              <button type="submit" disabled={saving} className={btnPrimary}>
-                {saving ? 'Saving…' : editing === 'new' ? 'Create team' : 'Save changes'}
-              </button>
-              <button type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</button>
               {selectedTeam ? (
                 <button
                   type="button"
                   disabled={saving}
-                  className="ml-auto text-sm font-medium text-rose-600 disabled:opacity-50"
+                  className="mr-auto text-sm font-medium text-rose-600 disabled:opacity-50"
                   onClick={() => void remove(selectedTeam)}
                 >
                   Delete team
                 </button>
               ) : null}
+              <button type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</button>
+              <button type="submit" disabled={saving} className={btnPrimary}>
+                {saving ? 'Saving…' : editing === 'new' ? 'Create team' : 'Save changes'}
+              </button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
 
       <Card className="mb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
