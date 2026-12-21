@@ -32,6 +32,8 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { isAdminRole, isStaffRole, isSuperAdminOnlyPath } from "../lib/roles";
+import type { UserRole } from "../types";
 
 export type NavItem = {
   to: string;
@@ -58,12 +60,17 @@ export const agentGroups: NavGroup[] = [
     ],
   },
   {
+    id: "system",
+    label: "System",
+    icon: ScrollText,
+    items: [{ to: "/scp/admin/logs", label: "System Logs", icon: ScrollText }],
+  },
+  {
     id: "users",
     label: "Users",
     icon: Users,
     items: [
       { to: "/scp/users", label: "User Directory", icon: Users },
-      { to: "/scp/orgs", label: "Organizations", icon: Building },
     ],
   },
   {
@@ -90,6 +97,33 @@ export const agentGroups: NavGroup[] = [
   },
 ];
 
+const agentOnlyGroups: NavGroup[] = [
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: Gauge,
+    items: [{ to: "/scp", label: "Dashboard", end: true, icon: LayoutDashboard }],
+  },
+  {
+    id: "system",
+    label: "System",
+    icon: ScrollText,
+    items: [{ to: "/scp/admin/logs", label: "System Logs", icon: ScrollText }],
+  },
+  {
+    id: "tickets",
+    label: "Tickets",
+    icon: Ticket,
+    items: [{ to: "/scp/tickets", label: "Tickets", icon: Ticket }],
+  },
+  {
+    id: "canned",
+    label: "Canned Responses",
+    icon: MessageSquareText,
+    items: [{ to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText }],
+  },
+];
+
 /** Flat list for places that still need it (command palette, etc.) */
 export const agentNav: NavItem[] = agentGroups.flatMap((g) => g.items);
 
@@ -99,6 +133,13 @@ export const agentTabs: { id: string; label: string; to: string }[] = [
   { id: "tasks", label: "Tasks", to: "/scp/tasks" },
   { id: "tickets", label: "Tickets", to: "/scp/tickets" },
   { id: "kb", label: "Knowledgebase", to: "/scp/kb" },
+];
+
+export const agentOnlyTabs: { id: string; label: string; to: string }[] = [
+  { id: "dashboard", label: "Dashboard", to: "/scp" },
+  { id: "system", label: "System Log", to: "/scp/admin/logs" },
+  { id: "tickets", label: "Tickets", to: "/scp/tickets" },
+  { id: "canned", label: "Canned Responses", to: "/scp/canned" },
 ];
 
 export const ticketQueues = [
@@ -126,6 +167,15 @@ export const adminGroups: NavGroup[] = [
       },
       { to: "/scp/admin/logs", label: "System Logs", icon: ScrollText },
       { to: "/scp/admin/info", label: "Information", icon: Info },
+    ],
+  },
+  {
+    id: "workspace",
+    label: "Workspace",
+    icon: Ticket,
+    items: [
+      { to: "/scp/tickets", label: "Tickets", icon: Ticket },
+      { to: "/scp/tasks", label: "Tasks", icon: ListChecks },
     ],
   },
   {
@@ -197,6 +247,26 @@ export const adminGroups: NavGroup[] = [
 ];
 
 export const adminNavItems = adminGroups.flatMap((g) => g.items);
+
+/** Admin-only navigation with superadmin-only sections removed. */
+export function adminGroupsForRole(role?: UserRole | null): NavGroup[] {
+  if (!isAdminRole(role)) return [];
+  return adminGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => role === "superadmin" || !isSuperAdminOnlyPath(item.to)),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+/** Staff navigation for agents and administrators alike. */
+export function agentGroupsForRole(role?: UserRole | null): NavGroup[] {
+  if (!isStaffRole(role)) return [];
+  if (role === 'agent') {
+    return agentOnlyGroups;
+  }
+  return agentGroups;
+}
 
 function toPath(to: string) {
   return to.split("?")[0];

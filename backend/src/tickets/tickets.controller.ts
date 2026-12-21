@@ -23,7 +23,7 @@ export class TicketsController {
     return this.tickets.getForClient(number.trim(), String(account!.user.id));
   }
   @Get('users/tickets') async userTickets(@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateClient(session.email):null; if(!this.auth.sessionAccount(account,session,'client')) throw new UnauthorizedException('Session expired.'); const tickets=await this.tickets.listForClient(account!.user.email,account!.user.id); return { tickets, messages:tickets.flatMap((ticket:any)=>(ticket.messages||[]).map((message:any)=>({...message,ticketNumber:ticket.number}))) }; }
-  @Get('tickets') async list(@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.listApi().then(tickets=>({tickets})); }
+  @Get('tickets') async list(@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.listApi(account!.staffId).then(tickets=>({tickets})); }
   @Get('tickets/queues') async queues(@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.queueDefinitions(); }
   @Post('tickets/queues/:id/tickets') async queueTickets(@Param('id') id:string,@Body() body:any,@Headers('x-user-session') token:string) {
     const account = await this.staffAccount(token);
@@ -90,13 +90,21 @@ export class TicketsController {
     }
     return this.tickets.create(data,req.ip,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size})));
   }
-  @Get('tickets/:number') async get(@Param('number') number:string, @Query('accessToken') token:string, @Query('email') email:string) {
-    const result=await this.tickets.get(number);
-    const tokenOk=token && result.view.accessHash && result.view.accessHash=== (await import('node:crypto')).createHash('sha256').update(token).digest('hex');
-    const emailOk=email && (result.view.requesterEmail.toLowerCase()===email.toLowerCase()||result.view.collaborators.some((c:any)=>c.email.toLowerCase()===email.toLowerCase()&&c.active));
-    if(!tokenOk&&!emailOk) throw new UnauthorizedException('Ticket access required.');
-    const { accessHash,...ticket}=result.view;
-    return {ticket,messages:ticket.messages.filter((m:any)=>!m.internal).map((message:any)=>({...message,ticketNumber:ticket.number}))};
+  @Get('tickets/:number') async get(@Param('number') number:string, @Query('accessToken') token:string, @Query('email') email:string, @Headers('x-user-session') sessionToken:string) {
+    const session = await this.security.readSession(sessionToken);
+    const staff = session ? await this.auth.validateStaff(session.email) : null;
+    const staffAllowed = this.auth.sessionAccount(staff, session, 'staff');
+    const result = await this.tickets.get(number);
+    if (staffAllowed) {
+      await this.tickets.assertStaffTicketAccess(number, staff!.staffId);
+      const { accessHash, ...ticket } = result.view;
+      return { ticket, messages: ticket.messages.map((message: any) => ({ ...message, ticketNumber: ticket.number })) };
+    }
+    const tokenOk = token && result.view.accessHash && result.view.accessHash === (await import('node:crypto')).createHash('sha256').update(token).digest('hex');
+    const emailOk = email && (result.view.requesterEmail.toLowerCase() === email.toLowerCase() || result.view.collaborators.some((c: any) => c.email.toLowerCase() === email.toLowerCase() && c.active));
+    if (!tokenOk && !emailOk) throw new UnauthorizedException('Ticket access required.');
+    const { accessHash, ...ticket } = result.view;
+    return { ticket, messages: ticket.messages.filter((m: any) => !m.internal).map((message: any) => ({ ...message, ticketNumber: ticket.number })) };
   }
   @Get('tickets/:number/attachments/:id') async attachment(@Param('number') number:string,@Param('id') id:string,@Headers('x-user-session') sessionToken:string,@Headers('x-ticket-access') accessToken:string,@Headers('x-ticket-email') email:string,@Res() res:any) {
     const {view}=await this.tickets.get(number);
@@ -115,14 +123,14 @@ export class TicketsController {
     return res.send(file.data);
   }
   @Post('tickets/:number/replies') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:8*1024*1024}})) async reply(@Param('number') number:string,@Body() body:any,@UploadedFiles() files:any[],@Headers('x-user-session') session:string,@Headers('x-ticket-access') access:string) { const data=typeof body.reply==='string'?JSON.parse(body.reply):body; return this.tickets.reply(number,data,session,access,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size}))); }
-  @Patch('tickets/:number/branch') async branch(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.setBranch(number,String(body.branchId||'')); }
+  @Patch('tickets/:number/branch') async branch(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.setBranch(number,String(body.branchId||''),account!.staffId); }
   @Patch('users/tickets/:number/branch') async clientBranch(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateClient(session.email):null; if(!this.auth.sessionAccount(account,session,'client')) throw new UnauthorizedException('Approved client session required.'); const {view}=await this.tickets.get(number); if(view.requesterEmail.toLowerCase()!==account!.user.email.toLowerCase()) throw new UnauthorizedException('Only the ticket requester can change this branch.'); return this.tickets.setBranch(number,String(body.branchId||'')); }
   @Patch('tickets/:number') async update(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.update(number,body,account?.staffId); }
   @Delete('tickets/:number') async delete(@Param('number') number:string,@Headers('x-user-session') token:string,@Req() req:any) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!account||!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.delete(number,{ staffId: account.staffId, name: account.user.name, email: account.user.email, role: account.role, ipAddress: this.security.clientIp(req) }); }
-  @Post('tickets/:number/ban-email') async banEmail(@Param('number') number:string,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.banEmail(number); }
-  @Put('tickets/:number/collaborators') async collaborators(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.setCollaborators(number,body.collaborators); }
-  @Get('tickets/:number/staff') async staffDetail(@Param('number') number:string,@Headers('x-user-session') token:string) { await this.staffAccount(token); return this.tickets.getForStaff(number); }
+  @Post('tickets/:number/ban-email') async banEmail(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.banEmail(number,account.staffId); }
+  @Put('tickets/:number/collaborators') async collaborators(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.setCollaborators(number,body.collaborators,account.staffId); }
+  @Get('tickets/:number/staff') async staffDetail(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.getForStaff(number,account.staffId); }
   @Post('tickets/:number/merge') async merge(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.merge(number,String(body.secondaryNumber||body.mergeNumber||''),account.staffId,account.user.name); }
   @Post('tickets/:number/lock') async lock(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.acquireLock(number,account.staffId); }
-  @Delete('tickets/:number/lock') async unlock(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.releaseLock(number,account.staffId,account.role==='admin'); }
+  @Delete('tickets/:number/lock') async unlock(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.releaseLock(number,account.staffId,account.role==='admin'||account.role==='superadmin'); }
 }

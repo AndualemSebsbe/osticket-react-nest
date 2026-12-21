@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiRequestError, apiClientLogin, apiCurrentSession, apiLogout, apiStaffLogin } from '../lib/api'
 import { accountSessionToken, currentUser, establishApiSession, hydrateAssignableStaffFromApi, hydratePublicAppStateFromApi, hydrateStaffWorkspaceFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
+import { isStaffRole } from '../lib/roles'
 import type { User } from '../types'
 
 interface AuthValue {
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // signed-in agent/admin to a client record on every revalidation.
         const next = establishApiSession({ ...result.user, role: result.role })
         const token = accountSessionToken() || ''
-        if (result.role === 'agent' || result.role === 'admin') {
+        if (isStaffRole(result.role)) {
           try {
             await hydrateStaffWorkspaceFromApi(token, result.role)
           } catch (error) {

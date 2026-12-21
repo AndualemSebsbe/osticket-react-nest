@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieMaxAgeMs, sessionCookieOptions } from './session.constants';
 
-export type AccountRole = 'client' | 'agent' | 'admin';
+export type AccountRole = 'client' | 'agent' | 'admin' | 'superadmin';
 export type Session = {
   email: string;
   sessionVersion: number;
@@ -61,7 +61,7 @@ function normalizeIp(value: unknown): string {
 }
 
 function isStaffRole(role?: string) {
-  return role === 'agent' || role === 'admin';
+  return role === 'agent' || role === 'admin' || role === 'superadmin';
 }
 
 function parseStoredSession(raw: string | null | undefined): StoredSession | null {

@@ -7,7 +7,7 @@ export interface TicketStatusOption {
 }
 export type Priority = 'low' | 'normal' | 'high' | 'emergency'
 export type Source = 'web' | 'email' | 'phone'
-export type UserRole = 'client' | 'agent' | 'admin'
+export type UserRole = 'client' | 'agent' | 'admin' | 'superadmin'
 export type MessageKind = 'client' | 'agent' | 'collaborator' | 'system'
 export type TaskStatus = 'open' | 'closed'
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error'
@@ -190,6 +190,10 @@ export interface CannedResponse {
   title: string
   deptId?: string
   body: string
+  /** Staff id of creator. Missing means legacy/global. */
+  createdByStaffId?: string
+  /** Role of creator at creation time. Superadmin-created responses are global. */
+  createdByRole?: UserRole
 }
 
 export interface Task {

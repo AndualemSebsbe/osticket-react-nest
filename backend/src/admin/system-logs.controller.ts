@@ -32,7 +32,7 @@ export class SystemLogsController {
   ) {
     // Explicit role authorization verification
     await this.logsService.checkAdminAuthorization(token);
-    return await this.logsService.listLogs(query);
+    return await this.logsService.listLogs(query, token);
   }
 
   @Get(':id')
@@ -41,7 +41,7 @@ export class SystemLogsController {
     @Param('id') id: string,
   ) {
     await this.logsService.checkAdminAuthorization(token);
-    return await this.logsService.getLog(id);
+    return await this.logsService.getLog(id, token);
   }
 
   @Delete(':id')

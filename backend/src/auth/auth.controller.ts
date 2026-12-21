@@ -87,6 +87,14 @@ export class UsersController {
 @Controller('staff')
 export class StaffController {
   constructor(@Inject(AuthService) private auth: AuthService, @Inject(ApiSecurityService) private security: ApiSecurityService) {}
+
+  private async optionScope(token: string) {
+    const session = await this.security.readSession(token);
+    const account = session ? await this.auth.validateStaff(session.email) : null;
+    if (!this.auth.sessionAccount(account, session, 'staff')) throw new UnauthorizedException('Active staff session required.');
+    return account!.role === 'superadmin' ? null : Number(account!.user.deptId);
+  }
+
   @Post('login') @HttpCode(200)
   async login(@Body() body: any, @Req() req: any, @Res({ passthrough: true }) res: any) {
     const identity = this.security.clean(body.email || body.username, 254);
@@ -149,9 +157,23 @@ export class StaffController {
     }
     return { updated: true };
   }
-  @Get('assignable') async assignable() { return { staff: await this.auth.listAssignableStaff() }; }
-  @Get('departments') async departments() { return { departments: await this.auth.listStaffDepartments(), slas: [] }; }
-  @Get('ticket-options') async options() { return this.auth.ticketOptions(); }
+  @Get('assignable') async assignable(@Headers('x-user-session') token: string) {
+    const deptId = await this.optionScope(token);
+    const staff = (await this.auth.listAssignableStaff()).filter((row: any) =>
+      row.role === 'agent' && (deptId === null || Number(row.deptId) === deptId),
+    );
+    return { staff };
+  }
+  @Get('departments') async departments(@Headers('x-user-session') token: string) {
+    const deptId = await this.optionScope(token);
+    const departments = (await this.auth.listStaffDepartments()).filter((row: any) => deptId === null || Number(row.id) === deptId);
+    return { departments, slas: [] };
+  }
+  @Get('ticket-options') async options(@Headers('x-user-session') token: string) {
+    const deptId = await this.optionScope(token);
+    const options: any = await this.auth.ticketOptions();
+    return { ...options, departments: options.departments.filter((row: any) => deptId === null || Number(row.id) === deptId) };
+  }
   @Post('logout') @HttpCode(200)
   async logout(@Headers('x-user-session') token: string, @Headers('authorization') authorization: string, @Res({ passthrough: true }) res: any) {
     await this.security.revokeSession(token || authorization?.replace(/^Bearer\s+/i, ''));
@@ -183,7 +205,7 @@ export class AuthSessionController {
   @Get('session')
   async session(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
     const { account } = await this.resolveCurrent(req, token, authorization);
-    const isStaff = account.role === 'agent' || account.role === 'admin';
+    const isStaff = account.role === 'agent' || account.role === 'admin' || account.role === 'superadmin';
     const authorizationInfo = isStaff ? await this.auth.getStaffAuthorization(Number(account.user.id)) : null;
     return {
       authenticated: true,

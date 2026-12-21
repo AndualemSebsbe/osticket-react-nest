@@ -7,6 +7,7 @@ import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
 import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
 import { useAuth } from '../../context/AuthContext'
+import { isAdminRole } from '../../lib/roles'
 import { useDialogs } from '../../context/DialogContext'
 import {
   closeApiTask,
@@ -163,6 +164,7 @@ export function StaffTasksPage() {
 
   const counts = result?.counts
   const rows = result?.tasks || []
+  const canCreateTask = (options?.permissions || []).includes('task.create')
   const queues: Array<{ id: NonNullable<ApiTaskQuery['queue']>; label: string; count?: number }> = [
     { id: 'open', label: 'Open', count: counts?.open },
     { id: 'overdue', label: 'Overdue', count: counts?.overdue },
@@ -177,9 +179,11 @@ export function StaffTasksPage() {
         title="Tasks"
         subtitle="Internal work items, optionally linked to tickets."
         actions={
-          <button type="button" className={btnPrimary} onClick={() => setAdding((value) => !value)}>
-            New task
-          </button>
+          canCreateTask ? (
+            <button type="button" className={btnPrimary} onClick={() => setAdding((value) => !value)}>
+              New task
+            </button>
+          ) : undefined
         }
       />
 
@@ -199,7 +203,7 @@ export function StaffTasksPage() {
 
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
-      {adding ? (
+      {adding && canCreateTask ? (
         <Card className="mb-6">
           <form onSubmit={onAdd} className="grid gap-4 sm:grid-cols-2">
             <Field label="Title" className="sm:col-span-2">
@@ -395,7 +399,10 @@ export function StaffTasksPage() {
 
 export function StaffUsersPage() {
   const db = useDb()
+  const { user: currentUser } = useAuth()
   const { alert, confirm, prompt } = useDialogs()
+  const canManageUsers = isAdminRole(currentUser?.role)
+  const canViewOrgs = currentUser?.role === 'superadmin'
   const [clients, setClients] = useState<any[]>([])
   const [organizations, setOrganizations] = useState<ApiOrganization[]>([])
   const [q, setQ] = useState('')
@@ -410,7 +417,11 @@ export function StaffUsersPage() {
     const token = accountSessionToken()
     if (!token) { setError('Staff session expired. Sign in again.'); setLoading(false); return }
     try {
-      const [result, orgResult] = await Promise.all([listApiDirectoryUsers(token), listApiOrganizations(token), syncDirectoryUsersFromApi(token)])
+      const [result, orgResult] = await Promise.all([
+        listApiDirectoryUsers(token),
+        canViewOrgs ? listApiOrganizations(token) : Promise.resolve({ organizations: [] as ApiOrganization[] }),
+        syncDirectoryUsersFromApi(token),
+      ])
       setClients(result.users)
       setOrganizations(orgResult.organizations)
       orgResult.organizations.forEach((org) => upsertRecord('organizations', { id: org.id, name: org.name, address: org.address, domain: org.domain || '', phone: org.phone || '', website: org.website, notes: org.notes || '' }))
@@ -418,7 +429,7 @@ export function StaffUsersPage() {
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not load users from PostgreSQL.') }
     finally { setLoading(false) }
   }
-  useEffect(() => { void refreshUsers() }, [])
+  useEffect(() => { void refreshUsers() }, [canViewOrgs])
 
   const filtered = useMemo(() => {
     let list = clients.filter((u: any) => {
@@ -508,9 +519,11 @@ export function StaffUsersPage() {
         subtitle="End users stored in PostgreSQL and linked to organizations."
         actions={
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
-              Add User
-            </button>
+            {canManageUsers ? (
+              <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
+                Add User
+              </button>
+            ) : null}
             <button type="button" className={btnGhost} onClick={() => { void refreshUsers() }}>Refresh</button>
           </div>
         }
@@ -519,7 +532,7 @@ export function StaffUsersPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search users" className={`${inputClass} max-w-md`} />
       </div>
-      {adding ? (
+      {canManageUsers && adding ? (
         <Card className="mb-6">
           <form onSubmit={onAdd} className="grid gap-4 sm:grid-cols-2">
             <Field label="Name">
@@ -555,7 +568,7 @@ export function StaffUsersPage() {
         <Card className="mb-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm">{selected.size} selected</span>
-            <button type="button" className={btnGhost} onClick={() => void massAction('add-to-org')}>Add to Organization</button>
+            {canViewOrgs ? <button type="button" className={btnGhost} onClick={() => void massAction('add-to-org')}>Add to Organization</button> : null}
             <button type="button" className={btnGhost} onClick={() => void massAction('reset')}>Send Password Reset Email</button>
             <button type="button" className={btnGhost} onClick={() => void massAction('register')}>Register</button>
             <button type="button" className={btnGhost} onClick={() => void massAction('lock')}>Lock</button>
@@ -573,7 +586,7 @@ export function StaffUsersPage() {
               <th className="px-4 py-3 font-medium">&nbsp;</th>
               <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('name')}>Name{sortIcon('name')}</th>
               <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('email')}>Email{sortIcon('email')}</th>
-              <th className="px-4 py-3 font-medium">Organization</th>
+              {canViewOrgs ? <th className="px-4 py-3 font-medium">Organization</th> : null}
               <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('status')}>Status{sortIcon('status')}</th>
               <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('create')}>Created{sortIcon('create')}</th>
               <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('update')}>Updated{sortIcon('update')}</th>
@@ -602,7 +615,7 @@ export function StaffUsersPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">{email}</td>
-                  <td className="px-4 py-3">{org}</td>
+                  {canViewOrgs ? <td className="px-4 py-3">{org}</td> : null}
                   <td className="px-4 py-3">{status}</td>
                   <td className="px-4 py-3">{created ? formatDate(created) : '—'}</td>
                   <td className="px-4 py-3">{updated ? formatDate(updated) : '—'}</td>
@@ -981,8 +994,21 @@ export function StaffKbManagePage() {
 
 export function StaffCannedPage() {
   const db = useDb()
+  const { user } = useAuth()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<CannedResponse | null>(null)
+
+  const canManage = (canned: CannedResponse) => {
+    if (user?.role === 'superadmin') return true
+    return !!canned.createdByStaffId && String(canned.createdByStaffId) === String(user?.id ?? '')
+  }
+  const visible = (db.canned as CannedResponse[]).filter((canned) => {
+    // Superadmin-created (or legacy/no owner) responses are available to all staff.
+    if (!canned.createdByStaffId || canned.createdByRole === 'superadmin') return true
+    // Agent/admin-created responses are only available to that creator.
+    return String(canned.createdByStaffId) === String(user?.id ?? '')
+  })
+
   function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
@@ -991,6 +1017,8 @@ export function StaffCannedPage() {
       title: String(form.get('title')),
       body: String(form.get('body')),
       deptId: String(form.get('deptId')) || undefined,
+      createdByStaffId: editing?.createdByStaffId ?? (user?.id ? String(user.id) : undefined),
+      createdByRole: editing?.createdByRole ?? user?.role,
     })
     setAdding(false)
     setEditing(null)
@@ -1001,7 +1029,7 @@ export function StaffCannedPage() {
         title="Canned responses"
         subtitle="Premade replies agents can insert on a ticket."
         actions={
-          <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
+          <button type="button" className={btnPrimary} onClick={() => { setEditing(null); setAdding((v) => !v) }}>
             New response
           </button>
         }
@@ -1035,9 +1063,9 @@ export function StaffCannedPage() {
         </Card>
       ) : null}
       <DataTable
-        rows={db.canned as unknown as Record<string, unknown>[]}
+        rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(row) => String((row as unknown as CannedResponse).id)}
-        empty="No canned responses have been created."
+        empty="No canned responses available."
         columns={[
           {
             key: 'title',
@@ -1062,6 +1090,7 @@ export function StaffCannedPage() {
             label: 'Actions',
             render: (row) => {
               const canned = row as unknown as CannedResponse
+              if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
               return (
                 <div className="flex flex-wrap gap-3">
                   <button type="button" className="text-sm text-brand-600 hover:text-brand-700" onClick={() => { setEditing(canned); setAdding(false) }}>
@@ -1082,14 +1111,16 @@ export function StaffCannedPage() {
               <p className="font-medium">{canned.title}</p>
               <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
               <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
-              <div className="mt-2 flex gap-3">
-                <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(canned); setAdding(false) }}>
-                  Edit
-                </button>
-                <button type="button" className="text-sm text-rose-600" onClick={() => removeCanned(canned.id)}>
-                  Delete
-                </button>
-              </div>
+              {canManage(canned) ? (
+                <div className="mt-2 flex gap-3">
+                  <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(canned); setAdding(false) }}>
+                    Edit
+                  </button>
+                  <button type="button" className="text-sm text-rose-600" onClick={() => removeCanned(canned.id)}>
+                    Delete
+                  </button>
+                </div>
+              ) : null}
             </Card>
           )
         }}
@@ -1399,7 +1430,9 @@ export function StaffProfilePage() {
 export function StaffUserPage() {
   const { id } = useParams()
   const db = useDb()
+  const { user: currentUser } = useAuth()
   const { alert } = useDialogs()
+  const canViewOrgs = currentUser?.role === 'superadmin'
   const [organizations, setOrganizations] = useState<ApiOrganization[]>([])
   const [organizationError, setOrganizationError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -1409,6 +1442,7 @@ export function StaffUserPage() {
   useEffect(() => {
     let active = true
     async function loadOrganizations() {
+      if (!canViewOrgs) return
       const token = accountSessionToken()
       if (!token) { setOrganizationError('Staff session expired. Sign in again.'); return }
       try {
@@ -1431,7 +1465,7 @@ export function StaffUserPage() {
     }
     void loadOrganizations()
     return () => { active = false }
-  }, [])
+  }, [canViewOrgs])
   useEffect(() => {
     let active = true
     async function loadDetails() {
@@ -1550,20 +1584,24 @@ export function StaffUserPage() {
             <Field label="Phone">
               <input name="phone" defaultValue={person?.phone || ''} className={inputClass} />
             </Field>
-            <Field label="Organization">
-              <select name="orgId" defaultValue={person?.orgId ?? ''} className={inputClass}>
-                <option value="">None</option>
-                {organizations.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {organizationError ? <p role="alert" className="text-rose-700">{organizationError}</p> : null}
-            <Field label="Org label">
-              <input name="org" defaultValue={person?.org || org?.name || ''} className={inputClass} />
-            </Field>
+            {canViewOrgs ? (
+              <>
+                <Field label="Organization">
+                  <select name="orgId" defaultValue={person?.orgId ?? ''} className={inputClass}>
+                    <option value="">None</option>
+                    {organizations.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {organizationError ? <p role="alert" className="text-rose-700">{organizationError}</p> : null}
+                <Field label="Org label">
+                  <input name="org" defaultValue={person?.org || org?.name || ''} className={inputClass} />
+                </Field>
+              </>
+            ) : null}
             <div className="text-xs text-ink-500">
               <div>Created: {person?.created ? formatDate(person.created) : '—'}</div>
               <div>Updated: {person?.updated ? formatDate(person.updated) : '—'}</div>
@@ -1571,7 +1609,7 @@ export function StaffUserPage() {
             </div>
             <button className={btnPrimary}>Save</button>
             {saved ? <p className="text-emerald-700">Saved.</p> : null}
-            {org ? (
+            {canViewOrgs && org ? (
               <p>
                 Linked org:{' '}
                 <Link to={`/scp/orgs/${org.id}`} className="text-brand-600">

@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+const path = 'backend/src/admin/system-logs.service.ts';
+const source = fs.readFileSync(path, 'utf8');
+const replacement = fs.readFileSync('.tmp-newlistlogs.ts', 'utf8');
+const start = source.indexOf('  async listLogs(params: SystemLogsFilterParams) {');
+const end = source.indexOf('  async getLog(id: string) {', start);
+if (start < 0 || end < 0) throw new Error(`start=${start} end=${end}`);
+const updated = source.slice(0, start) + replacement + source.slice(end);
+fs.writeFileSync(path, updated);
+console.log('replaced listLogs');

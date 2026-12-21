@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { randomBytes, scryptSync } from 'node:crypto';
@@ -316,14 +316,14 @@ export class AdminService {
         const rows = await this.prisma.staff.findMany({ orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] });
         const departments = await this.prisma.department.findMany();
         const roles = await this.prisma.role.findMany();
-        return rows.map(s => ({ staffId: String(s.staff_id), id: String(s.staff_id), name: [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username, email: s.email || '', phone: s.phone, role: s.isadmin ? 'admin' : 'agent', active: Boolean(s.isactive), deptId: String(s.dept_id), deptName: departments.find(d => Number(d.id) === s.dept_id)?.name || '', roleId: String(s.role_id), roleName: roles.find(r => Number(r.id) === s.role_id)?.name || '', title: extraOf(s.extra).title || '', departmentAccess: [] }));
+        return rows.map(s => ({ staffId: String(s.staff_id), id: String(s.staff_id), name: [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username, email: s.email || '', phone: s.phone, role: s.issuperadmin ? 'superadmin' : s.isadmin ? 'admin' : 'agent', active: Boolean(s.isactive), deptId: String(s.dept_id), deptName: departments.find(d => Number(d.id) === s.dept_id)?.name || '', roleId: String(s.role_id), roleName: roles.find(r => Number(r.id) === s.role_id)?.name || '', title: extraOf(s.extra).title || '', departmentAccess: [] }));
       }
       case 'users':
       case 'directory-users': {
         const users = await this.prisma.user.findMany({ orderBy: { created: 'desc' }, take: 10000 });
-        const adminEmails = kind === 'users'
-          ? new Set((await this.prisma.staff.findMany({ where: { isadmin: 1 }, select: { email: true } })).map(s => (s.email || '').toLowerCase()).filter(Boolean))
-          : new Set<string>();
+        const staffRoles = kind === 'users'
+          ? new Map<string, 'admin' | 'superadmin'>((await this.prisma.staff.findMany({ where: { OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }, select: { email: true, isadmin: true, issuperadmin: true } })).map((s): [string, 'admin' | 'superadmin'] => [(s.email || '').toLowerCase(), s.issuperadmin ? 'superadmin' : 'admin']).filter(([email]) => Boolean(email)))
+          : new Map<string, 'admin' | 'superadmin'>();
         const mapped = await Promise.all(users.map(async u => {
           const email = (await this.prisma.userEmail.findFirst({ where: { user_id: u.id }, orderBy: { id: 'asc' } }))?.address || (await this.prisma.userEmail.findFirst({ where: { user_id: u.id } }))?.address || '';
           const [cd, account, org, orgCd, verification] = await Promise.all([
@@ -359,7 +359,7 @@ export class AdminService {
             org: orgCd?.name || org?.name || '',
             organization: orgCd?.name || org?.name || '',
             orgId: String(u.org_id || ''),
-            role: adminEmails.has(email.toLowerCase()) ? 'admin' : 'client',
+            role: staffRoles.get(email.toLowerCase()) ?? 'client',
             verificationStatus: verification?.value || extra.verificationStatus || (account ? 'approved' : 'approved'),
             registeredAt: account?.registered?.toISOString() || u.created?.toISOString() || null,
             account__id: account ? String(account.id) : null,
@@ -475,10 +475,32 @@ export class AdminService {
       case 'departments': { const d = await this.saveDepartment(data); return { ...this.departmentView(d), active: true }; }
       case 'sla-plans': return this.saveSla(data);
       case 'staff': {
-        const [first, ...last] = String(data.name || [data.firstname, data.lastname].filter(Boolean).join(' ')).split(' ');
+        const role = String(data.role || 'agent');
+        if (role === 'superadmin') throw new ForbiddenException('Super administrator accounts are provisioned directly in PostgreSQL.');
+        if (role !== 'admin' && role !== 'agent') throw new ConflictException('Choose a valid staff role.');
+        const name = String(data.name || [data.firstname, data.lastname].filter(Boolean).join(' ')).trim();
+        const email = String(data.email || '').trim().toLowerCase();
+        const username = String(data.username || email.split('@')[0] || '').trim();
+        if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConflictException('Enter a name and a valid email address.');
+        if (!username) throw new ConflictException('A username is required.');
+        if (String(data.password || '').length < 8) throw new ConflictException('A password of at least 8 characters is required for new staff accounts.');
+        const deptId = Number(data.deptId || 0);
+        const roleId = Number(data.roleId || 0);
+        if (!Number.isSafeInteger(deptId) || deptId < 1 || !Number.isSafeInteger(roleId) || roleId < 1) throw new ConflictException('A primary department and role are required.');
+        const existing = await this.prisma.staff.findFirst({
+          where: {
+            OR: [
+              { email: { equals: email, mode: 'insensitive' } },
+              { username: { equals: username, mode: 'insensitive' } },
+            ],
+          },
+          select: { email: true, username: true },
+        });
+        if (existing) throw new ConflictException(existing.email?.toLowerCase() === email ? 'Email already in use by another staff account.' : 'Username already in use.');
         const salt = randomBytes(16);
-        const passwd = data.password ? 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(String(data.password), salt, 64).toString('base64url') : null;
-        const row = await this.prisma.staff.create({ data: { username: String(data.username || data.email || ''), email: String(data.email || ''), firstname: first || '', lastname: last.join(' '), passwd, phone: String(data.phone || ''), dept_id: Number(data.deptId || 0), role_id: Number(data.roleId || 0), isactive: flag(data.active), isadmin: data.role === 'admin' ? 1 : 0, backend: 'local', extra: JSON.stringify({ title: data.title || '', authVersion: 0 }), created, updated: created } });
+        const passwd = 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(String(data.password), salt, 64).toString('base64url');
+        const [first, ...last] = name.split(/\s+/);
+        const row = await this.prisma.staff.create({ data: { username, email, firstname: first || '', lastname: last.join(' '), passwd, phone: String(data.phone || ''), dept_id: deptId, role_id: roleId, isactive: flag(data.active), isadmin: role === 'admin' ? 1 : 0, issuperadmin: 0, backend: 'local', extra: JSON.stringify({ title: data.title || '', authVersion: 0 }), created, updated: created } });
         return { saved: true, id: String(row.staff_id) };
       }
       case 'organizations': {
@@ -525,13 +547,22 @@ export class AdminService {
       case 'departments': { const d = await this.saveDepartment(data, rawId); return { ...this.departmentView(d), active: true }; }
       case 'sla-plans': return this.saveSla(data, rawId);
       case 'staff': {
+        const role = String(data.role || '');
+        if (role === 'superadmin') throw new ForbiddenException('Super administrator accounts are provisioned directly in PostgreSQL.');
+        if (role && role !== 'admin' && role !== 'agent') throw new ConflictException('Choose a valid staff role.');
+        const email = data.email === undefined ? undefined : String(data.email || '').trim().toLowerCase();
+        if (email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConflictException('Enter a valid email address.');
         const old = await this.prisma.staff.findUniqueOrThrow({ where: { staff_id: Number(rawId) } });
+        if (email && email !== String(old.email || '').toLowerCase()) {
+          const duplicate = await this.prisma.staff.findFirst({ where: { email: { equals: email, mode: 'insensitive' }, NOT: { staff_id: old.staff_id } }, select: { staff_id: true } });
+          if (duplicate) throw new ConflictException('Email already in use by another staff account.');
+        }
         const oldExtra = extraOf(old.extra);
         const shouldRevoke =
           Boolean(data.password) ||
           (data.active !== undefined && !flag(data.active)) ||
-          (data.role !== undefined && (data.role === 'admin' ? 1 : 0) !== old.isadmin) ||
-          (data.email !== undefined && String(data.email).trim().toLowerCase() !== String(old.email || '').toLowerCase());
+          (role && (role === 'admin' ? 1 : 0) !== old.isadmin) ||
+          (email !== undefined && email !== String(old.email || '').toLowerCase());
         const extra = {
           ...oldExtra,
           title: data.title ?? oldExtra.title,
@@ -540,7 +571,7 @@ export class AdminService {
         const name = String(data.name || [data.firstname, data.lastname].filter(Boolean).join(' '));
         const [firstname, ...last] = name.split(' ');
         const passwd = data.password ? (() => { const salt = randomBytes(16); return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(String(data.password), salt, 64).toString('base64url'); })() : undefined;
-        const s = await this.prisma.staff.update({ where: { staff_id: Number(rawId) }, data: { ...(name ? { firstname, lastname: last.join(' ') } : {}), email: data.email, phone: data.phone, dept_id: data.deptId ? Number(data.deptId) : undefined, role_id: data.roleId ? Number(data.roleId) : undefined, isactive: data.active === undefined ? undefined : flag(data.active), isadmin: data.role === undefined ? undefined : data.role === 'admin' ? 1 : 0, passwd, extra: JSON.stringify(extra), updated } });
+        const s = await this.prisma.staff.update({ where: { staff_id: Number(rawId) }, data: { ...(name ? { firstname, lastname: last.join(' ') } : {}), email, phone: data.phone, dept_id: data.deptId ? Number(data.deptId) : undefined, role_id: data.roleId ? Number(data.roleId) : undefined, isactive: data.active === undefined ? undefined : flag(data.active), isadmin: role ? (role === 'admin' ? 1 : 0) : undefined, passwd, extra: JSON.stringify(extra), updated } });
         if (shouldRevoke) await this.security.revokeAllForAccount('staff', s.staff_id, old.email || undefined);
         return { saved: true, id: String(s.staff_id) };
       }

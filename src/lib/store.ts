@@ -19,6 +19,7 @@ import type {
   User,
 } from '../types'
 import { seed } from './seed'
+import { isAdminRole, isStaffRole, type StaffRole } from './roles'
 import {
   ApiRequestError,
   banApiTicketEmail,
@@ -297,7 +298,7 @@ function postgresStateSnapshot(data: Database): Partial<Database> {
 function queuePostgresStateSave(data: Database) {
   const token = clientSessionToken()
   const user = currentUser()
-  if (!token || !user || !['agent','admin'].includes(user.role) || !appStateHydrated || hydratingAppState) return
+  if (!token || !user || !isStaffRole(user.role) || !appStateHydrated || hydratingAppState) return
   if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
   const fullSnapshot = postgresStateSnapshot(data)
   const snapshot = lastPostgresStateSnapshot
@@ -423,8 +424,7 @@ export async function hydrateAppStateFromApi(token: string, _role: User['role'])
 }
 
 function staffSessionActive() {
-  const role = currentUser()?.role
-  return role === 'agent' || role === 'admin'
+  return isStaffRole(currentUser()?.role)
 }
 
 export async function hydratePublicAppStateFromApi() {
@@ -687,12 +687,12 @@ function firstRejected(results: PromiseSettledResult<unknown>[]) {
  */
 export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['role'], force = false) {
   const user = currentUser()
-  if (!token || !user || (user.role !== 'agent' && user.role !== 'admin')) return
+  if (!token || !user || !isStaffRole(user.role)) return
   const effectiveRole = user.role
   const cacheKey = `${effectiveRole}:${user.id}`
   if (!force && workspaceHydratedKey === cacheKey) return
 
-  if (effectiveRole === 'admin') {
+  if (isAdminRole(effectiveRole)) {
     const settled = await Promise.allSettled([
       getApiAppState(token),
       listApiDirectoryUsers(token),
@@ -920,7 +920,7 @@ export function accountVerificationStatus(email: string, password: string) {
 }
 
 export async function setUserVerificationStatus(userId: string, status: 'approved' | 'rejected', actor: User) {
-  if (actor.role !== 'admin') throw new Error('Only an administrator can verify client accounts.')
+  if (!isAdminRole(actor.role)) throw new Error('Only an administrator can verify client accounts.')
   const db = load()
   const user = db.users.find((item) => item.id === userId && item.role === 'client')
   if (!user) throw new Error('Client account not found.')
@@ -972,10 +972,10 @@ export function establishApiClientSession(account: ApiClientUser, _accessToken?:
   return user
 }
 
-export function establishApiStaffSession(account: ApiClientUser & { role: 'agent' | 'admin' }, _accessToken?: string) {
+export function establishApiStaffSession(account: ApiClientUser & { role: StaffRole }, _accessToken?: string) {
   const staffId = String(account.id)
   const existing = currentUser()
-  const sameAccount = (existing?.role === 'agent' || existing?.role === 'admin') && existing.id === staffId && existing.role === account.role
+  const sameAccount = isStaffRole(existing?.role) && existing.id === staffId && existing.role === account.role
   if (!sameAccount) {
     if (appStateSaveTimer) window.clearTimeout(appStateSaveTimer)
     lastPostgresStateSnapshot = null
@@ -984,7 +984,7 @@ export function establishApiStaffSession(account: ApiClientUser & { role: 'agent
   }
   const db = load()
   const email = account.email.toLowerCase()
-  let user = db.users.find((item) => (item.role === 'agent' || item.role === 'admin') && item.email.toLowerCase() === email)
+  let user = db.users.find((item) => isStaffRole(item.role) && item.email.toLowerCase() === email)
   const value: User = { id: staffId, name: account.name, email: account.email, phone: account.phone, title: account.title, deptId: account.deptId, roleId: account.roleId, avatar: account.avatar, password: '', role: account.role, active: true }
   // A client record may already use this numeric id; move it aside first.
   rekeyClientRecord(db, value.id, clientRecordId(value.id))
@@ -1007,11 +1007,11 @@ export function establishApiStaffSession(account: ApiClientUser & { role: 'agent
  * local session, and only then the client default.
  */
 function resolveApiAccountRole(account: ApiClientUser & { role?: User['role'] }) {
-  if (account.role === 'client' || account.role === 'agent' || account.role === 'admin') return account.role
+  if (account.role === 'client' || isStaffRole(account.role)) return account.role
   const email = String(account.email || '').trim().toLowerCase()
   const db = load()
   if (email) {
-    const staff = db.users.find((user) => (user.role === 'agent' || user.role === 'admin') && user.email.toLowerCase() === email)
+    const staff = db.users.find((user) => isStaffRole(user.role) && user.email.toLowerCase() === email)
     if (staff) return staff.role
     const client = db.users.find((user) => user.role === 'client' && user.email.toLowerCase() === email)
     if (client) return client.role
@@ -1023,7 +1023,7 @@ function resolveApiAccountRole(account: ApiClientUser & { role?: User['role'] })
 
 export function establishApiSession(account: ApiClientUser & { role?: User['role'] }, accessToken?: string) {
   const role = resolveApiAccountRole(account)
-  if (role === 'agent' || role === 'admin') return establishApiStaffSession({ ...account, role }, accessToken)
+  if (isStaffRole(role)) return establishApiStaffSession({ ...account, role }, accessToken)
   return establishApiClientSession(account, accessToken)
 }
 
@@ -1260,7 +1260,7 @@ export async function createTicket(input: {
 
 export async function hydrateTicketsFromApi(token: string) {
   const role = currentUser()?.role
-  if (role === 'agent' || role === 'admin') {
+  if (isStaffRole(role)) {
     const result = await listApiTickets(token)
     const messages = result.tickets.flatMap((ticket) => (ticket.messages || []).map((message: Record<string, any>) => ({
       ...message,
@@ -1328,8 +1328,7 @@ function mapApiTaskForDb(row: Record<string, any>, db: Database): Task {
 }
 
 function staffTaskSession() {
-  const role = currentUser()?.role
-  return Boolean(accountSessionToken()) && (role === 'agent' || role === 'admin')
+  return Boolean(accountSessionToken()) && isStaffRole(currentUser()?.role)
 }
 
 export async function hydrateAssignableStaffFromApi(token: string, signedIn?: { id?: string; email?: string; role?: User['role'] }) {
@@ -1351,8 +1350,8 @@ export async function hydrateAssignableStaffFromApi(token: string, signedIn?: { 
   )
   for (const person of result.staff) {
     const email = normalizedEmail(person.email)
-    const account = db.users.find((user) => (user.role === 'agent' || user.role === 'admin') && email && normalizedEmail(user.email) === email)
-      ?? db.users.find((user) => (user.role === 'agent' || user.role === 'admin') && user.id === person.id)
+    const account = db.users.find((user) => isStaffRole(user.role) && email && normalizedEmail(user.email) === email)
+      ?? db.users.find((user) => isStaffRole(user.role) && user.id === person.id)
     const value: User = { id: person.id, name: person.name, email: person.email, phone: person.phone, title: person.title, deptId: person.deptId, roleId: person.roleId, avatar: (person as any).avatar || account?.avatar || '', password: '', role: person.role, active: person.active }
     if (account) {
       const previousId = account.id
@@ -1370,7 +1369,7 @@ export async function hydrateAssignableStaffFromApi(token: string, signedIn?: { 
     }
   }
   if (signedIn?.email) {
-    const signedInStaff = db.users.find((user) => (user.role === 'agent' || user.role === 'admin') && normalizedEmail(user.email) === normalizedEmail(signedIn.email))
+    const signedInStaff = db.users.find((user) => isStaffRole(user.role) && normalizedEmail(user.email) === normalizedEmail(signedIn.email))
     if (signedInStaff && session) {
       if (session.userId !== signedInStaff.id) {
         session.userId = signedInStaff.id
@@ -1602,7 +1601,7 @@ export function canAccessTicket(ticketId: string, user: User | null | undefined,
     return owner?.email.toLowerCase() === guestEmail.toLowerCase()
   }
   if (!user) return false
-  if (user.role === 'agent' || user.role === 'admin') return true
+  if (isStaffRole(user.role)) return true
   if (ticket.userId === user.id || ticket.collaboratorIds?.includes(user.id)) return true
   if (user.orgId) {
     const owner = db.users.find((u) => u.id === ticket.userId)

@@ -18,6 +18,7 @@ import {
   type ApiSearchTicket,
 } from '../../lib/api'
 import { formatDate } from '../../lib/format'
+import { isAdminRole } from '../../lib/roles'
 import { bulkTickets } from '../../lib/store'
 import type { Priority, TicketStatus } from '../../types'
 
@@ -111,7 +112,10 @@ export function StaffQueuePage() {
           return true
         })
         merged.sort((left, right) => left.sort - right.sort || left.title.localeCompare(right.title))
-        setCatalog(merged)
+        const visible = user?.role === 'agent'
+          ? merged.filter((queue) => ['open', 'mine'].includes(queue.id))
+          : merged
+        setCatalog(visible.length ? visible : merged)
       }
       if (optionsResult.status === 'fulfilled') setOptions(optionsResult.value)
     })
@@ -161,7 +165,7 @@ export function StaffQueuePage() {
     return () => { active = false }
   }, [queueId, dept, qParam, sortParam, dirParam, page, pageSize, refreshKey])
 
-  const columns = useMemo(() => (result?.columns.length ? result.columns : FALLBACK_COLUMNS), [result])
+  const columns = useMemo(() => (result?.columns?.length ? result.columns : FALLBACK_COLUMNS), [result])
   const departments = options?.departments ?? db.departments.map((department) => ({ id: department.id, name: department.name }))
   const assignableAgents = options?.agents ?? agents.map((agent) => ({ id: agent.id, name: agent.name, email: agent.email }))
   const activeQueue = catalog.find((queue) => queue.id === queueId)
@@ -220,7 +224,7 @@ export function StaffQueuePage() {
     setError('')
     void (async () => {
       try {
-        const exportColumns = result.columns.length ? result.columns : FALLBACK_COLUMNS
+        const exportColumns = result.columns?.length ? result.columns : FALLBACK_COLUMNS
         const criteria: ApiSearchCriterion[] = dept !== 'all' ? [{ field: 'department', operator: 'equals', value: dept }] : []
         const sort = sortParam ? { field: sortParam, direction: dirParam } : result.sort
         let rows = result.tickets
@@ -297,7 +301,7 @@ export function StaffQueuePage() {
             <button type="button" className={btnGhost} onClick={exportCsv} disabled={!result || result.tickets.length === 0 || exporting}>
               {exporting ? 'Exporting…' : 'Export CSV'}
             </button>
-            {user?.role === 'admin' ? <Link to="/scp/admin/queues" className={btnGhost}>Manage queues</Link> : null}
+            {isAdminRole(user?.role) ? <Link to="/scp/admin/queues" className={btnGhost}>Manage queues</Link> : null}
           </>
         }
       />

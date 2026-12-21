@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useDb } from '../hooks/useDb'
-import { adminNavItems, agentNav } from '../layouts/staffNav'
+import { adminGroupsForRole, agentGroupsForRole } from '../layouts/staffNav'
+import { isAdminRole, isStaffRole } from '../lib/roles'
 
 import { inputClass } from "./ui"
 export function CommandPalette() {
@@ -11,7 +12,7 @@ export function CommandPalette() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const db = useDb()
-  const staff = user?.role === 'agent' || user?.role === 'admin'
+  const staff = isStaffRole(user?.role)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -32,8 +33,8 @@ export function CommandPalette() {
       { label: 'Open a ticket', to: '/open' },
       { label: 'Check status', to: '/status' },
       { label: 'Knowledge base', to: '/kb' },
-      ...(staff ? agentNav.map((l) => ({ label: l.label, to: l.to })) : []),
-      ...(user?.role === 'admin' ? adminNavItems.map((l) => ({ label: `Admin · ${l.label}`, to: l.to })) : []),
+      ...(staff && !isAdminRole(user?.role) ? agentGroupsForRole(user?.role).flatMap((g) => g.items.map((l) => ({ label: l.label, to: l.to }))) : []),
+      ...(isAdminRole(user?.role) ? adminGroupsForRole(user?.role).flatMap((g) => g.items.map((l) => ({ label: `Admin · ${l.label}`, to: l.to }))) : []),
     ]
     const tickets = db.tickets
       .filter((t) => !query || `${t.number} ${t.subject}`.toLowerCase().includes(query))

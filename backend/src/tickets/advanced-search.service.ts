@@ -944,6 +944,16 @@ export class AdvancedSearchService {
 
   async options(staffId: number) {
     const bundle = await this.loadBundle('');
+    const scope = await this.staffTicketScope(staffId);
+    const scopedStaff = scope.isSuperadmin
+      ? bundle.staff
+      : bundle.staff.filter((row) => scope.deptIds.has(Number(row.dept_id)));
+    const scopedStaffIds = new Set(scopedStaff.map((row) => String(row.staff_id)));
+    const scopedTeamIds = new Set(
+      bundle.teamMembers
+        .filter((row) => scopedStaffIds.has(String(row.staff_id)))
+        .map((row) => String(row.team_id)),
+    );
     const savedSearches = bundle.queues
       .filter((queue) => Number(queue.staff_id || 0) === staffId || Number(queue.staff_id || 0) === 0)
       .map((queue) => this.savedSearchView(queue, bundle, staffId));
@@ -964,11 +974,11 @@ export class AdvancedSearchService {
         const row = bundle.statuses.find((status) => toStr(status.state || status.name).toLocaleLowerCase() === state);
         return { id: toStr(row?.id || ''), name: row?.name || state, state };
       }),
-      departments: bundle.departments.map((row) => ({ id: toStr(row.id), name: row.name })),
-      topics: bundle.topics.map((row) => ({ id: toStr(row.topic_id), name: row.topic, deptId: toStr(row.dept_id) })),
+      departments: (scope.isSuperadmin ? bundle.departments : bundle.departments.filter((row) => scope.deptIds.has(Number(row.id)))).map((row) => ({ id: toStr(row.id), name: row.name })),
+      topics: (scope.isSuperadmin ? bundle.topics : bundle.topics.filter((row) => scope.deptIds.has(Number(row.dept_id)))).map((row) => ({ id: toStr(row.topic_id), name: row.topic, deptId: toStr(row.dept_id) })),
       priorities: bundle.priorities.map((row) => toStr(row.priority).toLocaleLowerCase()),
-      agents: bundle.staff.map((row) => ({ id: toStr(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username || row.email || '', email: row.email || '' })),
-      teams: bundle.teams.map((row) => ({ id: toStr(row.team_id), name: row.name })),
+      agents: scopedStaff.map((row) => ({ id: toStr(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username || row.email || '', email: row.email || '' })),
+      teams: (scope.isSuperadmin ? bundle.teams : bundle.teams.filter((row) => scopedTeamIds.has(String(row.team_id)))).map((row) => ({ id: toStr(row.team_id), name: row.name })),
       slas: bundle.slas.map((row) => ({ id: toStr(row.id), name: row.name })),
       branches: bundle.branches.map((row) => ({ id: toStr(row.id), name: row.name })),
       organizations: [...bundle.organizations.values()].map((row) => ({ id: toStr(row.id), name: bundle.organizationCdata.get(toStr(row.id))?.name || row.name })),
@@ -990,7 +1000,44 @@ export class AdvancedSearchService {
     };
   }
 
+  /**
+   * Queue and advanced-search results use the same jurisdiction as the main
+   * ticket list. Without this filter an administrator could reach tickets from
+   * other departments through the queue API even though /tickets is scoped.
+   */
+  private async staffTicketScope(staffId: number) {
+    const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
+    if (!staff || !Number(staff.isactive)) throw new ForbiddenException('Active staff session required.');
+    const isSuperadmin = Boolean(Number(staff.issuperadmin));
+    const isAdmin = isSuperadmin || Boolean(Number(staff.isadmin));
+    const [deptAccess, teamMembers] = await Promise.all([
+      this.prisma.staffDeptAccess.findMany({ where: { staff_id: staffId } }),
+      this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) } }),
+    ]);
+    const deptIds = isAdmin
+      ? new Set<number>([Number(staff.dept_id)].filter(Boolean))
+      : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
+    return {
+      isSuperadmin,
+      deptIds,
+      teamIds: new Set<number>(teamMembers.map(member => Number(member.team_id))),
+      assignedOnly: !isAdmin && Boolean(Number(staff.assigned_only)),
+      staffId,
+    };
+  }
+
+  private ticketInScope(row: any, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
+    if (scope.isSuperadmin) return true;
+    const mine = Number(row.staff_id) === scope.staffId ||
+      (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
+    if (scope.assignedOnly) return mine;
+    // Agents see their own/team tickets plus unassigned tickets in their
+    // department (claimable). Unrelated department/help-topic tickets are hidden.
+    return mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
+  }
+
   private async searchWithBundle(input: any, bundle: SearchBundle, staffId: number) {
+    const scope = await this.staffTicketScope(staffId);
     let effectiveInput = input && typeof input === 'object' ? input : {};
     if (isSet(effectiveInput.savedSearchId)) {
       const queue = bundle.queues.find((row) => toStr(row.id) === toStr(effectiveInput.savedSearchId) && (Number(row.staff_id || 0) === staffId || Number(row.staff_id || 0) === 0));
@@ -1008,7 +1055,9 @@ export class AdvancedSearchService {
     const quickFilterField = isSet(effectiveInput.quickFilter) ? toStr(effectiveInput.quickFilter) : '';
     const quickFilterDefinition = quickFilterField ? bundle.fieldByPath.get(quickFilterField) : undefined;
 
-    let records = bundle.tickets.map((row) => this.buildRecord(row, bundle, keyword, staffId));
+    let records = bundle.tickets
+      .filter((row) => this.ticketInScope(row, scope))
+      .map((row) => this.buildRecord(row, bundle, keyword, staffId));
     if (terms.length) {
       if (quickFilterDefinition) {
         records = records.filter((record) => {

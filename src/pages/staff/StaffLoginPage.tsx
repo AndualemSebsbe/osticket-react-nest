@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useLogo } from '../../hooks/useLogo'
 import { useDb } from '../../hooks/useDb'
 import { hydratePublicBrandingFromApi } from '../../lib/store'
+import { isAdminRole, isStaffRole } from '../../lib/roles'
 import { ThemeToggle } from '../../components/ThemeToggle'
 
 function maskIdentifier(value: string) {
@@ -91,8 +92,8 @@ export function StaffLoginPage() {
   }, [])
 
   useEffect(() => {
-    if (!ready || !user || (user.role !== 'agent' && user.role !== 'admin')) return
-    navigate(user.role === 'admin' ? '/scp/admin' : '/scp', { replace: true })
+    if (!ready || !user || !isStaffRole(user.role)) return
+    navigate(isAdminRole(user.role) ? '/scp/admin' : '/scp', { replace: true })
   }, [navigate, ready, user])
 
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
@@ -135,7 +136,7 @@ export function StaffLoginPage() {
         return
       }
       console.info('[staff-login/ui] sign-in complete', { userId: result.user.id, role: result.user.role })
-      navigate(result.user.role === 'admin' ? '/scp/admin' : '/scp', { replace: true })
+      navigate(isAdminRole(result.user.role) ? '/scp/admin' : '/scp', { replace: true })
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Staff sign-in failed.'
       console.error('[staff-login/ui] submit handler threw', err)

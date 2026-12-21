@@ -468,7 +468,7 @@ export class NotificationsService {
           link: '/',
         });
       }
-      const admins = await this.prisma.staff.findMany({ where: { isactive: 1, isadmin: 1 }, select: { staff_id: true } });
+      const admins = await this.prisma.staff.findMany({ where: { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }, select: { staff_id: true } });
       for (const admin of admins) {
         entries.push({
           recipientType: 'staff',
