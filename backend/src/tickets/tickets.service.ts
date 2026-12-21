@@ -112,7 +112,11 @@ export class TicketsService {
     const rawState = String(status?.state || status?.name || 'open').toLowerCase();
     const statusState = ['open', 'pending', 'closed'].includes(rawState) ? rawState : 'open';
     const priorityName = (data?.priority || 'normal').toLowerCase();
-    const dueAt = row.duedate || row.est_duedate || null;
+    const calculatedEstDue = Number(row.sla_id) > 0 && sla && (Number(sla.flags) & 1) && Number(sla.grace_period || 0) > 0
+      ? await this.slaSchedule.estimateDueDate({ slaId: row.sla_id, start: row.created, departmentId: row.dept_id })
+      : null;
+    const estDueAt = calculatedEstDue ?? row.est_duedate ?? null;
+    const dueAt = row.duedate || estDueAt || null;
     const overdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(dueAt) && dueAt.getTime() <= Date.now());
     const accessHash = parse(thread?.extra).accessHash;
     let lockInfo: any = null;
@@ -140,7 +144,7 @@ export class TicketsService {
       lock: lockInfo, lockedBy: lockInfo?.staff_id ? String(lockInfo.staff_id) : undefined, lockedByName: lockInfo?.staff_name || undefined, lockExpires: lockInfo?.expire,
       dueAt: dueAt ? dueAt.toISOString() : undefined,
       duedate: row.duedate ? row.duedate.toISOString() : undefined,
-      estDueAt: row.est_duedate ? row.est_duedate.toISOString() : undefined,
+      estDueAt: estDueAt ? estDueAt.toISOString() : undefined,
       slaId: String(row.sla_id || 0), slaName: sla?.name || '',
       messages: entries.map(e => {
         const attached = files.filter(f => f.entryId === String(e.id));

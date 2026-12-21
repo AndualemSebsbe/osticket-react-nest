@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
+import { Clock } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { EmptyState, TicketThread } from '../../components/TicketThread'
@@ -44,6 +45,55 @@ function toDateTimeLocal(value?: string) {
   if (Number.isNaN(date.getTime())) return ''
   const pad = (part: number) => String(part).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function formatSlaCountdown(deadlineMs: number, nowMs: number) {
+  const diffMs = deadlineMs - nowMs
+  const overdue = diffMs < 0
+  const totalMinutes = overdue
+    ? Math.floor(Math.abs(diffMs) / 60000)
+    : Math.ceil(diffMs / 60000)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  const formatted = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+  return {
+    text: overdue && totalMinutes > 0 ? `-${formatted}` : formatted,
+    overdue,
+    soon: !overdue && diffMs <= 60 * 60 * 1000,
+  }
+}
+
+function SlaCountdown({ deadline, label }: { deadline: string; label: string }) {
+  const deadlineMs = new Date(deadline).getTime()
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    setNowMs(Date.now())
+    if (Number.isNaN(deadlineMs)) return
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [deadlineMs])
+
+  if (Number.isNaN(deadlineMs)) return null
+
+  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs)
+  const toneClass = overdue
+    ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
+    : soon
+      ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200'
+      : 'border-line bg-surface text-ink-700'
+  const tooltip = `${label}: ${formatDate(deadline)}${overdue ? ' (overdue)' : ''}`
+
+  return (
+    <span
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums sm:min-h-0 ${toneClass}`}
+      title={tooltip}
+      aria-label={`${label} countdown ${text}${overdue ? ' overdue' : ''}`}
+    >
+      <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {text}
+    </span>
+  )
 }
 
 export function StaffTicketPage() {
@@ -146,6 +196,15 @@ export function StaffTicketPage() {
   const linkedTasks = tasksForTicket(current.id)
   const locker = current.lockedBy ? db.users.find((u) => u.id === current.lockedBy) : undefined
   const lockedByOther = current.lockedBy && current.lockedBy !== actor.id
+  const assignedSla = current.slaId && current.slaId !== '0'
+    ? ticketOptions.slas.find((sla) => sla.id === current.slaId) ?? db.slas.find((sla) => sla.id === current.slaId)
+    : undefined
+  const createdMs = new Date(current.createdAt).getTime()
+  const gracePeriodDeadline = assignedSla && assignedSla.graceHours > 0 && !Number.isNaN(createdMs)
+    ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
+    : undefined
+  const effectiveSlaDeadline = gracePeriodDeadline || current.estDueAt
+  const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
 
   async function onReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -350,7 +409,7 @@ export function StaffTicketPage() {
           This ticket is locked by {locker?.name}. You can still view it, but be careful editing concurrently.
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={btnGhost} onClick={() => printTicket(current, thread, db)}>
           Print
         </button>
@@ -376,6 +435,7 @@ export function StaffTicketPage() {
         <button type="button" className={`${btnGhost} text-rose-600`} onClick={onDelete}>
           Delete
         </button>
+        {slaDeadline ? <SlaCountdown deadline={slaDeadline} label="SLA deadline" /> : null}
       </div>
       {showMerge ? (
         <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
@@ -595,8 +655,8 @@ export function StaffTicketPage() {
                 }}
               />
               {dueSaving ? <span className="mt-1 block text-xs text-ink-400">Saving due date…</span> : null}
-              {current.estDueAt ? (
-                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(current.estDueAt)}</span>
+              {effectiveSlaDeadline ? (
+                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(effectiveSlaDeadline)}</span>
               ) : null}
               {current.duedate ? (
                 <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>

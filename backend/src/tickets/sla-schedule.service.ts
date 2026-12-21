@@ -403,4 +403,50 @@ export class SlaScheduleService implements OnModuleInit {
     }
     return rows.length;
   }
+
+  /**
+   * Recalculates est_duedate (and overdue state) for all non-closed tickets
+   * assigned to the given SLA plan, e.g. after the plan's grace period,
+   * schedule, or active status changes.
+   */
+  async recalculateDueDatesForSla(slaId: unknown) {
+    const id = this.positiveId(slaId);
+    if (!id) return 0;
+    const statuses = await this.prisma.ticketStatus.findMany({ select: { id: true, state: true, name: true } });
+    const openStatusIds = statuses
+      .filter((status) => String(status.state || status.name || '').toLowerCase() !== 'closed')
+      .map((status) => status.id);
+    if (!openStatusIds.length) return 0;
+
+    const rows = await this.prisma.ticket.findMany({
+      where: {
+        sla_id: BigInt(id),
+        status_id: { in: openStatusIds },
+        closed: null,
+      },
+      select: { ticket_id: true, dept_id: true, created: true, duedate: true, est_duedate: true, isoverdue: true },
+    });
+
+    const now = new Date();
+    let updated = 0;
+    for (const row of rows) {
+      const estimated = await this.estimateDueDate({
+        slaId: id,
+        start: row.created,
+        departmentId: row.dept_id,
+      });
+      const effectiveDue = row.duedate || estimated;
+      const nextOverdue = effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
+      const prevTime = row.est_duedate ? row.est_duedate.getTime() : null;
+      const nextTime = estimated ? estimated.getTime() : null;
+      if (prevTime !== nextTime || Number(row.isoverdue || 0) !== nextOverdue) {
+        await this.prisma.ticket.update({
+          where: { ticket_id: row.ticket_id },
+          data: { est_duedate: estimated, isoverdue: nextOverdue, updated: now },
+        });
+        updated += 1;
+      }
+    }
+    return updated;
+  }
 }
