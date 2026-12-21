@@ -54,7 +54,73 @@ export function RichTextEditor({
   const [showVideoModal, setShowVideoModal] = useState(false)
   const [videoUrl, setVideoUrl] = useState('')
   const [isEmpty, setIsEmpty] = useState(!value || value === '<p><br></p>' || value === '<br>')
+  const [activeFormats, setActiveFormats] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    unorderedList: false,
+    orderedList: false,
+    block: '',
+  })
   const savedSelectionRef = useRef<Range | null>(null)
+
+  function updateActiveFormats() {
+    const editor = editorRef.current
+    if (!editor || isHtmlMode) return
+    const sel = window.getSelection()
+    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
+      return
+    }
+    try {
+      const rawBlock = document.queryCommandValue('formatBlock') || ''
+      setActiveFormats({
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+        strikeThrough: document.queryCommandState('strikeThrough'),
+        unorderedList: document.queryCommandState('insertUnorderedList'),
+        orderedList: document.queryCommandState('insertOrderedList'),
+        block: rawBlock.replace(/[<>]/g, '').toLowerCase(),
+      })
+    } catch {
+      // Ignore queryCommand errors in unsupported environments
+    }
+  }
+
+  useEffect(() => {
+    const onSelectionChange = () => updateActiveFormats()
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [isHtmlMode])
+
+  function placeCaretInside(node: Node) {
+    const sel = window.getSelection()
+    if (!sel) return
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    range.collapse(true)
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }
+
+  function ensureFocusAndSelection() {
+    const editor = editorRef.current
+    if (!editor) return null
+    editor.focus()
+    const sel = window.getSelection()
+    if (!sel) return editor
+    const hasInsideRange =
+      sel.rangeCount > 0 && editor.contains(sel.getRangeAt(0).commonAncestorContainer)
+    if (!hasInsideRange) {
+      const range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+    return editor
+  }
 
   // Synchronize external value into editor without resetting cursor position
   useEffect(() => {
@@ -99,14 +165,57 @@ export function RichTextEditor({
 
   function exec(command: string, arg: string | undefined = undefined) {
     if (disabled || isHtmlMode) return
-    editorRef.current?.focus()
-    document.execCommand(command, false, arg)
+    const editor = ensureFocusAndSelection()
+    if (!editor) return
+    const ok = document.execCommand(command, false, arg)
+    if (!ok && (command === 'insertUnorderedList' || command === 'insertOrderedList')) {
+      const listTag = command === 'insertUnorderedList' ? 'ul' : 'ol'
+      const list = document.createElement(listTag)
+      const li = document.createElement('li')
+      li.appendChild(document.createElement('br'))
+      list.appendChild(li)
+      editor.innerHTML = ''
+      editor.appendChild(list)
+      placeCaretInside(li)
+    }
     handleContentChange()
+    updateActiveFormats()
   }
 
-  // Format selection as heading or paragraph
+  // Format selection as heading, blockquote, code block, or paragraph
   function formatBlock(tag: string) {
-    exec('formatBlock', tag)
+    if (disabled || isHtmlMode) return
+    const editor = ensureFocusAndSelection()
+    if (!editor) return
+    const target = tag.replace(/[<>]/g, '').toLowerCase()
+    const rawCurrent = document.queryCommandValue('formatBlock') || ''
+    const current = rawCurrent.replace(/[<>]/g, '').toLowerCase()
+    const nextTag = current === target && target !== 'p' ? 'p' : target
+
+    const normalizedHtml = editor.innerHTML.trim()
+    if (!normalizedHtml || normalizedHtml === '<br>') {
+      const block = document.createElement(nextTag)
+      block.appendChild(document.createElement('br'))
+      editor.innerHTML = ''
+      editor.appendChild(block)
+      placeCaretInside(block)
+      handleContentChange()
+      updateActiveFormats()
+      return
+    }
+
+    const ok = document.execCommand('formatBlock', false, `<${nextTag}>`)
+    if (!ok) {
+      document.execCommand('formatBlock', false, nextTag)
+    }
+    handleContentChange()
+    updateActiveFormats()
+  }
+
+  function toolbarBtnClass(isActive: boolean) {
+    return isActive
+      ? 'rounded p-1.5 bg-brand-100 text-brand-700 dark:bg-brand-900/50 dark:text-brand-300'
+      : 'rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white'
   }
 
   // Insert Hyperlink
@@ -212,32 +321,40 @@ export function RichTextEditor({
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('bold')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
+            aria-pressed={activeFormats.bold}
+            className={toolbarBtnClass(activeFormats.bold)}
             title="Bold (Ctrl+B)"
           >
             <Bold className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('italic')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
+            aria-pressed={activeFormats.italic}
+            className={toolbarBtnClass(activeFormats.italic)}
             title="Italic (Ctrl+I)"
           >
             <Italic className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('underline')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
+            aria-pressed={activeFormats.underline}
+            className={toolbarBtnClass(activeFormats.underline)}
             title="Underline (Ctrl+U)"
           >
             <Underline className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('strikeThrough')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
+            aria-pressed={activeFormats.strikeThrough}
+            className={toolbarBtnClass(activeFormats.strikeThrough)}
             title="Strikethrough"
           >
             <Strikethrough className="h-4 w-4" />
@@ -248,24 +365,30 @@ export function RichTextEditor({
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h1>')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.block === 'h1'}
+            className={toolbarBtnClass(activeFormats.block === 'h1')}
             title="Heading 1"
           >
             <Heading1 className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h2>')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.block === 'h2'}
+            className={toolbarBtnClass(activeFormats.block === 'h2')}
             title="Heading 2"
           >
             <Heading2 className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h3>')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.block === 'h3'}
+            className={toolbarBtnClass(activeFormats.block === 'h3')}
             title="Heading 3"
           >
             <Heading3 className="h-4 w-4" />
@@ -276,32 +399,40 @@ export function RichTextEditor({
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('insertUnorderedList')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.unorderedList}
+            className={toolbarBtnClass(activeFormats.unorderedList)}
             title="Bulleted List"
           >
             <List className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('insertOrderedList')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.orderedList}
+            className={toolbarBtnClass(activeFormats.orderedList)}
             title="Numbered List"
           >
             <ListOrdered className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<blockquote>')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.block === 'blockquote'}
+            className={toolbarBtnClass(activeFormats.block === 'blockquote')}
             title="Blockquote"
           >
             <Quote className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<pre>')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            aria-pressed={activeFormats.block === 'pre'}
+            className={toolbarBtnClass(activeFormats.block === 'pre')}
             title="Code Block"
           >
             <Code className="h-4 w-4" />
@@ -312,24 +443,27 @@ export function RichTextEditor({
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyLeft')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
             title="Align Left"
           >
             <AlignLeft className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyCenter')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
             title="Align Center"
           >
             <AlignCenter className="h-4 w-4" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyRight')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
             title="Align Right"
           >
             <AlignRight className="h-4 w-4" />
@@ -344,15 +478,16 @@ export function RichTextEditor({
               saveSelection()
               setShowLinkModal(true)
             }}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
             title="Attach Hyperlink"
           >
             <Link2 className="h-4 w-4 text-brand-600 dark:text-brand-400" />
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('unlink')}
-            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900"
+            className="rounded p-1.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 hover:text-ink-900 dark:hover:text-white"
             title="Remove Hyperlink"
           >
             <Unlink className="h-4 w-4" />
@@ -428,6 +563,8 @@ export function RichTextEditor({
             ref={editorRef}
             contentEditable={!disabled}
             onInput={handleContentChange}
+            onKeyUp={updateActiveFormats}
+            onMouseUp={updateActiveFormats}
             onBlur={handleContentChange}
             className={`w-full p-4 text-sm text-ink-800 dark:text-slate-100 outline-none leading-relaxed prose dark:prose-invert max-w-none ${minHeight}`}
             style={{ minHeight: '180px' }}
