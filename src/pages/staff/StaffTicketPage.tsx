@@ -12,6 +12,7 @@ import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
 import { useDb } from '../../hooks/useDb'
 import { listApiBranches, updateApiTicket, updateApiTicketBranch } from '../../lib/api'
 import { formatDate } from '../../lib/format'
+import { isAdminRole } from '../../lib/roles'
 import { printTicket } from '../../lib/printTicket'
 import {
   acquireTicketLock,
@@ -223,7 +224,12 @@ export function StaffTicketPage() {
     try {
       if (/^\d+$/.test(current.id)) await updateApiTicket(current.number, { assigneeEmail: assignee?.email ?? '' })
       setTicketAssignee(current.id, assigneeId || undefined, assignee?.name, actor)
-      setToast(assignee ? 'Ticket assigned.' : 'Ticket released.')
+      if (assignee && isAdminRole(actor.role)) {
+        setShowCollaborators(true)
+        setToast('Ticket assigned. Add collaborators for this agent now.')
+      } else {
+        setToast(assignee ? 'Ticket assigned.' : 'Ticket released.')
+      }
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Could not assign the ticket.')
     } finally { setAssigneeSaving(false) }
@@ -623,14 +629,15 @@ export function StaffTicketPage() {
                 }}
               />
             </label>
-            <div className="mt-4"><button type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</button></div>
+            {isAdminRole(actor.role) ? <p className="mt-3 text-xs text-ink-500">Add collaborators when assigning a ticket to one of your agents.</p> : null}
+            {isAdminRole(actor.role) ? <div className="mt-4"><button type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</button></div> : null}
             {owner ? (
               <Link to={`/scp/users/${owner.id}`} className="mt-4 inline-block text-brand-600">
                 View user profile
               </Link>
             ) : null}
           </section>
-          {db.settings.tasksEnabled ? (
+          {db.settings.tasksEnabled && isAdminRole(actor.role) ? (
             <section className="rounded-2xl border border-line bg-surface p-4 text-sm">
               <h2 className="font-semibold">Tasks</h2>
               <ul className="mt-2 space-y-1">

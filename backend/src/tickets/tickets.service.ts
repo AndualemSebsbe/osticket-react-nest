@@ -155,9 +155,52 @@ export class TicketsService {
     };
   }
 
-  async listApi() {
-    const rows = await this.prisma.ticket.findMany({ orderBy: { updated: 'desc' }, take: 1000 });
+  async listApi(staffId?: number) {
+    let rows = await this.prisma.ticket.findMany({ orderBy: { updated: 'desc' }, take: 1000 });
+    if (typeof staffId === 'number') {
+      const scope = await this.ticketScope(staffId);
+      if (!scope.isSuperadmin) {
+        rows = rows.filter(row => {
+          const mine = Number(row.staff_id) === scope.staffId ||
+            (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
+          if (scope.assignedOnly) return mine;
+          // Agents see tickets related to them, plus unassigned tickets in their
+          // department that they can claim. Tickets outside their jurisdiction
+          // (including other departments / unrelated help topics) are hidden.
+          return mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
+        });
+      }
+    }
     return Promise.all(rows.map(async t => { const v=await this.view(t); const {accessHash,...safe}=v; return safe; }));
+  }
+
+  private async ticketScope(staffId: number) {
+    const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
+    if (!staff || !Number(staff.isactive)) throw new UnauthorizedException('Active staff session required.');
+    const isSuperadmin = Boolean(Number(staff.issuperadmin));
+    const isAdmin = isSuperadmin || Boolean(Number(staff.isadmin));
+    const deptAccess = await this.prisma.staffDeptAccess.findMany({ where: { staff_id: staffId } });
+    const teamMembers = await this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) } });
+    // Administrators are fixed to the department assigned by the superadmin.
+    const deptIds = isAdmin
+      ? new Set<number>([Number(staff.dept_id)].filter(Boolean))
+      : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
+    const teamIds = new Set<number>(teamMembers.map(member => Number(member.team_id)));
+    // Administrators see every ticket in their department, even when the
+    // account has the agent-only assigned-tickets preference set.
+    return { isSuperadmin, isAdmin, deptIds, teamIds, assignedOnly: !isAdmin && Boolean(Number(staff.assigned_only)), staffId };
+  }
+
+  async assertStaffTicketAccess(number: string, staffId: number) {
+    const { row } = await this.get(number);
+    const scope = await this.ticketScope(staffId);
+    if (scope.isSuperadmin) return;
+    const mine = Number(row.staff_id) === scope.staffId || (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
+    const allowed = scope.assignedOnly
+      ? mine
+      : mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
+    if (!allowed) throw new ForbiddenException('That ticket is outside your department jurisdiction.');
+    return row;
   }
 
   async queueDefinitions() {
@@ -291,13 +334,16 @@ export class TicketsService {
     return byState;
   }
 
-  async getForStaff(number: string) {
+  async getForStaff(number: string, staffId?: number) {
+    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
     const { view } = await this.get(number);
     const { accessHash: _accessHash, ...ticket } = view;
     return { ticket, messages: ticket.messages.map(message => ({ ...message, ticketNumber: ticket.number })) };
   }
 
   async merge(primaryNumber: string, secondaryNumber: string, staffId: number, staffName: string) {
+    await this.assertStaffTicketAccess(primaryNumber, staffId);
+    await this.assertStaffTicketAccess(secondaryNumber, staffId);
     const { row: primary } = await this.get(primaryNumber);
     const { row: secondary } = await this.get(secondaryNumber);
     if (primary.ticket_id === secondary.ticket_id) throw new BadRequestException('Select a different ticket number to merge.');
@@ -331,6 +377,7 @@ export class TicketsService {
   }
 
   async acquireLock(number: string, staffId: number) {
+    await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
     const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
     if (!staff) throw new ForbiddenException('Active staff account required.');
@@ -354,6 +401,7 @@ export class TicketsService {
   }
 
   async releaseLock(number: string, staffId: number, isAdmin = false) {
+    await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
     if (!row.lock_id) return { released: false, ticket: await this.view(row) };
     const lock = await this.prisma.lock.findUnique({ where: { lock_id: Number(row.lock_id) } });
@@ -648,6 +696,7 @@ export class TicketsService {
     const actor = session ? await this.prisma.userEmail.findFirst({ where: { address: { equals: session.email, mode: 'insensitive' } } }) : null;
     const staffRow = session ? await this.prisma.staff.findFirst({ where: { email: { equals: session.email, mode: 'insensitive' }, isactive: 1 } }) : null;
     const staffExtra = parse(staffRow?.extra), staff = Boolean(staffRow && Number(staffExtra.authVersion || 0) === session?.sessionVersion);
+    if (staff && staffRow) await this.assertStaffTicketAccess(number, staffRow.staff_id);
     const actorAccount = actor ? await this.prisma.userAccount.findUnique({ where: { user_id: actor.user_id } }) : null;
     const clientExtra = parse(actorAccount?.extra);
     const verification = actor ? await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_user_verification', key: session?.email.toLowerCase() || '' } } }) : null;
@@ -736,6 +785,8 @@ export class TicketsService {
   }
 
   async update(number: string, input: any, actorStaffId?: number) {
+    if (typeof actorStaffId === 'number') await this.assertStaffTicketAccess(number, actorStaffId);
+    const scope = typeof actorStaffId === 'number' ? await this.ticketScope(actorStaffId) : null;
     const { row, view: before } = await this.get(number);
     const now = new Date();
     const ticketUpdate: any = { updated: now };
@@ -782,6 +833,12 @@ export class TicketsService {
     if (input.assigneeEmail !== undefined) {
       const staff = input.assigneeEmail ? await this.prisma.staff.findFirst({ where: { email: { equals: String(input.assigneeEmail), mode: 'insensitive' }, isactive: 1 } }) : null;
       if (input.assigneeEmail && !staff) throw new BadRequestException('Choose an active agent or administrator.');
+      if (staff && Number(staff.isadmin) && !scope?.isSuperadmin) {
+        throw new ForbiddenException('Only an agent in your department can be assigned this ticket.');
+      }
+      if (staff && scope && !scope.isSuperadmin && !scope.deptIds.has(Number(staff.dept_id))) {
+        throw new ForbiddenException('That agent is outside your department jurisdiction.');
+      }
       ticketUpdate.staff_id = BigInt(staff?.staff_id || 0);
       if (staff && BigInt(staff.staff_id) !== row.staff_id) {
         eventsToCreate.push({ event_id: 4n, staff_id: BigInt(staff.staff_id) });
@@ -806,6 +863,9 @@ export class TicketsService {
     if (input.department !== undefined) {
       const d = await this.prisma.department.findFirst({ where: { name: { equals: String(input.department), mode: 'insensitive' } } });
       if (!d) throw new BadRequestException('Choose a valid department.');
+      if (scope && !scope.isSuperadmin && !scope.deptIds.has(Number(d.id))) {
+        throw new ForbiddenException('You cannot move a ticket outside your department jurisdiction.');
+      }
       ticketUpdate.dept_id = d.id;
       if (d.id !== row.dept_id) {
         eventsToCreate.push({ event_id: 6n, dept_id: d.id });
@@ -957,7 +1017,8 @@ export class TicketsService {
     return { ticket: updatedView };
   }
 
-  async banEmail(number: string) {
+  async banEmail(number: string, staffId?: number) {
+    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
     const { view } = await this.get(number);
     const email = view.requesterEmail.toLowerCase();
     if (!email) throw new NotFoundException('Ticket requester email was not found.');
@@ -981,6 +1042,7 @@ export class TicketsService {
     if (!actor || !/^\d+$/.test(String(actor.staffId ?? '')) || Number(actor.staffId) <= 0) {
       throw new BadRequestException('Deleting a ticket requires an authenticated staff actor.');
     }
+    await this.assertStaffTicketAccess(number, Number(actor.staffId));
     const row = await this.prisma.ticket.findFirst({ where: { OR: [{ number }, ...(/^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : [])] } });
     if (!row) throw new NotFoundException('Ticket not found.');
     const [cdata, requesterEmailRow, requester, department, status] = await Promise.all([
@@ -1083,7 +1145,8 @@ export class TicketsService {
     return { deleted: true };
   }
 
-  async setCollaborators(number: string, raw: any[]) {
+  async setCollaborators(number: string, raw: any[], staffId?: number) {
+    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
     const requester = (await this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }))?.address.toLowerCase() || '';
     const unique = new Map<string, { name: string; email: string; active: boolean }>();
@@ -1118,7 +1181,8 @@ export class TicketsService {
     return { collaborators: [...unique.values()] };
   }
 
-  async setBranch(number: string, branchId: string) {
+  async setBranch(number: string, branchId: string, staffId?: number) {
+    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
     const branch = branchId ? await this.prisma.branch.findFirst({ where: { id: bi(branchId), active: 1 } }) : null;
     if (branchId && !branch) throw new BadRequestException('Selected branch is unavailable.');

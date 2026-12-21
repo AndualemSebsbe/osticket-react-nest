@@ -1,9 +1,9 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyslogLogTypeEnum } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
 import { ApiSecurityService } from '../common/api-security.service';
-import { IMMUTABLE_SYSTEM_LOG_LOGGERS, isImmutableSystemLog } from '../common/audit-log.constants';
+import { isImmutableSystemLog } from '../common/audit-log.constants';
 
 const CORE = 'core';
 
@@ -44,6 +44,8 @@ function formatType(type: SyslogLogTypeEnum): 'Error' | 'Warning' | 'Debug' {
   if (type === SyslogLogTypeEnum.WARNING) return 'Warning';
   return 'Debug';
 }
+
+type LogScope = { mode: 'all' } | { mode: 'staff'; staffId: number } | { mode: 'dept'; deptIds: Set<number> };
 
 @Injectable()
 export class SystemLogsService {
@@ -92,118 +94,35 @@ export class SystemLogsService {
         reason: 'Active staff session required.',
       };
     }
-    const isAdmin = account.role === 'admin';
-    if (!isAdmin) {
-      // Log unauthorized attempt in syslog if possible
-      try {
-        await this.prisma.syslog.create({
-          data: {
-            log_type: SyslogLogTypeEnum.WARNING,
-            title: `Unauthorized System Logs Access Attempt`,
-            log: `Agent ${account.user.name} (${account.user.email}) attempted to access System Logs without Administrator role.`,
-            logger: 'security.auth',
-            ip_address: '127.0.0.1',
-            created: new Date(),
-            updated: new Date(),
-          },
-        });
-      } catch {
-        // ignore logging error
-      }
-      if (throwOnUnauthorized) {
-        throw new ForbiddenException('Access denied: Administrator privileges required to access System Logs.');
-      }
-      return {
-        authorized: false,
-        role: account.role,
-        isAdmin: false,
-        username: account.user.name,
-        email: account.user.email,
-        deptId: account.user.deptId,
-        canView: false,
-        canDelete: false,
-        canPurge: false,
-        canConfigure: false,
-        reason: 'Staff account has Agent role. Administrator status is required to access System Logs.',
-      };
-    }
+    // Every staff tier can view the transparent System Logs; none can change them.
+    const isAdmin = account.role === 'admin' || account.role === 'superadmin';
 
     return {
       authorized: true,
       role: account.role,
-      isAdmin: true,
+      isAdmin,
       username: account.user.name,
       email: account.user.email,
       deptId: account.user.deptId,
       canView: true,
-      canDelete: true,
-      canPurge: true,
-      canConfigure: true,
+      canDelete: false,
+      canPurge: false,
+      canConfigure: false,
     };
-  }
-
-  /**
-   * Ensure initial sample logs exist if the table is completely fresh.
-   */
-  private async ensureInitialLogs() {
-    const count = await this.prisma.syslog.count();
-    if (count > 0) return;
-
-    const now = new Date();
-    const oneHourAgo = new Date(now.getTime() - 3600000);
-    const threeHoursAgo = new Date(now.getTime() - 10800000);
-    const oneDayAgo = new Date(now.getTime() - 86400000);
-
-    await this.prisma.syslog.createMany({
-      data: [
-        {
-          log_type: SyslogLogTypeEnum.DEBUG,
-          title: 'System Startup: Database connection pool initialized',
-          log: 'PostgreSQL connection established successfully. Connection pool capacity: 10 connections.\nosTicket compatibility schema verified.',
-          logger: 'core.system',
-          ip_address: '127.0.0.1',
-          created: oneDayAgo,
-          updated: oneDayAgo,
-        },
-        {
-          log_type: SyslogLogTypeEnum.WARNING,
-          title: 'Cron Job: Mail fetch task skipped due to idle status',
-          log: 'Cron job #42 (mail_fetch) reported no incoming POP3/IMAP accounts configured in active polling mode.\nStatus: IDLE\nCheck Admin Panel > Emails for configuration.',
-          logger: 'cron.mail',
-          ip_address: '127.0.0.1',
-          created: threeHoursAgo,
-          updated: threeHoursAgo,
-        },
-        {
-          log_type: SyslogLogTypeEnum.DEBUG,
-          title: 'API Authentication: Token validation completed',
-          log: 'Admin staff session verified. Permissions: Full Administrator Access.\nInterface: React Admin Panel\nEndpoint: /api/v1/dashboard/overview',
-          logger: 'auth.api',
-          ip_address: '127.0.0.1',
-          created: oneHourAgo,
-          updated: oneHourAgo,
-        },
-      ],
-    });
   }
 
   /**
    * Retrieve list of logs with filtering, sorting, pagination, and system log configuration.
    */
-  async listLogs(params: SystemLogsFilterParams) {
-    await this.ensureInitialLogs();
-
+  async listLogs(params: SystemLogsFilterParams, token?: string) {
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(params.limit) || 25));
-    const skip = (page - 1) * limit;
 
     const typeEnum = normalizeType(params.type);
     const where: any = {};
-
     if (typeEnum) {
       where.log_type = typeEnum;
     }
-
     if (params.startDate || params.endDate) {
       where.created = {};
       if (params.startDate) {
@@ -214,16 +133,12 @@ export class SystemLogsService {
       }
       if (params.endDate) {
         const end = new Date(params.endDate);
-        if (!isNaN(end.getTime())) {
-          // If date has no explicit time, default to end of that day
-          if (params.endDate.length <= 10) {
-            end.setHours(23, 59, 59, 999);
-          }
-          where.created.lte = end;
+        if (params.endDate.length <= 10) {
+          end.setHours(23, 59, 59, 999);
         }
+        where.created.lte = end;
       }
     }
-
     if (params.search && params.search.trim()) {
       const q = params.search.trim();
       where.OR = [
@@ -236,7 +151,6 @@ export class SystemLogsService {
 
     const sortField = (params.sort || 'date').toLowerCase();
     const sortOrder = (params.order || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
-
     let orderBy: any = { created: sortOrder };
     if (sortField === 'title') {
       orderBy = { title: sortOrder };
@@ -250,42 +164,30 @@ export class SystemLogsService {
       orderBy = { logger: sortOrder };
     }
 
-    const [total, rows, countsGroup, configRows] = await Promise.all([
-      this.prisma.syslog.count({ where }),
-      this.prisma.syslog.findMany({
-        where,
-        orderBy,
-        skip,
-        take: limit,
-      }),
-      this.prisma.syslog.groupBy({
-        by: ['log_type'],
-        _count: { _all: true },
-      }),
-      this.prisma.config.findMany({
-        where: {
-          namespace: CORE,
-          key: { in: ['log_level', 'log_graceperiod', 'max_page_size'] },
-        },
-      }),
-    ]);
+    const rows = await this.prisma.syslog.findMany({ where, orderBy });
+    const scope = await this.resolveLogScope(token);
+    const scopedRows = await this.filterLogsByScope(rows, scope);
+    const total = scopedRows.length;
+    const configRows = await this.prisma.config.findMany({
+      where: {
+        namespace: CORE,
+        key: { in: ['log_level', 'log_graceperiod', 'max_page_size'] },
+      },
+    });
 
     const counts = {
-      total: 0,
+      total: scopedRows.length,
       error: 0,
       warning: 0,
       debug: 0,
     };
-
-    for (const group of countsGroup) {
-      const count = group._count._all;
-      counts.total += count;
-      if (group.log_type === SyslogLogTypeEnum.ERROR) counts.error = count;
-      if (group.log_type === SyslogLogTypeEnum.WARNING) counts.warning = count;
-      if (group.log_type === SyslogLogTypeEnum.DEBUG) counts.debug = count;
+    for (const row of scopedRows) {
+      if (row.log_type === SyslogLogTypeEnum.ERROR) counts.error += 1;
+      if (row.log_type === SyslogLogTypeEnum.WARNING) counts.warning += 1;
+      if (row.log_type === SyslogLogTypeEnum.DEBUG) counts.debug += 1;
     }
 
-    const configMap = new Map(configRows.map(c => [c.key, c.value]));
+    const configMap = new Map(configRows.map((c) => [c.key, c.value]));
     const rawLogLevel = configMap.get('log_level') || '2';
     const rawGrace = configMap.get('log_graceperiod') || '12';
 
@@ -294,7 +196,10 @@ export class SystemLogsService {
     else if (rawLogLevel === '1') logLevelText = 'error';
     else if (rawLogLevel === '3') logLevelText = 'debug';
 
-    const logs: SerializedSyslog[] = rows.map(row => ({
+    const start = (page - 1) * limit;
+    const pageRows = scopedRows.slice(start, start + limit);
+
+    const logs: SerializedSyslog[] = pageRows.map((row) => ({
       id: String(row.log_id),
       type: formatType(row.log_type),
       title: row.title,
@@ -321,16 +226,77 @@ export class SystemLogsService {
     };
   }
 
-  /**
-   * Get single log details by ID.
-   */
-  async getLog(id: string) {
+  private async resolveLogScope(token?: string): Promise<LogScope> {
+    if (!token) throw new ForbiddenException('Access denied: Authentication session required.');
+    const auth = await this.checkAdminAuthorization(token);
+    if (!auth.authorized) throw new ForbiddenException('Access denied: Active staff session required.');
+    if (auth.role === 'superadmin') return { mode: 'all' as const };
+    const staff = await this.prisma.staff.findFirst({ where: { email: auth.email } });
+    if (!staff || !Number(staff.isactive)) throw new NotFoundException('Staff account not found.');
+    if (auth.role === 'agent') return { mode: 'staff' as const, staffId: Number(staff.staff_id) };
+    // Administrators only see activity from the department assigned to them.
+    const deptIds = new Set<number>([Number(staff.dept_id)].filter(Boolean));
+    return { mode: 'dept' as const, deptIds };
+  }
+
+  private async allowedLogStaffIds(scope: LogScope) {
+    if (scope.mode === 'all') return null;
+    if (scope.mode === 'staff') return new Set<number>([scope.staffId]);
+    const staff = await this.prisma.staff.findMany({
+      where: { dept_id: { in: Array.from(scope.deptIds) } },
+      select: { staff_id: true },
+    });
+    return new Set<number>(staff.map(row => Number(row.staff_id)));
+  }
+
+  private resolveLogStaffId(row: any, staffByEmailOrUsername: Map<string, any>) {
+    if (row.logger) {
+      const staff = staffByEmailOrUsername.get(String(row.logger).toLowerCase());
+      if (staff) return Number(staff.staff_id);
+    }
+    const idMatch = String(row.log || '').match(/Staff ID:\s*(\d+)/);
+    if (idMatch) return Number(idMatch[1]);
+    const emailMatch = String(row.log || '').match(/Staff:.*?\(([^)]+)\)/);
+    if (emailMatch) {
+      const staff = staffByEmailOrUsername.get(emailMatch[1].trim().toLowerCase());
+      if (staff) return Number(staff.staff_id);
+    }
+    return null;
+  }
+
+  private async filterLogsByScope(rows: any[], scope: LogScope) {
+    if (scope.mode === 'all') return rows;
+    const staffByEmailOrUsername = new Map<string, any>();
+    for (const staff of await this.prisma.staff.findMany()) {
+      staffByEmailOrUsername.set(String(staff.email || '').toLowerCase(), staff);
+      staffByEmailOrUsername.set(String(staff.username || '').toLowerCase(), staff);
+    }
+    const allowed = await this.allowedLogStaffIds(scope);
+    return rows.filter((row) => {
+      const staffId = this.resolveLogStaffId(row, staffByEmailOrUsername);
+      return staffId !== null && allowed !== null && allowed.has(staffId);
+    });
+  }
+  async getLog(id: string, token?: string) {
     const logId = BigInt(id);
     const row = await this.prisma.syslog.findUnique({
       where: { log_id: logId },
     });
     if (!row) {
       throw new NotFoundException(`System log entry #${id} not found.`);
+    }
+    const scope = await this.resolveLogScope(token);
+    const allowed = await this.allowedLogStaffIds(scope);
+    if (allowed !== null) {
+      const staffByEmailOrUsername = new Map<string, any>();
+      for (const staff of await this.prisma.staff.findMany()) {
+        staffByEmailOrUsername.set(String(staff.email || '').toLowerCase(), staff);
+        staffByEmailOrUsername.set(String(staff.username || '').toLowerCase(), staff);
+      }
+      const staffId = this.resolveLogStaffId(row, staffByEmailOrUsername);
+      if (staffId === null || !allowed.has(staffId)) {
+        throw new NotFoundException(`System log entry #${id} not found.`);
+      }
     }
 
     return {
@@ -349,125 +315,34 @@ export class SystemLogsService {
   /**
    * Delete a single log entry.
    */
-  async deleteLog(id: string) {
-    const logId = BigInt(id);
-    const existing = await this.prisma.syslog.findUnique({ where: { log_id: logId } });
-    if (!existing) {
-      throw new NotFoundException(`System log entry #${id} not found.`);
-    }
-    if (isImmutableSystemLog(existing.logger)) {
-      throw new ForbiddenException('Ticket deletion audit logs are immutable and cannot be deleted.');
-    }
-
-    await this.prisma.syslog.delete({
-      where: { log_id: logId },
-    });
-
-    return { success: true, id };
+  async deleteLog(_id: string) {
+    throw new ForbiddenException('System Logs are read-only and cannot be deleted.');
   }
 
   /**
    * Mass delete multiple log entries by IDs.
    */
-  async massDelete(ids: string[]) {
-    if (!Array.isArray(ids) || ids.length === 0) {
-      throw new BadRequestException('You must select at least one log entry to delete.');
-    }
-
-    const bigIntIds = ids.map(id => BigInt(id));
-    const protectedRows = await this.prisma.syslog.findMany({
-      where: { log_id: { in: bigIntIds }, logger: { in: IMMUTABLE_SYSTEM_LOG_LOGGERS } },
-      select: { log_id: true },
-    });
-    if (protectedRows.length) {
-      throw new ForbiddenException('Ticket deletion audit logs are immutable and cannot be deleted.');
-    }
-    const result = await this.prisma.syslog.deleteMany({
-      where: {
-        log_id: { in: bigIntIds },
-      },
-    });
-
-    return {
-      success: true,
-      deleted: result.count,
-      requested: ids.length,
-    };
+  async massDelete(_ids: string[]) {
+    throw new ForbiddenException('System Logs are read-only and cannot be deleted.');
   }
 
   /**
    * Purge logs older than log_graceperiod months as configured in ost_config.
    */
   async purgeLogs() {
-    const row = await this.prisma.config.findUnique({
-      where: { namespace_key: { namespace: CORE, key: 'log_graceperiod' } },
-    });
-    const months = Number(row?.value ?? 12);
-    if (months <= 0) {
-      throw new BadRequestException('Log purging is disabled. Set a grace period in System Settings.');
-    }
-
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - months);
-
-    const result = await this.prisma.syslog.deleteMany({
-      where: {
-        created: { lt: cutoff },
-        logger: { notIn: IMMUTABLE_SYSTEM_LOG_LOGGERS },
-      },
-    });
-
-    return {
-      deleted: result.count,
-      cutoff: cutoff.toISOString(),
-      months,
-    };
+    throw new ForbiddenException('System Logs are read-only and cannot be purged.');
   }
 
   /**
    * Create a new system log entry (respects configured log level).
    */
-  async createLog(input: {
+  async createLog(_input: {
     type: 'Error' | 'Warning' | 'Debug';
     title: string;
     log: string;
     logger?: string;
     ipAddress?: string;
   }) {
-    const typeEnum = normalizeType(input.type) || SyslogLogTypeEnum.DEBUG;
-
-    // Check system log level threshold
-    const configRow = await this.prisma.config.findUnique({
-      where: { namespace_key: { namespace: CORE, key: 'log_level' } },
-    });
-    const threshold = Number(configRow?.value ?? 2); // 0=none, 1=error, 2=warn, 3=debug
-
-    const levelSeverity = {
-      [SyslogLogTypeEnum.ERROR]: 1,
-      [SyslogLogTypeEnum.WARNING]: 2,
-      [SyslogLogTypeEnum.DEBUG]: 3,
-    };
-
-    if (threshold < levelSeverity[typeEnum]) {
-      return { skipped: true, reason: 'Configured log level threshold filtered this event.' };
-    }
-
-    const created = await this.prisma.syslog.create({
-      data: {
-        log_type: typeEnum,
-        title: input.title,
-        log: input.log,
-        logger: input.logger || 'system',
-        ip_address: input.ipAddress || '127.0.0.1',
-        created: new Date(),
-        updated: new Date(),
-      },
-    });
-
-    return {
-      id: String(created.log_id),
-      type: formatType(created.log_type),
-      title: created.title,
-    };
+    throw new ForbiddenException('System Logs are read-only and cannot be created manually.');
   }
 }

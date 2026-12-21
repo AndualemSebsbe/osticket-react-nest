@@ -1,78 +1,232 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { FormEvent, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Card } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
-import { useDialogs } from '../../context/DialogContext'
 import {
   checkApiSystemLogsAuth,
-  createApiSystemLog,
-  deleteApiSystemLog,
   getApiSystemLogs,
-  massDeleteApiSystemLogs,
-  purgeSystemLogs,
   type ApiSystemLog,
   type ApiSystemLogsAuthResponse,
   type ApiSystemLogsResponse,
 } from '../../lib/api'
 import { formatDate } from '../../lib/format'
+import { isStaffRole, isSuperAdminRole, roleLabel } from '../../lib/roles'
 
 type SortColumn = 'id' | 'title' | 'type' | 'date' | 'ip' | 'logger'
 type SortOrder = 'asc' | 'desc'
 
+const LOGGER_LABELS: Record<string, string> = {
+  'api.auth.login': 'Sign-in',
+  'api.security.rate_limit': 'Security limit',
+  'api.request.error': 'System error',
+  'api.admin.action': 'Admin action',
+  'audit.admin.action': 'Staff activity',
+  'api.ticket': 'Ticket',
+  'api.task': 'Task',
+}
+
+function friendlyLogger(logger: string) {
+  if (!logger) return 'System'
+  if (LOGGER_LABELS[logger]) return LOGGER_LABELS[logger]
+  return logger
+    .replace(/^api\./, '')
+    .replace(/^audit\./, '')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function parseLogDetails(raw: string): Record<string, unknown> | null {
+  if (!raw) return null
+  const text = raw.trim()
+  // Format 1: pure JSON
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+  } catch { /* not pure JSON */ }
+  // Format 2: header lines + blank line + JSON (audit.admin.action)
+  const jsonStart = text.indexOf('\n{')
+  if (jsonStart >= 0) {
+    const header = text.slice(0, jsonStart).trim()
+    const jsonText = text.slice(jsonStart + 1).trim()
+    const out: Record<string, unknown> = {}
+    for (const line of header.split(/\r?\n/)) {
+      const m = line.match(/^([^:]+):\s*(.*)$/)
+      if (m) out[m[1].trim().toLowerCase().replace(/\s+/g, '_')] = m[2].trim()
+    }
+    try {
+      const parsed = JSON.parse(jsonText)
+      if (parsed && typeof parsed === 'object') Object.assign(out, parsed)
+    } catch { /* keep header */ }
+    return Object.keys(out).length ? out : null
+  }
+  return null
+}
+
+function humanValue(value: unknown): string {
+  if (value == null || value === '') return '—'
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) return value.length ? value.map(humanValue).join(', ') : '—'
+  try { return JSON.stringify(value) } catch { return String(value) }
+}
+
+function actionFromMethodPath(method: string, path: string, body: any) {
+  const m = (method || '').toUpperCase()
+  const p = (path || '').toLowerCase()
+  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== ''
+  if (p.includes('/login')) return { what: 'Signed in / tried to sign in', reason: 'A user submitted the sign-in form.' }
+  if (p.includes('/logout')) return { what: 'Signed out', reason: 'The user chose to sign out.' }
+  if (p.includes('/password')) return { what: 'Changed a password', reason: 'A password change was requested.' }
+  if (m === 'POST' && /tickets\/queues\/.+\/tickets/.test(p)) return { what: 'Viewed a ticket queue', reason: 'A staff member opened a ticket list/queue to review tickets.' }
+  if (m === 'POST' && p.endsWith('/tickets') && !p.includes('/queues/')) return { what: 'Created a ticket', reason: 'A new support ticket was submitted/created.' }
+  if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p) && p.includes('/assign')) return { what: 'Assigned a ticket', reason: 'A staff member assigned the ticket to an agent/team.' }
+  if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p)) {
+    if (has('status') || has('statusId')) return { what: 'Updated a ticket status', reason: 'A staff member changed the ticket status.' }
+    if (has('assigneeId') || has('staffId') || has('teamId')) return { what: 'Assigned/updated a ticket', reason: 'A staff member changed who the ticket is assigned to.' }
+    return { what: 'Updated a ticket', reason: 'A staff member edited ticket details.' }
+  }
+  if (m === 'POST' && /tickets\/.+\/reply/.test(p)) return { what: 'Replied to a ticket', reason: 'A staff member or user posted a reply on a ticket.' }
+  if (m === 'POST' && /tickets\/.+\/note/.test(p)) return { what: 'Added an internal note', reason: 'A staff member added an internal note to a ticket.' }
+  if (m === 'DELETE' && /tickets\//.test(p)) return { what: 'Deleted a ticket', reason: 'A staff member deleted a ticket.' }
+  if (m === 'POST' && p.includes('/admin/organizations')) return { what: 'Created an organization', reason: 'A staff member added a new organization.' }
+  if ((m === 'PUT' || m === 'PATCH') && p.includes('/admin/organizations')) return { what: 'Updated an organization', reason: 'A staff member edited organization details.' }
+  if (m === 'DELETE' && p.includes('/admin/organizations')) return { what: 'Deleted an organization', reason: 'A staff member removed an organization.' }
+  if (m === 'POST' && p.includes('/admin/agents')) return { what: 'Created an agent account', reason: 'An administrator created a new agent/staff account.' }
+  if ((m === 'PUT' || m === 'PATCH') && p.includes('/admin/agents')) return { what: 'Updated an agent account', reason: 'An administrator changed an agent/staff account.' }
+  if (m === 'DELETE' && p.includes('/admin/agents')) return { what: 'Deleted an agent account', reason: 'An administrator removed an agent/staff account.' }
+  if (p.includes('/tasks')) {
+    if (m === 'POST') return { what: 'Created/updated a task', reason: 'A staff member created or acted on a task.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a task', reason: 'A staff member changed task details.' }
+    if (m === 'DELETE') return { what: 'Deleted a task', reason: 'A staff member deleted a task.' }
+  }
+  if (m === 'GET') return { what: 'Viewed information', reason: 'A staff member opened/viewed this page or record.' }
+  if (m === 'POST') return { what: 'Created/submitted something', reason: 'A staff member submitted a new item or action.' }
+  if (m === 'PUT' || m === 'PATCH') return { what: 'Updated something', reason: 'A staff member changed existing information.' }
+  if (m === 'DELETE') return { what: 'Deleted something', reason: 'A staff member removed an item.' }
+  return { what: 'System activity', reason: 'An action was recorded by the system.' }
+}
+
+function friendlyTitle(log: ApiSystemLog) {
+  const details = parseLogDetails(log.log) || {}
+  const msg = typeof details.message === 'string' ? details.message : ''
+  const title = log.title || ''
+  const method = String(details.method || '')
+  const path = String(details.path || '')
+  const body: any = details.body as any
+
+  if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
+    const who = (details.username as string) || (details.email as string) || 'a user'
+    return `Too many failed sign-in attempts for ${who}`
+  }
+  if (/invalid login|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
+    const who = (details.username as string) || (details.email as string) || 'a user'
+    return `Sign-in failed for ${who}`
+  }
+  if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + path)) {
+    const who = (details.username as string) || (details.email as string) || 'a user'
+    return `Sign-in failed for ${who}`
+  }
+
+  if (log.logger === 'audit.admin.action' || method || path) {
+    const actor = (details.staff as string) || (details.actor as string) || (details.username as string) || ''
+    const a = actionFromMethodPath(method, path, body)
+    // Add a useful target hint
+    const target =
+      (typeof details.params === 'object' && details.params && (details.params as any).number && `ticket #${(details.params as any).number}`) ||
+      (typeof details.params === 'object' && details.params && (details.params as any).id && /tickets/.test(path) && `ticket/queue ${(details.params as any).id}`) ||
+      (typeof body === 'object' && body && (body as any).name && String((body as any).name)) ||
+      ''
+    const who = actor ? actor.replace(/\s*\([^)]*\)\s*$/, '') : ''
+    return target ? `${who ? who + ' — ' : ''}${a.what} (${target})` : `${who ? who + ' — ' : ''}${a.what}`
+  }
+
+  return title || 'System event'
+}
+
+function reasonForLog(log: ApiSystemLog) {
+  const details = parseLogDetails(log.log) || {}
+  const msg = String(details.message || '')
+  const title = log.title || ''
+  const method = String(details.method || '')
+  const path = String(details.path || '')
+  const body: any = details.body as any
+
+  if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
+    return 'The system blocked/recorded this because the same account tried to sign in with the wrong password too many times.'
+  }
+  if (/invalid login|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
+    return 'Someone tried to sign in but the password was incorrect.'
+  }
+  if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + String(details.path || ''))) {
+    return 'Someone tried to sign in but the email/username does not match an account.'
+  }
+  if (log.logger === 'audit.admin.action' || method || path) {
+    const a = actionFromMethodPath(method, path, body)
+    // Make ticket-specific reasons more explicit
+    const p = path.toLowerCase()
+    if (/tickets\/.+\/reply/.test(p)) return 'This happened because a reply/message was posted on a ticket.'
+    if (/tickets\/.+\/note/.test(p)) return 'This happened because a staff member added an internal note to a ticket.'
+    if ((method === 'PATCH' || method === 'PUT') && /tickets\//.test(p) && ((body as any)?.assigneeId || (body as any)?.staffId || (body as any)?.teamId)) return 'This happened because a ticket was assigned or reassigned to someone.'
+    if ((method === 'PATCH' || method === 'PUT') && /tickets\//.test(p) && ((body as any)?.status || (body as any)?.statusId)) return 'This happened because the ticket status was changed.'
+    if (method === 'POST' && p.endsWith('/tickets') && !p.includes('/queues/')) return 'This happened because someone created/submitted a new ticket.'
+    if (method === 'POST' && /tickets\/queues\/.+\/tickets/.test(p)) return 'This happened because a staff member opened a ticket queue/list to view tickets.'
+    return a.reason
+  }
+  if (msg) return msg
+  return 'The system recorded this activity for transparency.'
+}
+
+function describeDetails(details: Record<string, unknown>) {
+  const skip = new Set(['summary'])
+  const preferred = ['staff', 'staff_id', 'role', 'reason', 'message', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'attempts', 'userAgent', 'result']
+  const entries = Object.entries(details).filter(([k, v]) => !skip.has(k) && v != null && v !== '')
+  entries.sort((a, b) => {
+    const ai = preferred.indexOf(a[0]); const bi = preferred.indexOf(b[0])
+    return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
+  })
+  return entries
+}
+
+function labelForKey(key: string) {
+  const map: Record<string, string> = {
+    actor: 'Who', staff: 'Who', staff_id: 'Staff ID', username: 'Username/email entered', email: 'Email', role: 'Role',
+    method: 'Action type', path: 'Page / action', params: 'Which item', query: 'Filters', body: 'Details submitted',
+    status: 'Status', ip: 'IP address', ip_address: 'IP address', target: 'Target', reason: 'Reason',
+    attempts: 'Attempts', userAgent: 'Device / browser', summary: 'Summary', message: 'System message', result: 'Result',
+  }
+  return map[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
 export function AdminSystemLogsPage() {
   const { user } = useAuth()
-  const navigate = useNavigate()
-  const { confirm } = useDialogs()
 
-  // Authorization state
   const [authChecking, setAuthChecking] = useState(true)
   const [authData, setAuthData] = useState<ApiSystemLogsAuthResponse | null>(null)
-
-  // System Logs data state
   const [data, setData] = useState<ApiSystemLogsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [successNotice, setSuccessNotice] = useState('')
 
-  // Filters
   const [typeFilter, setTypeFilter] = useState<'all' | 'Error' | 'Warning' | 'Debug'>('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
 
-  // Sorting & Pagination
   const [sortColumn, setSortColumn] = useState<SortColumn>('date')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
 
-  // Selection
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
-
-  // Modals
   const [activeLog, setActiveLog] = useState<ApiSystemLog | null>(null)
-  const [showPurgeModal, setShowPurgeModal] = useState(false)
-  const [showCreateModal, setShowCreateModal] = useState(false)
-  const [creating, setCreating] = useState(false)
-  const [newLogType, setNewLogType] = useState<'Error' | 'Warning' | 'Debug'>('Debug')
-  const [newLogTitle, setNewLogTitle] = useState('')
-  const [newLogBody, setNewLogBody] = useState('')
-  const [newLogLogger, setNewLogLogger] = useState('system.manual')
-
-  // Copy indicator
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  // 1. Initial Authorization Check
   useEffect(() => {
     let cancelled = false
     async function verifyAuth() {
       try {
         setAuthChecking(true)
         const res = await checkApiSystemLogsAuth()
-        if (!cancelled) {
-          setAuthData(res)
-        }
+        if (!cancelled) setAuthData(res)
       } catch (err) {
         if (!cancelled) {
           setAuthData({
@@ -86,7 +240,7 @@ export function AdminSystemLogsPage() {
             canDelete: false,
             canPurge: false,
             canConfigure: false,
-            reason: err instanceof Error ? err.message : 'Administrator authorization required.',
+            reason: err instanceof Error ? err.message : 'Staff authorization required.',
           })
         }
       } finally {
@@ -95,12 +249,9 @@ export function AdminSystemLogsPage() {
     }
 
     void verifyAuth()
-    return () => {
-      cancelled = true
-    }
+    return () => { cancelled = true }
   }, [user])
 
-  // 2. Fetch logs from backend
   async function fetchLogs() {
     try {
       setLoading(true)
@@ -124,20 +275,9 @@ export function AdminSystemLogsPage() {
   }
 
   useEffect(() => {
-    if (authData?.authorized || user?.role === 'admin') {
-      void fetchLogs()
-    }
-  }, [authData?.authorized, user?.role, typeFilter, startDate, endDate, appliedSearch, sortColumn, sortOrder, page, pageSize])
+    if (authData?.authorized) void fetchLogs()
+  }, [authData?.authorized, typeFilter, startDate, endDate, appliedSearch, sortColumn, sortOrder, page, pageSize])
 
-  // Clear notice after 4 seconds
-  useEffect(() => {
-    if (successNotice) {
-      const timer = setTimeout(() => setSuccessNotice(''), 4000)
-      return () => clearTimeout(timer)
-    }
-  }, [successNotice])
-
-  // Handle Search submit
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault()
     setPage(1)
@@ -153,192 +293,73 @@ export function AdminSystemLogsPage() {
     setPage(1)
   }
 
-  // Sorting
   function handleSort(col: SortColumn) {
-    if (sortColumn === col) {
-      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
+    if (sortColumn === col) setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    else {
       setSortColumn(col)
       setSortOrder('desc')
     }
     setPage(1)
   }
 
-  // Selection helpers (immutable audit entries can be viewed but never deleted)
-  const selectableIds = useMemo(
-    () => (data?.logs || []).filter(l => !l.immutable).map(l => l.id),
-    [data?.logs],
-  )
-  const isAllSelected = selectableIds.length > 0 && selectableIds.every(id => selectedIds.includes(id))
-  const isLogImmutable = (id: string) => Boolean(data?.logs.find(log => log.id === id)?.immutable)
-
-  function toggleSelectAll() {
-    if (isAllSelected) {
-      setSelectedIds(prev => prev.filter(id => !selectableIds.includes(id)))
-    } else {
-      setSelectedIds(prev => Array.from(new Set([...prev, ...selectableIds])))
-    }
-  }
-
-  function selectNone() {
-    setSelectedIds([])
-  }
-
-  function toggleSelection(id: string) {
-    if (isLogImmutable(id)) return
-    setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
-  }
-
-  function toggleInvert() {
-    setSelectedIds(prev => {
-      const set = new Set(prev)
-      for (const id of selectableIds) {
-        if (set.has(id)) set.delete(id)
-        else set.add(id)
-      }
-      return Array.from(set)
-    })
-  }
-
-  // Deletions
-  async function confirmDelete(logId?: string) {
-    if (logId && isLogImmutable(logId)) {
-      setError('Ticket deletion audit logs are immutable and cannot be deleted.')
-      return
-    }
-    const deletableSelection = selectedIds.filter(id => !isLogImmutable(id))
-    if (!logId && deletableSelection.length === 0) return
-    const confirmed = await confirm({
-      title: 'Please Confirm',
-      description: (
-        <>
-          Are you sure you want to DELETE {logId ? 'this log entry' : `${deletableSelection.length} selected log entries`}?
-          <span className="mt-2 block text-xs text-ink-500">Deleted log entries CANNOT be recovered.</span>
-        </>
-      ),
-      confirmLabel: 'Yes, Do it!',
-      cancelLabel: 'No, Cancel',
-    })
-    if (!confirmed) return
-    try {
-      if (logId) {
-        await deleteApiSystemLog(logId)
-        setSuccessNotice('System log entry deleted successfully.')
-        setSelectedIds(prev => prev.filter(id => id !== logId))
-        if (activeLog?.id === logId) setActiveLog(null)
-      } else if (deletableSelection.length > 0) {
-        const res = await massDeleteApiSystemLogs(deletableSelection)
-        setSuccessNotice(`Successfully deleted ${res.deleted} selected log ${res.deleted === 1 ? 'entry' : 'entries'}.`)
-        setSelectedIds([])
-      }
-      void fetchLogs()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete log entries.')
-    }
-  }
-
-  // Purge
-  async function handlePurge() {
-    try {
-      const res = await purgeSystemLogs()
-      setSuccessNotice(`Purge complete: ${res.deleted} log entries older than ${res.months} months were removed.`)
-      setShowPurgeModal(false)
-      void fetchLogs()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to purge logs.')
-      setShowPurgeModal(false)
-    }
-  }
-
-  // Create Test Log
-  async function handleCreateLog(e: FormEvent) {
-    e.preventDefault()
-    if (!newLogTitle.trim() || !newLogBody.trim()) return
-    try {
-      setCreating(true)
-      const res = await createApiSystemLog({
-        type: newLogType,
-        title: newLogTitle.trim(),
-        log: newLogBody.trim(),
-        logger: newLogLogger.trim() || 'system.manual',
-      })
-      if (res.skipped) {
-        setError(`Log was created but filtered by current threshold setting (${res.reason}).`)
-      } else {
-        setSuccessNotice(`System log "${newLogTitle}" recorded successfully.`)
-      }
-      setShowCreateModal(false)
-      setNewLogTitle('')
-      setNewLogBody('')
-      void fetchLogs()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create system log.')
-    } finally {
-      setCreating(false)
-    }
-  }
-
   function copyLogToClipboard(log: ApiSystemLog) {
-    const text = `[${log.type}] ${log.title}\nDate: ${formatDate(log.createdAt)}\nIP: ${log.ipAddress}\nLogger: ${log.logger}\n\nDetails:\n${log.log}`
-    void navigator.clipboard.writeText(text)
+    const details = parseLogDetails(log.log)
+    const lines = [
+      `What happened: ${friendlyTitle(log)}`,
+      `Type: ${log.type}`,
+      `When: ${formatDate(log.createdAt)}`,
+      `Source: ${friendlyLogger(log.logger)}${log.logger ? ` (${log.logger})` : ''}`,
+      `IP address: ${log.ipAddress || '—'}`,
+    ]
+    if (details) {
+      for (const [k, v] of describeDetails(details)) lines.push(`${labelForKey(k)}: ${humanValue(v)}`)
+    } else if (log.log) {
+      lines.push(`Details: ${log.log}`)
+    }
+    void navigator.clipboard.writeText(lines.join('\n'))
     setCopiedId(log.id)
     setTimeout(() => setCopiedId(null), 2000)
   }
 
-  // --- ACCESS CONTROL CHECK ---
+  function sortHeader(label: string, column: SortColumn, className = '') {
+    return (
+      <th
+        onClick={() => handleSort(column)}
+        className={`cursor-pointer select-none px-4 py-3 font-semibold hover:text-ink-900 ${className}`}
+      >
+        <div className="flex items-center gap-1">
+          <span>{label}</span>
+          {sortColumn === column ? <span className="text-brand-600">{sortOrder === 'asc' ? '▲' : '▼'}</span> : null}
+        </div>
+      </th>
+    )
+  }
+
   if (authChecking) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center p-8 text-center">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-500 border-t-transparent" />
-        <p className="mt-3 text-sm font-medium text-ink-600">Verifying administrative authorization…</p>
+        <p className="mt-3 text-sm font-medium text-ink-600">Verifying staff authorization…</p>
       </div>
     )
   }
 
-  const isAuthorized = (authData?.authorized ?? false) || user?.role === 'admin'
-
-  if (!isAuthorized) {
+  if (!authData?.authorized || !isStaffRole(user?.role)) {
     return (
       <div className="mx-auto max-w-2xl py-12">
         <Card className="border-rose-300 bg-rose-50/50 p-6 text-center shadow-md dark:border-rose-900/60 dark:bg-rose-950/20">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-400">
-            <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
-          <h2 className="text-xl font-bold text-rose-900 dark:text-rose-200">Access Denied: Administrator Session Required</h2>
+          <h2 className="text-xl font-bold text-rose-900 dark:text-rose-200">System Logs unavailable</h2>
           <p className="mt-2 text-sm text-rose-800 dark:text-rose-300">
-            According to osTicket documentation (<strong>Admin Panel &gt; Dashboard &gt; System Logs</strong>), system logs contain sensitive server backtraces, cron error dumps, mail connectivity tests, and security records. Access is strictly restricted to staff members with the <strong>Administrator</strong> role.
+            An active staff session is required to view System Logs.
           </p>
-          <div className="mt-4 inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-zinc-900 dark:text-rose-300">
-            Your active role: <span className="ml-1 font-semibold uppercase">{user?.role || 'Agent'}</span>
-            {authData?.reason ? ` (${authData.reason})` : ''}
-          </div>
-          <div className="mt-6 flex justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/scp')}
-              className="inline-flex items-center rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900"
-            >
-              Return to Staff Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/scp/tickets')}
-              className="inline-flex items-center rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-paper"
-            >
-              View Tickets
-            </button>
-          </div>
+          {authData?.reason ? <p className="mt-2 text-xs text-rose-700">{authData.reason}</p> : null}
         </Card>
       </div>
     )
   }
 
-  // --- AUTHORIZED ADMIN VIEW ---
   return (
     <div className="space-y-6">
-      {/* 1. Header & Breadcrumbs */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -349,8 +370,11 @@ export function AdminSystemLogsPage() {
               <span>&gt;</span>
               <span className="text-brand-600">System Logs</span>
             </div>
-            <div className="mt-1 flex items-center gap-3">
+            <div className="mt-1 flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-ink-900 sm:text-3xl">System Logs</h1>
+              <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-300">
+                Read-only
+              </span>
               <a
                 href="https://docs.osticket.com/en/latest/Admin/Dashboard/System%20Logs.html"
                 target="_blank"
@@ -365,80 +389,32 @@ export function AdminSystemLogsPage() {
               </a>
             </div>
             <p className="mt-1 text-sm text-ink-500">
-              Tracks troubleshooting-related logging activity within your help desk, such as Errors, Warnings, and Debug bugs.
+              Transparent record of help desk activity. Entries cannot be created, edited, deleted, or purged from this page.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void fetchLogs()}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink-800 hover:bg-paper"
-              title="Reload logs"
-            >
-              <svg className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-              <span>Refresh</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowPurgeModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-              title="Purge logs according to grace period"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-              <span>Purge Logs</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-700"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              <span>Log Event</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void fetchLogs()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink-800 hover:bg-paper disabled:opacity-50"
+            title="Reload logs"
+          >
+            <svg className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
-      {/* 2. Notifications & Error Alerts */}
-      {successNotice ? (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 shadow-sm dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-          <div className="flex items-center gap-2">
-            <svg className="h-5 w-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-            <span>{successNotice}</span>
-          </div>
-          <button type="button" onClick={() => setSuccessNotice('')} className="text-emerald-700 hover:text-emerald-900">
-            &times;
-          </button>
-        </div>
-      ) : null}
-
       {error ? (
         <div className="flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-          <div className="flex items-center gap-2">
-            <svg className="h-5 w-5 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>{error}</span>
-          </div>
-          <button type="button" onClick={() => setError('')} className="text-rose-700 hover:text-rose-900">
-            &times;
-          </button>
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} className="text-rose-700 hover:text-rose-900">&times;</button>
         </div>
       ) : null}
 
-      {/* 3. System Configuration Overview Banner (ost_config connection) */}
       <div className="rounded-2xl border border-line bg-gradient-to-r from-paper to-surface p-4 shadow-sm">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -453,128 +429,87 @@ export function AdminSystemLogsPage() {
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-600">
                 <span>
                   Default Log Level:{' '}
-                  <span className="font-semibold capitalize text-brand-600">
-                    {data?.config.logLevel || 'warning'}
-                  </span>{' '}
-                  <span className="text-ink-400">
-                    ({data?.config.logLevel === 'debug' ? 'All events recorded' : data?.config.logLevel === 'error' ? 'Critical issues only' : 'Warnings & errors'})
-                  </span>
+                  <span className="font-semibold capitalize text-brand-600">{data?.config.logLevel || 'warning'}</span>
                 </span>
                 <span>•</span>
                 <span>
-                  Purge Logs Retention:{' '}
+                  Retention:{' '}
                   <span className="font-semibold text-ink-800">
-                    {data?.config.logGracePeriodMonths
-                      ? `After ${data.config.logGracePeriodMonths} months`
-                      : 'Never purge logs'}
+                    {data?.config.logGracePeriodMonths ? `After ${data.config.logGracePeriodMonths} months` : 'Logs are never purged'}
                   </span>
                 </span>
                 <span>•</span>
                 <span>
-                  Role Authorization:{' '}
+                  Authorization:{' '}
                   <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                    Administrator (Verified)
+                    {roleLabel(authData.role)}
                   </span>
                 </span>
               </div>
             </div>
           </div>
 
-          <Link
-            to="/scp/admin/settings"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-700 shadow-sm hover:border-brand-500 hover:text-brand-600"
-          >
-            <span>Change in Settings &gt; System</span>
-            <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </Link>
+          {isSuperAdminRole(user?.role) ? (
+            <Link
+              to="/scp/admin/settings?t=system"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-700 shadow-sm hover:border-brand-500 hover:text-brand-600"
+            >
+              <span>Change in Settings &gt; System</span>
+              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </Link>
+          ) : null}
         </div>
       </div>
 
-      {/* 4. Metric Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <Card className="p-4">
           <p className="text-xs font-medium uppercase tracking-wider text-ink-400">Total Logs</p>
           <p className="mt-1 text-2xl font-bold text-ink-900 sm:text-3xl">{data?.counts.total ?? 0}</p>
           <p className="mt-0.5 text-xs text-ink-500">Stored in ost_syslog</p>
         </Card>
-
         <Card className="border-rose-200 bg-rose-50/40 p-4 dark:border-rose-900/40 dark:bg-rose-950/10">
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium uppercase tracking-wider text-rose-700 dark:text-rose-400">Errors</p>
             <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-rose-800 dark:text-rose-200 sm:text-3xl">
-            {data?.counts.error ?? 0}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setTypeFilter('Error')
-              setPage(1)
-            }}
-            className="mt-0.5 text-xs font-medium text-rose-700 hover:underline dark:text-rose-400"
-          >
+          <p className="mt-1 text-2xl font-bold text-rose-800 dark:text-rose-200 sm:text-3xl">{data?.counts.error ?? 0}</p>
+          <button type="button" onClick={() => { setTypeFilter('Error'); setPage(1) }} className="mt-0.5 text-xs font-medium text-rose-700 hover:underline dark:text-rose-400">
             Filter by errors &rarr;
           </button>
         </Card>
-
         <Card className="border-amber-200 bg-amber-50/40 p-4 dark:border-amber-900/40 dark:bg-amber-950/10">
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400">Warnings</p>
             <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-amber-800 dark:text-amber-200 sm:text-3xl">
-            {data?.counts.warning ?? 0}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setTypeFilter('Warning')
-              setPage(1)
-            }}
-            className="mt-0.5 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
-          >
+          <p className="mt-1 text-2xl font-bold text-amber-800 dark:text-amber-200 sm:text-3xl">{data?.counts.warning ?? 0}</p>
+          <button type="button" onClick={() => { setTypeFilter('Warning'); setPage(1) }} className="mt-0.5 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400">
             Filter by warnings &rarr;
           </button>
         </Card>
-
         <Card className="border-blue-200 bg-blue-50/40 p-4 dark:border-blue-900/40 dark:bg-blue-950/10">
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium uppercase tracking-wider text-blue-700 dark:text-blue-400">Debug</p>
             <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-blue-800 dark:text-blue-200 sm:text-3xl">
-            {data?.counts.debug ?? 0}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setTypeFilter('Debug')
-              setPage(1)
-            }}
-            className="mt-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
-          >
+          <p className="mt-1 text-2xl font-bold text-blue-800 dark:text-blue-200 sm:text-3xl">{data?.counts.debug ?? 0}</p>
+          <button type="button" onClick={() => { setTypeFilter('Debug'); setPage(1) }} className="mt-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400">
             Filter by debug &rarr;
           </button>
         </Card>
       </div>
 
-      {/* 5. Filter & Search Controls (mirrors osTicket syslogs.inc.php filter bar) */}
       <Card className="p-4 sm:p-5">
         <form onSubmit={handleSearchSubmit} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3 sm:gap-4">
-            {/* Date Span: Between Start and End */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-ink-600">Between:</span>
               <input
                 type="date"
                 value={startDate}
-                onChange={e => {
-                  setStartDate(e.target.value)
-                  setPage(1)
-                }}
+                onChange={(e) => { setStartDate(e.target.value); setPage(1) }}
                 className="rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
                 title="Start date"
               />
@@ -582,25 +517,18 @@ export function AdminSystemLogsPage() {
               <input
                 type="date"
                 value={endDate}
-                onChange={e => {
-                  setEndDate(e.target.value)
-                  setPage(1)
-                }}
+                onChange={(e) => { setEndDate(e.target.value); setPage(1) }}
                 className="rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
                 title="End date"
               />
             </div>
 
-            {/* Log Level select */}
             <div className="flex items-center gap-2">
               <label htmlFor="log-level-select" className="text-xs font-medium text-ink-600">Log Level:</label>
               <select
                 id="log-level-select"
                 value={typeFilter}
-                onChange={e => {
-                  setTypeFilter(e.target.value as any)
-                  setPage(1)
-                }}
+                onChange={(e) => { setTypeFilter(e.target.value as 'all' | 'Error' | 'Warning' | 'Debug'); setPage(1) }}
                 className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
               >
                 <option value="all">All</option>
@@ -610,13 +538,12 @@ export function AdminSystemLogsPage() {
               </select>
             </div>
 
-            {/* Keyword Search */}
             <div className="relative min-w-[14rem] flex-1">
               <input
                 type="text"
                 placeholder="Search title, log text, IP, logger…"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full rounded-xl border border-line bg-paper py-1.5 pl-8 pr-3 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
               />
               <svg className="absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -624,605 +551,243 @@ export function AdminSystemLogsPage() {
               </svg>
             </div>
 
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
-            >
+            <button type="submit" className="inline-flex items-center justify-center rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
               Go!
             </button>
 
-            {(typeFilter !== 'all' || startDate || endDate || appliedSearch) && (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="inline-flex items-center justify-center rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-900"
-              >
+            {(typeFilter !== 'all' || startDate || endDate || appliedSearch) ? (
+              <button type="button" onClick={handleResetFilters} className="inline-flex items-center justify-center rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-900">
                 Clear Filters
               </button>
-            )}
+            ) : null}
           </div>
         </form>
       </Card>
 
-      {/* 6. Action Bar (Sticky / Header above Table) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-3 sm:px-4">
-        <div className="flex items-center gap-3 text-xs text-ink-600">
-          <span className="font-semibold text-ink-800">
-            {selectedIds.length > 0 ? `${selectedIds.length} entry/entries selected` : `Showing ${data?.logs.length ?? 0} of ${data?.total ?? 0} logs`}
-          </span>
-          <span className="text-line">•</span>
-          <div className="flex items-center gap-1.5">
-            <span className="text-ink-400">Select:</span>
-            <button type="button" onClick={toggleSelectAll} className="font-medium text-brand-600 hover:underline">
-              {isAllSelected ? 'None' : 'All'}
-            </button>
-            <span className="text-ink-300">|</span>
-            <button type="button" onClick={selectNone} className="font-medium text-ink-600 hover:underline">
-              Clear
-            </button>
-            <span className="text-ink-300">|</span>
-            <button type="button" onClick={toggleInvert} className="font-medium text-ink-600 hover:underline">
-              Toggle
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {selectedIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void confirmDelete()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-700"
-            >
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-              <span>Delete Selected Entries ({selectedIds.length})</span>
-            </button>
-          )}
-
-          <div className="flex items-center gap-1.5 text-xs text-ink-500">
-            <label htmlFor="page-size-select">Per page:</label>
-            <select
-              id="page-size-select"
-              value={pageSize}
-              onChange={e => {
-                setPageSize(Number(e.target.value))
-                setPage(1)
-              }}
-              className="rounded-lg border border-line bg-paper px-2 py-1 text-xs text-ink-800"
-            >
-              <option value="10">10</option>
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-            </select>
-          </div>
+        <p className="text-xs text-ink-600">
+          Showing <span className="font-semibold text-ink-800">{data?.logs.length ?? 0}</span> of{' '}
+          <span className="font-semibold text-ink-800">{data?.total ?? 0}</span> logs
+        </p>
+        <div className="flex items-center gap-1.5 text-xs text-ink-500">
+          <label htmlFor="page-size-select">Per page:</label>
+          <select
+            id="page-size-select"
+            value={pageSize}
+            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
+            className="rounded-lg border border-line bg-paper px-2 py-1 text-xs text-ink-800"
+          >
+            <option value="10">10</option>
+            <option value="25">25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
         </div>
       </div>
 
-      {/* 7. Logs Table */}
       <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[45rem] text-left text-xs">
+          <table className="w-full min-w-[52rem] text-left text-xs">
             <thead className="border-b border-line bg-paper text-ink-600">
               <tr>
-                <th className="w-10 px-4 py-3 text-center">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected}
-                    onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                    title="Select all on current page"
-                  />
-                </th>
-                <th
-                  onClick={() => handleSort('title')}
-                  className="cursor-pointer select-none px-4 py-3 font-semibold hover:text-ink-900"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>Log Title</span>
-                    {sortColumn === 'title' && (
-                      <span className="text-brand-600">{sortOrder === 'asc' ? '▲' : '▼'}</span>
-                    )}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('type')}
-                  className="w-28 cursor-pointer select-none px-4 py-3 font-semibold hover:text-ink-900"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>Log Type</span>
-                    {sortColumn === 'type' && (
-                      <span className="text-brand-600">{sortOrder === 'asc' ? '▲' : '▼'}</span>
-                    )}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('date')}
-                  className="w-44 cursor-pointer select-none px-4 py-3 font-semibold hover:text-ink-900"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>Log Date</span>
-                    {sortColumn === 'date' && (
-                      <span className="text-brand-600">{sortOrder === 'asc' ? '▲' : '▼'}</span>
-                    )}
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort('ip')}
-                  className="w-36 cursor-pointer select-none px-4 py-3 font-semibold hover:text-ink-900"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>IP Address</span>
-                    {sortColumn === 'ip' && (
-                      <span className="text-brand-600">{sortOrder === 'asc' ? '▲' : '▼'}</span>
-                    )}
-                  </div>
-                </th>
-                <th className="w-24 px-4 py-3 text-right font-semibold">Actions</th>
+                {sortHeader('What happened', 'title')}
+                {sortHeader('Type', 'type', 'w-28')}
+                {sortHeader('When', 'date', 'w-44')}
+                {sortHeader('IP address', 'ip', 'w-36')}
+                {sortHeader('Source', 'logger', 'w-40')}
+                <th className="w-24 px-4 py-3 text-right font-semibold">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-ink-500">
-                    <div className="inline-flex items-center gap-2">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
-                      <span>Loading logs…</span>
-                    </div>
-                  </td>
+                  <td colSpan={6} className="py-12 text-center text-ink-500">Loading logs…</td>
                 </tr>
               ) : (data?.logs.length ?? 0) === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-ink-500">
                     <p className="font-medium">No logs found</p>
-                    <p className="mt-1 text-xs text-ink-400">
-                      Try adjusting the date span or log level filter above.
-                    </p>
+                    <p className="mt-1 text-xs text-ink-400">Try adjusting the date span or log level filter above.</p>
                   </td>
                 </tr>
               ) : (
-                data?.logs.map(log => {
-                  const isChecked = selectedIds.includes(log.id)
-                  return (
-                    <tr
-                      key={log.id}
-                      className={`transition-colors hover:bg-paper/60 ${isChecked ? 'bg-brand-50/30 dark:bg-brand-950/20' : ''}`}
-                    >
-                      {/* Checkbox */}
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          disabled={Boolean(log.immutable)}
-                          onChange={() => toggleSelection(log.id)}
-                          title={log.immutable ? 'Immutable audit record — cannot be deleted' : 'Select log'}
-                          className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-35"
-                        />
-                      </td>
-
-                      {/* Title + logger */}
-                      <td className="px-4 py-3">
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setActiveLog(log)}
-                            className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-1"
-                            title="Click to view details and backtrace"
-                          >
-                            {log.title}
-                          </button>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                            {log.logger ? (
-                              <span className="inline-block text-[11px] text-ink-400">
-                                logger: {log.logger}
-                              </span>
-                            ) : null}
-                            {log.immutable ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300"
-                                title="Immutable audit record — cannot be deleted or purged"
-                              >
-                                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
-                                </svg>
-                                Immutable
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Log Type */}
-                      <td className="px-4 py-3">
-                        {log.type === 'Error' ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                            ERROR
-                          </span>
-                        ) : log.type === 'Warning' ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                            WARN
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                            DEBUG
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Log Date */}
-                      <td className="px-4 py-3 whitespace-nowrap text-ink-600">
-                        <div>{formatDate(log.createdAt)}</div>
-                      </td>
-
-                      {/* IP Address */}
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="font-mono text-xs text-ink-700">{log.ipAddress || '—'}</span>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setActiveLog(log)}
-                            className="rounded-lg p-1 text-ink-500 hover:bg-paper hover:text-ink-900"
-                            title="View log details"
-                          >
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                            </svg>
-                          </button>
-                          {log.immutable ? (
-                            <span
-                              className="inline-flex items-center rounded-lg p-1 text-ink-400"
-                              title="Immutable audit record — cannot be deleted"
-                            >
-                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
-                              </svg>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => void confirmDelete(log.id)}
-                              className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/30"
-                              title="Delete this log"
-                            >
-                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                              </svg>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
+                data?.logs.map((log) => (
+                  <tr key={log.id} className="transition-colors hover:bg-paper/60">
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setActiveLog(log)}
+                        className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-2"
+                        title="View log details"
+                      >
+                        {friendlyTitle(log)}
+                      </button>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
+                        {reasonForLog(log)}
+                      </p>
+                      {log.immutable ? (
+                        <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300" title="Protected audit record">
+                          Protected audit record
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        log.type === 'Error'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : log.type === 'Warning'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                      }`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${
+                          log.type === 'Error' ? 'bg-rose-500' : log.type === 'Warning' ? 'bg-amber-500' : 'bg-blue-500'
+                        }`} />
+                        {log.type === 'Warning' ? 'WARN' : log.type.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(log.createdAt)}</td>
+                    <td className="whitespace-nowrap px-4 py-3"><span className="font-mono text-xs text-ink-700">{log.ipAddress || '—'}</span></td>
+                    <td className="px-4 py-3">
+                      <span className="text-[11px] font-medium text-ink-700">{friendlyLogger(log.logger)}</span>
+                      {log.logger ? <p className="break-all text-[10px] text-ink-400">{log.logger}</p> : null}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setActiveLog(log)}
+                        className="rounded-lg p-1 text-ink-500 hover:bg-paper hover:text-ink-900"
+                        title="View log details"
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                      </button>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
 
-        {/* 8. Pagination Footer */}
         <div className="flex flex-col items-center justify-between gap-3 border-t border-line bg-paper/50 px-4 py-3 sm:flex-row">
           <p className="text-xs text-ink-500">
             {data && data.total > 0 ? (
-              <>
-                Showing{' '}
-                <span className="font-semibold text-ink-800">
-                  {Math.min((page - 1) * pageSize + 1, data.total)}
-                </span>{' '}
-                to{' '}
-                <span className="font-semibold text-ink-800">
-                  {Math.min(page * pageSize, data.total)}
-                </span>{' '}
-                of <span className="font-semibold text-ink-800">{data.total}</span> entries
-              </>
-            ) : (
-              '0 entries'
-            )}
+              <>Showing <span className="font-semibold text-ink-800">{Math.min((page - 1) * pageSize + 1, data.total)}</span> to{' '}
+                <span className="font-semibold text-ink-800">{Math.min(page * pageSize, data.total)}</span> of{' '}
+                <span className="font-semibold text-ink-800">{data.total}</span> entries</>
+            ) : '0 entries'}
           </p>
-
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage(1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="First page"
-            >
-              &laquo;
-            </button>
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Previous page"
-            >
-              Prev
-            </button>
-            <span className="px-2 text-xs font-semibold text-ink-800">
-              Page {page} of {data?.totalPages || 1}
-            </span>
-            <button
-              type="button"
-              disabled={!data || page >= data.totalPages}
-              onClick={() => setPage(p => p + 1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Next page"
-            >
-              Next
-            </button>
-            <button
-              type="button"
-              disabled={!data || page >= data.totalPages}
-              onClick={() => setPage(data?.totalPages || 1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Last page"
-            >
-              &raquo;
-            </button>
+            <button type="button" disabled={page <= 1} onClick={() => setPage(1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="First page">&laquo;</button>
+            <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Previous page">Prev</button>
+            <span className="px-2 text-xs font-semibold text-ink-800">Page {page} of {data?.totalPages || 1}</span>
+            <button type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Next page">Next</button>
+            <button type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage(data?.totalPages || 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Last page">&raquo;</button>
           </div>
         </div>
       </div>
 
-      {/* 9. Log Detail Modal (Details and backtrace) */}
-      {activeLog && (
+      {activeLog ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-line bg-surface shadow-2xl">
-            {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-line p-4 sm:p-5">
               <div className="min-w-0 pr-4">
                 <div className="flex items-center gap-2">
-                  {activeLog.type === 'Error' ? (
-                    <span className="rounded bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                      ERROR
-                    </span>
-                  ) : activeLog.type === 'Warning' ? (
-                    <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                      WARN
-                    </span>
-                  ) : (
-                    <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                      DEBUG
-                    </span>
-                  )}
-                  <span className="text-xs text-ink-400">Entry #{activeLog.id}</span>
-                </div>
-                <h3 className="mt-1.5 text-lg font-bold text-ink-900 break-words">{activeLog.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveLog(null)}
-                className="rounded-lg p-1.5 text-ink-400 hover:bg-paper hover:text-ink-800"
-              >
-                &times;
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-              {/* Meta details */}
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-paper/60 p-3 text-xs sm:grid-cols-3">
-                <div>
-                  <span className="text-ink-400">Log Date:</span>
-                  <p className="mt-0.5 font-semibold text-ink-800">{formatDate(activeLog.createdAt)}</p>
-                </div>
-                <div>
-                  <span className="text-ink-400">IP Address:</span>
-                  <p className="mt-0.5 font-mono font-semibold text-ink-800">{activeLog.ipAddress || '127.0.0.1'}</p>
-                </div>
-                <div>
-                  <span className="text-ink-400">Logger Component:</span>
-                  <p className="mt-0.5 font-semibold text-ink-800">{activeLog.logger || 'system'}</p>
-                </div>
-              </div>
-
-              {activeLog.immutable ? (
-                <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-                  <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
-                  </svg>
-                  <span>This is an immutable ticket deletion audit record. It is visible only to administrators and cannot be deleted or purged.</span>
-                </div>
-              ) : null}
-
-              {/* Backtrace / Log content */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-                    Log Message &amp; Backtrace
+                  <span className={`rounded px-2 py-0.5 text-xs font-bold ${
+                    activeLog.type === 'Error'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                      : activeLog.type === 'Warning'
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                        : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                  }`}>
+                    {activeLog.type === 'Warning' ? 'Warning' : activeLog.type}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => copyLogToClipboard(activeLog)}
-                    className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
-                  >
-                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                    </svg>
-                    <span>{copiedId === activeLog.id ? 'Copied!' : 'Copy trace'}</span>
-                  </button>
+                  <span className="text-xs text-ink-400">Log #{activeLog.id}</span>
                 </div>
-                <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-slate-900 p-4 text-xs font-mono text-emerald-400 select-text">
-                  <pre className="whitespace-pre-wrap break-all">{activeLog.log || 'No details recorded.'}</pre>
-                </div>
+                <h3 className="mt-1.5 break-words text-lg font-bold text-ink-900">{friendlyTitle(activeLog)}</h3>
+                <p className="mt-1 text-sm text-ink-600">{(parseLogDetails(activeLog.log)?.message as string) || activeLog.title}</p>
               </div>
+              <button type="button" onClick={() => setActiveLog(null)} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper hover:text-ink-800">&times;</button>
             </div>
 
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between border-t border-line bg-paper/40 p-4 sm:p-5">
-              {activeLog.immutable ? (
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
-                  </svg>
-                  Protected audit entry
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void confirmDelete(activeLog.id)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
-                >
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                  <span>Delete Entry</span>
-                </button>
-              )}
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+              {(() => {
+                const details = parseLogDetails(activeLog.log)
+                const entries = details ? describeDetails(details) : []
+                return (
+                  <>
+                    <div className="rounded-xl border border-brand-200 bg-brand-50/40 px-3 py-2 text-sm text-ink-800 dark:border-brand-900/40 dark:bg-brand-950/10">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Reason / why this happened</span>
+                      <p className="mt-1">{reasonForLog(activeLog)}</p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-paper/60 p-3 text-sm sm:grid-cols-2">
+                      <div><span className="text-xs text-ink-400">When</span><p className="mt-0.5 font-medium text-ink-800">{formatDate(activeLog.createdAt)}</p></div>
+                      <div><span className="text-xs text-ink-400">Source</span><p className="mt-0.5 font-medium text-ink-800">{friendlyLogger(activeLog.logger)}</p><p className="text-[11px] text-ink-400 break-all">{activeLog.logger || 'system'}</p></div>
+                      <div><span className="text-xs text-ink-400">IP address</span><p className="mt-0.5 font-mono font-medium text-ink-800">{activeLog.ipAddress || '—'}</p></div>
+                      <div><span className="text-xs text-ink-400">Type</span><p className="mt-0.5 font-medium text-ink-800">{activeLog.type === 'Error' ? 'Error (something failed)' : activeLog.type === 'Warning' ? 'Warning (needs attention)' : 'Debug (technical detail)'}</p></div>
+                    </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveLog(null)}
-                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900"
-              >
+                    {entries.length > 0 ? (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-500">What happened</p>
+                        <div className="rounded-xl border border-line bg-surface">
+                          {entries.map(([key, value]) => (
+                            <div key={key} className="grid grid-cols-1 gap-1 border-b border-line px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[10rem_1fr]">
+                              <span className="text-ink-500">{labelForKey(key)}</span>
+                              <span className="break-words font-medium text-ink-800">{humanValue(value)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-ink-500">Details</p>
+                        <div className="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink-800 whitespace-pre-wrap break-words">{activeLog.log || 'No details recorded.'}</div>
+                      </div>
+                    )}
+
+                    {activeLog.immutable ? (
+                      <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                        <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                        </svg>
+                        <span>This is a protected audit record. It remains view-only for every role.</span>
+                      </div>
+                    ) : null}
+
+                    <details className="rounded-xl border border-line bg-paper/40">
+                      <summary className="cursor-pointer px-3 py-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Technical details (raw)</summary>
+                      <div className="border-t border-line p-3">
+                        <div className="mb-2 flex items-center justify-end">
+                          <button type="button" onClick={() => copyLogToClipboard(activeLog)} className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
+                            <span>{copiedId === activeLog.id ? 'Copied!' : 'Copy technical details'}</span>
+                          </button>
+                        </div>
+                        <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-slate-900 p-4 text-xs font-mono text-emerald-400 select-text">
+                          <pre className="whitespace-pre-wrap break-all">{activeLog.log || 'No details recorded.'}</pre>
+                        </div>
+                      </div>
+                    </details>
+                  </>
+                )
+              })()}
+            </div>
+            <div className="flex items-center justify-between border-t border-line bg-paper/40 p-4 sm:p-5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm6 9H6a1 1 0 01-1-1v-5a1 1 0 011-1h12a1 1 0 011 1v5a1 1 0 01-1 1zm-9-9V7a3 3 0 116 0v4" />
+                </svg>
+                Read-only record
+              </span>
+              <button type="button" onClick={() => setActiveLog(null)} className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900">
                 Close
               </button>
             </div>
           </div>
         </div>
-      )}
-
-      {/* 10. Delete Confirmation Dialog (osTicket prompt: Are you sure you want to DELETE...?) */}
-      {/* Now provided by the shared shadcn/ui AlertDialog from DialogProvider (useDialogs().confirm). */}
-
-      {/* 11. Purge Logs Modal */}
-      {showPurgeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-ink-900">Purge System Logs</h3>
-            <p className="mt-2 text-xs text-ink-600">
-              According to your current System Settings (<strong>ost_config: log_graceperiod</strong>), logs older than{' '}
-              <strong className="text-ink-900">
-                {data?.config.logGracePeriodMonths ? `${data.config.logGracePeriodMonths} months` : 'N/A'}
-              </strong>{' '}
-              will be permanently removed.
-            </p>
-            {(!data?.config.logGracePeriodMonths || data.config.logGracePeriodMonths <= 0) && (
-              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                Notice: Log purging is currently disabled in System Settings (&quot;Never purge&quot;). Please update the Log Grace Period under Settings &gt; System before purging.
-              </p>
-            )}
-            <p className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-700 dark:bg-zinc-900 dark:text-zinc-300">
-              Immutable ticket deletion audit records are always excluded from purging.
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setShowPurgeModal(false)}
-                className="rounded-xl border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink-800 hover:bg-paper"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!data?.config.logGracePeriodMonths || data.config.logGracePeriodMonths <= 0}
-                onClick={() => void handlePurge()}
-                className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
-              >
-                Purge Now
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 12. Create Test Event Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-ink-900">Record System Log Event</h3>
-            <p className="mt-1 text-xs text-ink-500">
-              Manually record an event into <code>ost_syslog</code>. Event will be evaluated against the configured Log Level threshold.
-            </p>
-            <form onSubmit={handleCreateLog} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-ink-700">Log Type (Severity)</label>
-                <div className="mt-1 flex gap-2">
-                  {(['Debug', 'Warning', 'Error'] as const).map(t => (
-                    <button
-                      type="button"
-                      key={t}
-                      onClick={() => setNewLogType(t)}
-                      className={`flex-1 rounded-xl py-1.5 text-xs font-semibold border ${
-                        newLogType === t
-                          ? t === 'Error'
-                            ? 'bg-rose-600 text-white border-rose-600'
-                            : t === 'Warning'
-                            ? 'bg-amber-500 text-white border-amber-500'
-                            : 'bg-blue-600 text-white border-blue-600'
-                          : 'border-line bg-paper text-ink-700 hover:bg-surface'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink-700">Log Title</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Cron execution timeout or API token error"
-                  value={newLogTitle}
-                  onChange={e => setNewLogTitle(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink-700">Logger Component</label>
-                <input
-                  type="text"
-                  placeholder="e.g. cron.fetch, auth.ldap, api.v1"
-                  value={newLogLogger}
-                  onChange={e => setNewLogLogger(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink-700">Log Details / Backtrace</label>
-                <textarea
-                  required
-                  rows={4}
-                  placeholder="Detailed traceback, error description, or diagnostics…"
-                  value={newLogBody}
-                  onChange={e => setNewLogBody(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-xs font-mono text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
-
-              <div className="mt-6 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="rounded-xl border border-line bg-surface px-4 py-2 text-xs font-semibold text-ink-800 hover:bg-paper"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                >
-                  {creating ? 'Saving…' : 'Record Log'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      ) : null}
     </div>
   )
 }

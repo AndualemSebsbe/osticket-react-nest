@@ -53,6 +53,7 @@ const ALL_TASK_PERMISSIONS = new Set<string>(TASK_PERMISSIONS);
 type Actor = {
   staff: any;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
   name: string;
   deptIds: Set<number>;
   teamIds: Set<number>;
@@ -140,7 +141,8 @@ export class TasksService {
       this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) } }),
       this.prisma.role.findMany(),
     ]);
-    const isAdmin = Boolean(Number(staff.isadmin));
+    const isSuperAdmin = Boolean(Number(staff.issuperadmin));
+    const isAdmin = isSuperAdmin || Boolean(Number(staff.isadmin));
     const deptRoles = new Map<number, number>();
     deptRoles.set(Number(staff.dept_id), Number(staff.role_id));
     for (const access of deptAccess) deptRoles.set(Number(access.dept_id), Number(access.role_id));
@@ -154,10 +156,18 @@ export class TasksService {
         if (permissions) permissions.forEach(permission => globalPermissions.add(permission));
       }
     }
-    const deptIds = new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
+    // Agents never get the ability to create tasks, even if a role/dept
+    // permission row grants task.create.
+    if (!isAdmin) globalPermissions.delete('task.create');
+    // A regular administrator's jurisdiction is the single department assigned
+    // by the super administrator; agents keep their configured department access.
+    const deptIds = isSuperAdmin || isAdmin
+      ? new Set<number>([Number(staff.dept_id)].filter(Boolean))
+      : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
     return {
       staff,
       isAdmin,
+      isSuperAdmin,
       name: staffName(staff),
       deptIds,
       teamIds: new Set(teamMembers.map(member => Number(member.team_id))),
@@ -192,7 +202,7 @@ export class TasksService {
   private async assertTicketVisible(actor: Actor, ticketId: bigint) {
     const ticket = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId }, select: { ticket_id: true, dept_id: true, staff_id: true, team_id: true } });
     if (!ticket) throw new BadRequestException('Choose a valid ticket.');
-    if (actor.isAdmin) return;
+    if (actor.isSuperAdmin) return;
     const visible = Number(actor.staff.assigned_only)
       ? Number(ticket.staff_id) === Number(actor.staff.staff_id) || (Number(ticket.team_id) !== 0 && actor.teamIds.has(Number(ticket.team_id)))
       : actor.deptIds.has(Number(ticket.dept_id));
@@ -200,7 +210,7 @@ export class TasksService {
   }
 
   private async canAccessTask(actor: Actor, task: any) {
-    if (actor.isAdmin) return true;
+    if (actor.isSuperAdmin) return true;
     if (!Number(actor.staff.assigned_only) && actor.deptIds.has(Number(task.dept_id))) return true;
     if (isOpen(task) && Number(task.staff_id) === Number(actor.staff.staff_id)) return true;
     if (isOpen(task) && Number(task.team_id) && actor.teamIds.has(Number(task.team_id))) return true;
@@ -434,7 +444,7 @@ export class TasksService {
     // Agents may only link tasks to tickets they can actually see: tickets in
     // departments they have access to, or (when assigned-only) tickets assigned
     // to them or one of their teams.
-    const ticketWhere = actor.isAdmin
+    const ticketWhere = actor.isSuperAdmin
       ? {}
       : Number(actor.staff.assigned_only)
         ? { OR: [{ staff_id: BigInt(actor.staff.staff_id) }, { team_id: { in: Array.from(actor.teamIds).map(value => BigInt(value)) } }] }
@@ -444,9 +454,12 @@ export class TasksService {
     const subjects = new Map(ticketCdata.map(row => [String(row.ticket_id), row.subject || '']));
     return {
       departments: departments
-        .filter(department => actor.isAdmin || actor.deptIds.has(Number(department.id)))
+        .filter(department => actor.isSuperAdmin || actor.deptIds.has(Number(department.id)))
         .map(department => ({ id: String(department.id), name: department.name })),
-      staff: staff.map(person => ({ id: String(person.staff_id), name: staffName(person), email: person.email || '' })),
+      staff: staff
+        .filter(person => !Number(person.isadmin) && !Number(person.issuperadmin))
+        .filter(person => actor.isSuperAdmin || actor.deptIds.has(Number(person.dept_id)))
+        .map(person => ({ id: String(person.staff_id), name: staffName(person), email: person.email || '' })),
       teams: teams.filter(team => Number(team.flags) & 1).map(team => ({ id: String(team.team_id), name: team.name })),
       tickets: ticketRows.map(ticket => ({ id: String(ticket.ticket_id), number: ticket.number || '', subject: subjects.get(String(ticket.ticket_id)) || '' })),
       permissions: Array.from(actor.globalPermissions),
@@ -617,14 +630,14 @@ export class TasksService {
 
   async create(staffId: number, input: any, uploads: Upload[] = []) {
     const actor = await this.actor(staffId);
-    if (!actor.globalPermissions.has('task.create')) throw new ForbiddenException('You do not have permission to create tasks.');
+    if (!actor.isAdmin) throw new ForbiddenException('Only administrators may create tasks.');
     const title = this.security.clean(input.title, 255);
     const description = this.security.clean(input.description ?? input.body, 20000);
     if (!title) throw new BadRequestException('Task title is required.');
     if (!description) throw new BadRequestException('Task detail is required.');
     const deptId = idOrZero(input.deptId ?? input.departmentId);
     if (!deptId) throw new BadRequestException('Choose a department.');
-    if (!actor.isAdmin && !actor.deptIds.has(Number(deptId))) throw new ForbiddenException('You do not have access to that department.');
+    if (!actor.isSuperAdmin && !actor.deptIds.has(Number(deptId))) throw new ForbiddenException('You do not have access to that department.');
     if (!this.hasDeptPermission(actor, Number(deptId), 'task.create')) throw new ForbiddenException('You do not have permission to create tasks in that department.');
     const department = await this.prisma.department.findUnique({ where: { id: deptId } });
     if (!department) throw new BadRequestException('Choose a valid department.');
@@ -635,7 +648,10 @@ export class TasksService {
     }
     if (assigneeId) {
       const assignee = await this.prisma.staff.findFirst({ where: { staff_id: Number(assigneeId), isactive: 1 } });
-      if (!assignee) throw new BadRequestException('Choose a valid assignee.');
+      if (!assignee || Number(assignee.isadmin) || Number(assignee.issuperadmin)) throw new BadRequestException('Choose a valid agent.');
+      if (!actor.isSuperAdmin && !actor.deptIds.has(Number(assignee.dept_id))) {
+        throw new ForbiddenException('You do not have access to that assignee.');
+      }
     }
     if (teamId) {
       const team = await this.prisma.team.findUnique({ where: { team_id: teamId } });
@@ -736,7 +752,7 @@ export class TasksService {
       const deptId = idOrZero(input.deptId ?? input.departmentId);
       const department = deptId ? await this.prisma.department.findUnique({ where: { id: deptId } }) : null;
       if (!department) throw new BadRequestException('Choose a valid department.');
-      if (!actor.isAdmin && !actor.deptIds.has(Number(deptId))) throw new ForbiddenException('You do not have access to that department.');
+      if (!actor.isSuperAdmin && !actor.deptIds.has(Number(deptId))) throw new ForbiddenException('You do not have access to that department.');
       deptChanged = Number(task.dept_id) !== Number(deptId);
       data.dept_id = deptId;
     }
@@ -746,7 +762,10 @@ export class TasksService {
         const assigneeId = idOrZero(input.assigneeId ?? input.staffId);
         if (assigneeId) {
           const assignee = await this.prisma.staff.findFirst({ where: { staff_id: Number(assigneeId), isactive: 1 } });
-          if (!assignee) throw new BadRequestException('Choose a valid assignee.');
+          if (!assignee || Number(assignee.isadmin) || Number(assignee.issuperadmin)) throw new BadRequestException('Choose a valid agent.');
+          if (!actor.isSuperAdmin && !actor.deptIds.has(Number(assignee.dept_id))) {
+            throw new ForbiddenException('You do not have access to that assignee.');
+          }
         }
         data.staff_id = assigneeId;
       }

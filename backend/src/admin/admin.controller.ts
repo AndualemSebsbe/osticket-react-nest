@@ -4,6 +4,7 @@ import { AgentsService } from './agents.service';
 import { MailService } from '../mail/mail.service';
 import { UseGuards } from '@nestjs/common';
 import { AdminGuard } from '../common/admin.guard';
+import { AUDIT_ACTOR_KEY, AuditActor } from '../common/audit-actor';
 import { SchedulesService } from './schedules.service';
 import { RolesService } from './roles.service';
 import { HelpTopicsService } from './help-topics.service';
@@ -22,6 +23,9 @@ export class AdminController {
     @Inject(TeamsService) private teams: TeamsService,
   ) {}
   private check(_req:any) { }
+  private actor(req: any): AuditActor | undefined {
+    return req[AUDIT_ACTOR_KEY] as AuditActor | undefined;
+  }
   @Get('health') health() { return { ok: true, mailConfigured: this.mail.isConfigured(), storage: 'postgresql' }; }
   @Get('public-state') async publicState() { return { state: await this.admin.publicState() }; }
   @Get('app-state') async appState() { return { state: await this.admin.appState() }; }
@@ -52,7 +56,7 @@ export class AdminController {
   @Delete('admin/departments/:id') removeDepartment(@Param('id') id:string) { return this.admin.remove('departments',id); }
 
   @Get('admin/staff') async staff() { return { staff:await this.admin.list('staff'),departments:await this.admin.list('departments'),roles:[] }; }
-  @Post('admin/staff') async saveStaff(@Body() body:any) { const row=body.staffId?await this.admin.update('staff',body.staffId,body):await this.admin.create('staff',body); return { saved:true,id:String(row.staff_id) }; }
+  @Post('admin/staff') async saveStaff(@Body() body:any) { const row=body.staffId?await this.admin.update('staff',body.staffId,body):await this.admin.create('staff',body); return row?.id ? row : { saved:true,id:String(row?.staff_id) }; }
   @Get('admin/users') async users() { return { users:await this.admin.list('users') }; }
   @Patch('admin/users/verification') verify(@Body() body:any) { return this.admin.updateVerification(body); }
   @Get('admin/directory-users') async directoryUsers() { return { users:await this.admin.list('directory-users') }; }
@@ -94,28 +98,28 @@ export class AdminController {
 
   // ========== AGENTS (full agents page) ==========
   @Get('admin/agents')
-  async listAgents() { return { agents: await this.agents.listAgents() }; }
+  async listAgents(@Req() req: any) { return { agents: await this.agents.listAgents(this.actor(req)) }; }
 
   @Get('admin/agents/options')
-  async agentOptions() { return await this.agents.getAgentOptions(); }
+  async agentOptions(@Req() req: any) { return await this.agents.getAgentOptions(this.actor(req)); }
 
   @Post('admin/agents/mass-action')
-  async massAgentAction(@Body() body: any) { return await this.agents.massAction(String(body.action || ''), (body.ids || []).map(Number), body.options); }
+  async massAgentAction(@Req() req: any, @Body() body: any) { return await this.agents.massAction(String(body.action || ''), (body.ids || []).map(Number), body.options, this.actor(req)); }
 
   @Get('admin/agents/:id')
-  async getAgent(@Param('id') id: string) { return { agent: await this.agents.getAgent(Number(id)) }; }
+  async getAgent(@Req() req: any, @Param('id') id: string) { return { agent: await this.agents.getAgent(Number(id), this.actor(req)) }; }
 
   @Post('admin/agents')
-  async createAgent(@Body() body: any) { return await this.agents.createAgent(body); }
+  async createAgent(@Req() req: any, @Body() body: any) { return await this.agents.createAgent(body, this.actor(req)); }
 
   @Put('admin/agents/:id')
-  async updateAgent(@Param('id') id: string, @Body() body: any) { return await this.agents.updateAgent(Number(id), body); }
+  async updateAgent(@Req() req: any, @Param('id') id: string, @Body() body: any) { return await this.agents.updateAgent(Number(id), body, this.actor(req)); }
 
   @Delete('admin/agents/:id')
-  async deleteAgent(@Param('id') id: string) { return await this.agents.deleteAgent(Number(id)); }
+  async deleteAgent(@Req() req: any, @Param('id') id: string) { return await this.agents.deleteAgent(Number(id), this.actor(req)); }
 
   @Post('admin/agents/:id/set-password')
-  async setAgentPassword(@Param('id') id: string, @Body() body: any) { return await this.agents.setAgentPassword(Number(id), String(body.password || ''), Boolean(body.forceChange)); }
+  async setAgentPassword(@Req() req: any, @Param('id') id: string, @Body() body: any) { return await this.agents.setAgentPassword(Number(id), String(body.password || ''), Boolean(body.forceChange), this.actor(req)); }
 
   // ========== ROLES (role permissions) ==========
   @Get('admin/roles')

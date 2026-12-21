@@ -1,0 +1,11 @@
+const fs = require('fs');
+const path = 'backend/src/admin/system-logs.service.ts';
+const source = fs.readFileSync(path, 'utf8');
+const replacement = fs.readFileSync('.tmp-newlistlogs.ts', 'utf8');
+const start = source.indexOf('  async listLogs(params: SystemLogsFilterParams) {');
+const marker = '\\n  /**\\n   * Get single log details by ID.\\n   */';
+const end = source.indexOf(marker, start);
+if (start < 0 || end < 0) throw new Error(start= end=);
+const updated = source.slice(0, start) + replacement + source.slice(end);
+fs.writeFileSync(path, updated);
+console.log('replaced listLogs');

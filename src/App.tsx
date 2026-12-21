@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from 'react'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { CommandPalette } from './components/CommandPalette'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { DialogProvider } from './context/DialogContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { hydratePublicAppStateFromApi, hydratePublicBrandingFromApi } from './lib/store'
+import { isAdminRole, isAdminWorkspacePath, isStaffRole } from './lib/roles'
 import { ClientLayout } from './layouts/ClientLayout'
 import { StaffLayout } from './layouts/StaffLayout'
 import { CheckStatusPage } from './pages/CheckStatusPage'
@@ -43,6 +44,8 @@ import {
   AdminTemplatesPage,
   AdminUserVerificationPage,
   RequireAdmin,
+  RequireStaff,
+  RequireSuperAdmin,
 } from './pages/admin/AdminPages'
 import { AdminHelpTopicsPage } from './pages/admin/AdminHelpTopicsPage'
 import { AdminFormsPage } from './pages/admin/AdminFormsPage'
@@ -78,9 +81,28 @@ function ClientShell() {
 
 function StaffShell() {
   const { user, ready } = useAuth()
+  const location = useLocation()
   if (!ready) return <div className="grid min-h-dvh place-items-center text-sm text-ink-500">Checking your session…</div>
-  if (!user || (user.role !== 'agent' && user.role !== 'admin')) {
+  const role = user?.role
+  if (!isStaffRole(role)) {
     return <Navigate to="/scp/login" replace />
+  }
+
+  // Each tier has one fixed panel. Admin/superadmin accounts normally use the
+  // admin panel; they are also allowed the ticket/task workspace so they can
+  // create tasks and assign tickets to their agents. The profile is the only
+  // other shared staff page. System Logs is the only admin-panel page agents
+  // may open (read-only, scoped to their own activity by the backend).
+  const path = location.pathname
+  const inAdminPanel = path === '/scp/admin' || path.startsWith('/scp/admin/')
+  const sharedStaffPath = path === '/scp/profile' || path.startsWith('/scp/profile/')
+  const adminTicketTaskPath = isAdminWorkspacePath(path)
+  const agentAllowedAdminPath = path === '/scp/admin/logs' || path.startsWith('/scp/admin/logs/')
+  if (inAdminPanel && !isAdminRole(role) && !agentAllowedAdminPath) {
+    return <Navigate to="/scp" replace />
+  }
+  if (!inAdminPanel && !sharedStaffPath && isAdminRole(role) && !adminTicketTaskPath) {
+    return <Navigate to="/scp/admin" replace />
   }
   return <StaffLayout />
 }
@@ -94,9 +116,9 @@ function RequireClient({ children }: { children: ReactNode }) {
 
 function AdminShell() {
   return (
-    <RequireAdmin>
+    <RequireStaff>
       <Outlet />
-    </RequireAdmin>
+    </RequireStaff>
   )
 }
 
@@ -130,7 +152,7 @@ export default function App() {
             <Route path="/scp/login/pwreset" element={<ForgotPasswordPage staff />} />
             <Route path="/scp" element={<StaffShell />}>
               <Route index element={<StaffDashboardPage />} />
-              <Route path="directory" element={<StaffUsersPage />} />
+              <Route path="directory" element={<RequireAdmin><StaffUsersPage /></RequireAdmin>} />
               <Route path="tickets" element={<StaffQueuePage />} />
               <Route path="tickets/new" element={<StaffOpenTicketPage />} />
               <Route path="tickets/:id" element={<StaffTicketPage />} />
@@ -139,39 +161,39 @@ export default function App() {
               <Route path="tasks/:id" element={<StaffTaskPage />} />
               <Route path="users" element={<StaffUsersPage />} />
               <Route path="users/:id" element={<StaffUserPage />} />
-              <Route path="orgs" element={<StaffOrgsPage />} />
-              <Route path="orgs/:id" element={<StaffOrgPage />} />
+              <Route path="orgs" element={<RequireSuperAdmin><StaffOrgsPage /></RequireSuperAdmin>} />
+              <Route path="orgs/:id" element={<RequireSuperAdmin><StaffOrgPage /></RequireSuperAdmin>} />
               <Route path="kb" element={<StaffKbManagePage />} />
               <Route path="canned" element={<StaffCannedPage />} />
               <Route path="profile" element={<StaffProfilePage />} />
               <Route path="admin" element={<AdminShell />}>
-                <Route index element={<AdminDashboardPage />} />
+                <Route index element={<RequireAdmin><AdminDashboardPage /></RequireAdmin>} />
                 <Route path="logs" element={<AdminLogsPage />} />
-                <Route path="audits" element={<AdminAuditsPage />} />
-                <Route path="info" element={<AdminInfoPage />} />
-                <Route path="settings" element={<AdminSettingsPage />} />
-                <Route path="topics" element={<AdminHelpTopicsPage />} />
-                <Route path="filters" element={<AdminFiltersPage />} />
-                <Route path="queues" element={<AdminQueuesPage />} />
-                <Route path="slas" element={<AdminSlasPage />} />
-                <Route path="schedules" element={<AdminSchedulesPage />} />
-                <Route path="apikeys" element={<AdminApiKeysPage />} />
-                <Route path="pages" element={<AdminPagesPage />} />
-                <Route path="forms" element={<AdminFormsPage />} />
-                <Route path="lists" element={<AdminListsPage />} />
-                <Route path="categories" element={<AdminCategoriesPage />} />
-                <Route path="plugins" element={<AdminPluginsPage />} />
-                <Route path="emails" element={<AdminEmailsPage />} />
-                <Route path="email-settings" element={<AdminEmailSettingsPage />} />
-                <Route path="banlist" element={<AdminBanlistPage />} />
-                <Route path="templates" element={<AdminTemplatesPage />} />
-                <Route path="diagnostic" element={<AdminDiagnosticPage />} />
-                <Route path="staff" element={<AdminStaffPage />} />
-                <Route path="users" element={<AdminUserVerificationPage />} />
-                <Route path="branches" element={<AdminBranchesPage />} />
-                <Route path="teams" element={<AdminTeamsPage />} />
-                <Route path="roles" element={<AdminRolesPage />} />
-                <Route path="departments" element={<AdminDepartmentsPage />} />
+                <Route path="staff" element={<RequireAdmin><AdminStaffPage /></RequireAdmin>} />
+                <Route path="audits" element={<RequireSuperAdmin><AdminAuditsPage /></RequireSuperAdmin>} />
+                <Route path="info" element={<RequireSuperAdmin><AdminInfoPage /></RequireSuperAdmin>} />
+                <Route path="settings" element={<RequireSuperAdmin><AdminSettingsPage /></RequireSuperAdmin>} />
+                <Route path="topics" element={<RequireSuperAdmin><AdminHelpTopicsPage /></RequireSuperAdmin>} />
+                <Route path="filters" element={<RequireSuperAdmin><AdminFiltersPage /></RequireSuperAdmin>} />
+                <Route path="queues" element={<RequireSuperAdmin><AdminQueuesPage /></RequireSuperAdmin>} />
+                <Route path="slas" element={<RequireSuperAdmin><AdminSlasPage /></RequireSuperAdmin>} />
+                <Route path="schedules" element={<RequireSuperAdmin><AdminSchedulesPage /></RequireSuperAdmin>} />
+                <Route path="apikeys" element={<RequireSuperAdmin><AdminApiKeysPage /></RequireSuperAdmin>} />
+                <Route path="pages" element={<RequireSuperAdmin><AdminPagesPage /></RequireSuperAdmin>} />
+                <Route path="forms" element={<RequireSuperAdmin><AdminFormsPage /></RequireSuperAdmin>} />
+                <Route path="lists" element={<RequireSuperAdmin><AdminListsPage /></RequireSuperAdmin>} />
+                <Route path="categories" element={<RequireSuperAdmin><AdminCategoriesPage /></RequireSuperAdmin>} />
+                <Route path="plugins" element={<RequireSuperAdmin><AdminPluginsPage /></RequireSuperAdmin>} />
+                <Route path="emails" element={<RequireSuperAdmin><AdminEmailsPage /></RequireSuperAdmin>} />
+                <Route path="email-settings" element={<RequireSuperAdmin><AdminEmailSettingsPage /></RequireSuperAdmin>} />
+                <Route path="banlist" element={<RequireSuperAdmin><AdminBanlistPage /></RequireSuperAdmin>} />
+                <Route path="templates" element={<RequireSuperAdmin><AdminTemplatesPage /></RequireSuperAdmin>} />
+                <Route path="diagnostic" element={<RequireSuperAdmin><AdminDiagnosticPage /></RequireSuperAdmin>} />
+                <Route path="users" element={<RequireSuperAdmin><AdminUserVerificationPage /></RequireSuperAdmin>} />
+                <Route path="branches" element={<RequireSuperAdmin><AdminBranchesPage /></RequireSuperAdmin>} />
+                <Route path="teams" element={<RequireSuperAdmin><AdminTeamsPage /></RequireSuperAdmin>} />
+                <Route path="roles" element={<RequireSuperAdmin><AdminRolesPage /></RequireSuperAdmin>} />
+                <Route path="departments" element={<RequireSuperAdmin><AdminDepartmentsPage /></RequireSuperAdmin>} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

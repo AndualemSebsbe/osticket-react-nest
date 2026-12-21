@@ -14,7 +14,7 @@ export class NotificationsController {
   private async resolveRecipient(token: string): Promise<{ type: NotificationRecipientType; id: bigint }> {
     const session = await this.security.readSession(token);
     if (!session) throw new UnauthorizedException('Session expired.');
-    if (!session.role || session.role === 'agent' || session.role === 'admin') {
+    if (!session.role || session.role === 'agent' || session.role === 'admin' || session.role === 'superadmin') {
       const staff = await this.auth.validateStaff(session.email);
       if (staff && this.auth.sessionAccount(staff, session, 'staff') && Number(staff.staffId) > 0) {
         return { type: 'staff', id: BigInt(Number(staff.staffId)) };

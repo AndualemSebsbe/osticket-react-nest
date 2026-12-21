@@ -656,6 +656,7 @@ model Staff {
   notes                  String?
   isactive               Int                           @default(1) @db.SmallInt
   isadmin                Int                           @default(0) @db.SmallInt
+  issuperadmin           Int                           @default(0) @db.SmallInt
   isvisible              Int                           @default(1) @db.SmallInt
   onvacation             Int                           @default(0) @db.SmallInt
   assigned_only          Int                           @default(0) @db.SmallInt
@@ -675,6 +676,7 @@ model Staff {
   @@index([dept_id])
   @@index([isactive])
   @@index([isadmin])
+  @@index([issuperadmin])
   @@index([onvacation])
   @@map("ost_staff")
   @@schema("osticket")

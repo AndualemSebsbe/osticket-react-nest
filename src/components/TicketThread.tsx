@@ -43,9 +43,11 @@ export function TicketThread({
   return (
     <>
     {visible.map((m) => (
-        <ol className={`space-y-4 flex flex-col ${bubbleOl(m.kind, m.internal)} `}>
-        <li
+        <ol
           key={m.id}
+          className={`space-y-4 flex flex-col ${bubbleOl(m.kind, m.internal)} `}
+        >
+        <li
           className={`flex flex-col rounded-2xl border border-slate-300 dark:border-slate-600 p-4 shadow-sm ${bubble(m.kind, m.internal)}`}
         >
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">

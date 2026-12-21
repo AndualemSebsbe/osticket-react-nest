@@ -1,4 +1,5 @@
-import type { Ticket, TicketStatusOption, User, Database } from "../types";
+import type { Ticket, TicketStatusOption, User, Database, UserRole } from "../types";
+import type { StaffRole } from "./roles";
 
 export interface ApiHealth {
   ok: boolean;
@@ -398,7 +399,7 @@ export interface ApiAssignableStaff {
   name: string;
   email: string;
   phone?: string;
-  role: "agent" | "admin";
+  role: StaffRole;
   active: boolean;
   title?: string;
   deptId?: string;
@@ -1404,7 +1405,7 @@ export function apiClientLogin(email: string, password: string) {
   return request<{ found: boolean; status?: 'pending' | 'approved' | 'rejected' | 'disabled'; user?: ApiClientUser }>('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 export function apiStaffLogin(email: string, password: string) {
-  return request<{ user: ApiClientUser & { role: 'agent' | 'admin' } }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+  return request<{ user: ApiClientUser & { role: StaffRole } }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 function sessionHeaders(token?: string | null): Record<string, string> {
   return token && token !== 'cookie' ? { 'x-user-session': token } : Object.create(null) as Record<string, string>
@@ -1413,7 +1414,7 @@ export function apiValidateClientSession(token?: string | null) {
   return request<{ status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/users/session', { headers: sessionHeaders(token) })
 }
 export function apiValidateStaffSession(token?: string | null) {
-  return request<{ status: 'approved'; role: 'agent' | 'admin'; user: ApiClientUser & { role: 'agent' | 'admin' } }>('/staff/session', { headers: sessionHeaders(token) })
+  return request<{ status: 'approved'; role: StaffRole; user: ApiClientUser & { role: StaffRole } }>('/staff/session', { headers: sessionHeaders(token) })
 }
 export function apiCurrentSession() {
   return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/auth/session')
@@ -1455,7 +1456,7 @@ export function updateApiAccountPassword(
   token: string,
   password: string,
   currentPassword?: string,
-  role?: "client" | "agent" | "admin",
+  role?: UserRole,
 ) {
   const endpoint =
     role && role !== "client" ? "/staff/password" : "/users/password";
@@ -1475,7 +1476,7 @@ export function updateApiProfile(
     title?: string;
     avatar?: string;
   },
-  role?: "client" | "agent" | "admin",
+  role?: UserRole,
 ) {
   const endpoint =
     role && role !== "client" ? "/staff/profile" : "/users/profile";
@@ -1489,7 +1490,7 @@ export function updateApiStaffProfile(
   token: string,
   input: { name: string; phone: string; title?: string; avatar?: string },
 ) {
-  return request<{ user: ApiClientUser & { role: "agent" | "admin" } }>(
+  return request<{ user: ApiClientUser & { role: StaffRole } }>(
     "/staff/profile",
     {
       method: "PATCH",
@@ -1499,7 +1500,8 @@ export function updateApiStaffProfile(
   );
 }
 export interface ApiStaffAccount extends ApiClientUser {
-  role: "agent" | "admin";
+  staffId?: string;
+  role: StaffRole;
   active: boolean;
   deptName?: string;
   departmentAccess?: string[];
@@ -1577,7 +1579,7 @@ export function massActionApiDirectoryUsers(action: string, ids: string[], token
   return request<any>('/admin/directory-users/mass-action', { method: 'POST', headers: { 'x-user-session': token }, body: JSON.stringify({ action, ids: ids.map(directoryApiId), ...options }) })
 }
 export function listApiUsers(token: string) {
-  return request<{ users: Array<ApiClientUser & { role: 'client' | 'admin'; verificationStatus: 'pending' | 'approved' | 'rejected'; registeredAt: string | null }> }>('/admin/users', { headers: { 'x-user-session': token } })
+  return request<{ users: Array<ApiClientUser & { role: UserRole; verificationStatus: 'pending' | 'approved' | 'rejected'; registeredAt: string | null }> }>('/admin/users', { headers: { 'x-user-session': token } })
 }
 export function updateApiUserVerification(
   user: Pick<User, "name" | "email">,
@@ -1601,7 +1603,7 @@ export function saveApiStaff(
     email: string;
     phone?: string;
     password?: string;
-    role: "agent" | "admin";
+    role: StaffRole;
     active: boolean;
     title?: string;
     deptId?: string;
@@ -1850,7 +1852,7 @@ export interface ApiAgent {
   deptAccess: ApiDeptAccess[];
   teams: ApiTeamMembership[];
   // Compat
-  role: "agent" | "admin";
+  role: StaffRole;
   active: boolean;
 }
 
@@ -2407,7 +2409,7 @@ export interface ApiSystemLogsResponse {
 
 export interface ApiSystemLogsAuthResponse {
   authorized: boolean
-  role: string
+  role: UserRole
   isAdmin: boolean
   username: string
   email: string

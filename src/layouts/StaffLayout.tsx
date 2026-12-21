@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeftRight,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
@@ -20,11 +19,12 @@ import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import {
   adminGroupForPath,
-  adminGroups,
+  adminGroupsForRole,
   agentGroupForPath,
-  agentGroups,
+  agentGroupsForRole,
   type NavItem,
 } from './staffNav'
+import { isAdminRole, isAdminWorkspacePath, isSuperAdminRole, roleLabel } from '../lib/roles'
 import { useLogo } from '../hooks/useLogo'
 import { useDb } from '../hooks/useDb'
 
@@ -150,8 +150,9 @@ export function StaffLayout() {
     return saved !== null ? saved === 'true' : true
   })
   const [navQ, setNavQ] = useState('')
-  const isAdmin = user?.role === 'admin'
-  const inAdmin = location.pathname.startsWith('/scp/admin')
+  const isAdmin = isAdminRole(user?.role)
+  const isSuperAdmin = isSuperAdminRole(user?.role)
+  const inAdmin = isAdmin && (location.pathname.startsWith('/scp/admin') || isAdminWorkspacePath(location.pathname))
   const staffLogoUrl = useLogo('staff')
   const helpdeskName = db.settings.helpdeskName || 'IT Ticket Management System'
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => ({
@@ -201,17 +202,17 @@ export function StaffLayout() {
   const query = navQ.trim().toLowerCase()
   const filteredAgent = useMemo(
     () =>
-      agentGroups
+      agentGroupsForRole(user?.role)
         .map((g) => ({ ...g, items: g.items.filter((item) => matches(item, query)) }))
         .filter((g) => g.items.length > 0),
-    [query],
+    [query, user?.role],
   )
   const filteredAdmin = useMemo(
     () =>
-      adminGroups
+      adminGroupsForRole(user?.role)
         .map((g) => ({ ...g, items: g.items.filter((item) => matches(item, query)) }))
         .filter((g) => g.items.length > 0),
-    [query],
+    [query, user?.role],
   )
 
   const activeAdminGroup = useMemo(() => adminGroupForPath(location.pathname), [location.pathname])
@@ -219,14 +220,16 @@ export function StaffLayout() {
 
   const groups = inAdmin ? filteredAdmin : filteredAgent
   const activeGroupId = inAdmin ? activeAdminGroup.id : activeAgentGroup.id
-  const navLabel = inAdmin ? 'Admin navigation' : 'Agent navigation'
+  const navLabel = inAdmin
+    ? isSuperAdmin ? 'Superadmin navigation' : 'Admin navigation'
+    : 'Agent navigation'
 
   const nav = (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Brand */}
       <div className="mb-3 flex shrink-0 items-center gap-1">
         <NavLink
-          to="/scp"
+          to={isAdmin ? '/scp/admin' : '/scp'}
           className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 transition hover:bg-paper dark:hover:bg-slate-900/60"
           end
         >
@@ -368,7 +371,7 @@ export function StaffLayout() {
                 {user?.name}
               </span>
               <span className="block truncate text-[11px] text-ink-500 dark:text-slate-400">
-                {isAdmin ? 'Administrator' : 'Agent'}
+                {roleLabel(user?.role)}
               </span>
             </span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-300 transition group-hover:text-ink-600 dark:text-slate-600 dark:group-hover:text-slate-300" />
@@ -386,17 +389,6 @@ export function StaffLayout() {
             <LogOut className="h-4 w-4" />
           </button>
         </div>
-
-        {isAdmin ? (
-          <button
-            type="button"
-            onClick={() => navigate(inAdmin ? '/scp' : '/scp/admin')}
-            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-ink-700 transition hover:bg-paper hover:text-ink-950 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white"
-          >
-            <ArrowLeftRight className="h-4 w-4 shrink-0 text-ink-400 dark:text-slate-500" />
-            <span className="flex-1 text-left">{inAdmin ? 'Switch to agent panel' : 'Switch to admin panel'}</span>
-          </button>
-        ) : null}
 
         <NavLink
           to="/"
@@ -485,7 +477,7 @@ export function StaffLayout() {
                           <p className="truncate text-xs text-ink-500">{user?.email}</p>
                           {isAdmin && (
                             <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                              Admin
+                              {roleLabel(user?.role)}
                             </span>
                           )}
                         </div>
@@ -497,18 +489,6 @@ export function StaffLayout() {
                       >
                         My profile
                       </NavLink>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-2 px-4 py-2 text-sm text-ink-700 hover:bg-paper"
-                          onClick={() => {
-                            setAvatarMenuOpen(false)
-                            navigate(inAdmin ? '/scp' : '/scp/admin')
-                          }}
-                        >
-                          {inAdmin ? 'Agent panel' : 'Admin panel'}
-                        </button>
-                      )}
                       <div className="mt-1 border-t border-line pt-1">
                         <button
                           type="button"

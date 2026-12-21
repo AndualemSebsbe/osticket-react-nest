@@ -4,11 +4,14 @@ import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } 
 import { useAuth } from '../../context/AuthContext'
 import { useDialogs } from '../../context/DialogContext'
 import { useDb } from '../../hooks/useDb'
-import { adminGroups } from '../../layouts/staffNav'
-import { createApiBranch, listApiSlaPlans, createApiSlaPlan, updateApiSlaPlan, deleteApiSlaPlan, createApiFaqCategory, createApiAgent, updateApiAgent, deleteApiBranch, deleteApiFaqCategory, deleteApiAgent, listApiAdminBranches, listApiUsers, listApiAgents, getApiAgentOptions, saveApiTicketVisibility, sendMailTest, updateApiBranch, updateApiFaqCategory, updateApiUserVerification, massAgentAction, listApiSchedules, createApiSchedule, updateApiSchedule, cloneApiSchedule, deleteApiSchedule, setApiDefaultSchedule, type ApiBranch, type ApiSlaPlan, type ApiSchedule, type ApiScheduleEntry, type ApiSchedulesResponse, type ApiAgent, type ApiAgentOptions, type ApiDeptAccess, type ApiTeamMembership } from '../../lib/api'
+import { adminGroupsForRole } from '../../layouts/staffNav'
+import { isAdminRole, isStaffRole, isSuperAdminOnlyPath, isSuperAdminRole } from '../../lib/roles'
+import { createApiBranch, listApiSlaPlans, createApiSlaPlan, updateApiSlaPlan, deleteApiSlaPlan, createApiFaqCategory, createApiAgent, updateApiAgent, deleteApiBranch, deleteApiFaqCategory, deleteApiAgent, listApiAdminBranches, listApiUsers, listApiAgents, getApiAgentOptions, saveApiTicketVisibility, sendMailTest, updateApiBranch, updateApiFaqCategory, updateApiUserVerification, massAgentAction, listApiSchedules, createApiSchedule, updateApiSchedule, cloneApiSchedule, deleteApiSchedule, setApiDefaultSchedule, type ApiBranch, type ApiSlaPlan, type ApiSchedule, type ApiScheduleEntry, type ApiSchedulesResponse, type ApiAgent, type ApiAgentOptions, type ApiDeptAccess, type ApiTeamMembership, type ApiStaffAccount, listApiStaff, saveApiStaff } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken, addLog, newId, saveSettings, syncUserVerification } from '../../lib/store'
 import type { Audit, LogLevel, SystemSettings } from '../../types'
+
+const DEFAULT_AGENT_PASSWORD = '12345678*P'
 import { EntityManager } from './EntityManager'
 import { AdminDepartmentsPage } from './AdminDepartmentsPage'
 import { AdminRolesPage } from './AdminRolesPage'
@@ -19,15 +22,30 @@ import { AdminSystemLogsPage } from './AdminSystemLogsPage'
 import { AdminInformationPage } from './AdminInformationPage'
 export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage }
 
+export function RequireStaff({ children }: { children: React.ReactNode }) {
+  const { user, ready } = useAuth()
+  if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
+  if (!isStaffRole(user?.role)) return <Navigate to="/scp/login" replace />
+  return children
+}
+
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const { user, ready } = useAuth()
   if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
-  if (user?.role !== 'admin') return <Navigate to="/scp" replace />
+  if (!isAdminRole(user?.role)) return <Navigate to="/scp" replace />
+  return children
+}
+
+export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
+  const { user, ready } = useAuth()
+  if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
+  if (!isSuperAdminRole(user?.role)) return <Navigate to="/scp" replace />
   return children
 }
 
 export function AdminDashboardPage() {
   const db = useDb()
+  const { user } = useAuth()
   const modules = [
     { to: '/scp/admin/users', title: 'User verification', body: `${db.users.filter((u) => u.role === 'client' && u.verificationStatus === 'pending').length} accounts awaiting approval.` },
     { to: '/scp/admin/settings', title: 'Settings', body: 'Company, system, tickets, tasks, agents, users, and knowledgebase options.' },
@@ -53,12 +71,12 @@ export function AdminDashboardPage() {
     { to: '/scp/admin/logs', title: 'System logs', body: `${db.logs.length} recorded events.` },
     { to: '/scp/admin/audits', title: 'Audit logs', body: `${db.audits.length} staff actions.` },
     { to: '/scp/admin/info', title: 'Information', body: 'Live server and database metadata, schema signature, and storage usage.' },
-  ]
+  ].filter((module) => !isSuperAdminOnlyPath(module.to) || isSuperAdminRole(user?.role))
   const byPath = Object.fromEntries(modules.map((m) => [m.to, m]))
   return (
     <div className="min-w-0 space-y-8">
       <PageHeader title="Admin panel" subtitle="Dashboard / Settings / Manage / Emails / Agents tabs laid out for phones, tablets, and desktops." />
-      {adminGroups.map((group) => {
+      {adminGroupsForRole(user?.role).map((group) => {
         const items = group.items.filter((item) => item.to !== '/scp/admin')
         if (items.length === 0) return null
         return (
@@ -186,7 +204,7 @@ type VerificationClient = {
   employeeId?: string
   branchId?: string
   branchName?: string
-  role: 'client' | 'admin'
+  role: 'client' | 'agent' | 'admin' | 'superadmin'
   verificationStatus: 'pending' | 'approved' | 'rejected'
   registeredAt: string | null
 }
@@ -230,7 +248,7 @@ export function AdminUserVerificationPage() {
 
   async function setStatus(person: VerificationClient, status: 'approved' | 'rejected') {
     if (!actor) return
-    if (status === 'rejected' && person.role === 'admin') {
+    if (status === 'rejected' && isAdminRole(person.role)) {
       setError('Administrator accounts cannot be rejected.')
       return
     }
@@ -269,7 +287,7 @@ export function AdminUserVerificationPage() {
   const actions = (row: Record<string, unknown>) => {
     const person = personOf(row)
     if (!person) return null
-    const isAdmin = person.role === 'admin'
+    const isAdmin = isAdminRole(person.role)
     return (
       <div className="flex flex-wrap items-center gap-3">
         {person.verificationStatus !== 'approved' ? (
@@ -328,7 +346,7 @@ export function AdminUserVerificationPage() {
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 font-medium">
                       {person.name || 'Unnamed account'}
-                      {person.role === 'admin' ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">Admin</span> : null}
+                      {isAdminRole(person.role) ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">{person.role === 'superadmin' ? 'Super admin' : 'Admin'}</span> : null}
                     </p>
                     <p className="break-all text-sm text-ink-600">{person.email}</p>
                   </div>
@@ -376,7 +394,7 @@ export function AdminUserVerificationPage() {
                   <div className="min-w-0">
                     <h2 className="flex flex-wrap items-center gap-2 font-semibold">
                       {person.name || 'Unnamed account'}
-                      {person.role === 'admin' ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">Admin</span> : null}
+                      {isAdminRole(person.role) ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">{person.role === 'superadmin' ? 'Super admin' : 'Admin'}</span> : null}
                     </h2>
                     <p className="break-all text-sm text-ink-600">{person.email}</p>
                     {person.phone ? <p className="mt-1 text-xs text-ink-500">{person.phone}</p> : null}
@@ -815,8 +833,198 @@ type AgentSortDir = 'asc' | 'desc'
 type AgentTab = 'account' | 'access' | 'permissions' | 'teams'
 type MassActionType = 'enable' | 'disable' | 'delete' | 'change-department' | null
 
+function isElevatedAgent(agent: ApiAgent) {
+  return Boolean(agent.isadmin || agent.role === 'superadmin')
+}
+
+function SuperAdminAccountPanel({
+  token,
+  departments,
+  roles,
+  onChanged,
+}: {
+  token: string
+  departments: Array<{ id: string; name: string }>
+  roles: Array<{ id: string; name: string }>
+  onChanged?: () => void
+}) {
+  const [staff, setStaff] = useState<ApiStaffAccount[]>([])
+  const [editing, setEditing] = useState<ApiStaffAccount | 'new' | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  async function load() {
+    try {
+      setLoading(true)
+      const result = await listApiStaff(token)
+      setStaff(result.staff.filter((person) => person.role !== 'agent'))
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load administrator accounts.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void load() }, [token])
+
+  async function onSave(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    const isNew = editing === 'new'
+    const current = isNew ? null : (editing as ApiStaffAccount | null)
+    const name = String(form.get('name') || '').trim()
+    const email = String(form.get('email') || '').trim().toLowerCase()
+    const phone = String(form.get('phone') || '').trim()
+    const title = String(form.get('title') || '').trim()
+    const password = String(form.get('password') || '')
+    const deptId = String(form.get('deptId') || '')
+    const roleId = String(form.get('roleId') || '')
+    if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !deptId || !roleId || ((isNew || password) && password.length < 8)) {
+      setError('Enter the administrator’s name, valid email, primary department, primary role, and a password of at least 8 characters.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      await saveApiStaff({
+        ...(current ? { staffId: current.staffId || current.id } : {}),
+        name,
+        email,
+        phone,
+        title,
+        ...(password ? { password } : {}),
+        role: 'admin',
+        active: form.get('active') === 'on',
+        deptId,
+        roleId,
+      }, token)
+      setSuccess(isNew ? 'Administrator created.' : 'Administrator updated.')
+      setEditing(null)
+      await load()
+      onChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save administrator.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card className="mb-6 border-purple-200 bg-purple-50/40 p-5 dark:border-purple-900/50 dark:bg-purple-950/10">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Administrator accounts</h2>
+          <p className="mt-1 max-w-2xl text-sm text-ink-600">
+            Super administrators are provisioned manually in PostgreSQL. This panel creates and manages regular administrators, who can then create agents.
+          </p>
+        </div>
+        <button type="button" className={btnPrimary} onClick={() => { setEditing('new'); setError(''); setSuccess('') }}>
+          + Add administrator
+        </button>
+      </div>
+
+      {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+      {success && <p className="mt-3 rounded-xl bg-green-50 px-3 py-2 text-sm text-green-800">{success}</p>}
+
+      <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
+        <table className="w-full min-w-[40rem] text-sm">
+          <thead className="border-b border-line bg-paper text-ink-600">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">Name</th>
+              <th className="px-3 py-2 text-left font-medium">Email</th>
+              <th className="px-3 py-2 text-left font-medium">Tier</th>
+              <th className="px-3 py-2 text-left font-medium">Department</th>
+              <th className="px-3 py-2 text-left font-medium">Status</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={6} className="py-6 text-center text-ink-500">Loading administrator accounts…</td></tr>
+            ) : staff.length === 0 ? (
+              <tr><td colSpan={6} className="py-6 text-center text-ink-500">No administrator accounts found.</td></tr>
+            ) : (
+              staff.map((person) => (
+                <tr key={person.id} className="border-t border-line">
+                  <td className="px-3 py-2 font-medium">{person.name}</td>
+                  <td className="px-3 py-2 text-ink-600">{person.email}</td>
+                  <td className="px-3 py-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${person.role === 'superadmin' ? 'bg-purple-100 text-purple-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                      {person.role === 'superadmin' ? 'Super administrator' : 'Administrator'}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-ink-600">{person.deptName || '—'}</td>
+                  <td className="px-3 py-2">{person.active ? 'Active' : 'Locked'}</td>
+                  <td className="px-3 py-2 text-right">
+                    {person.role === 'superadmin' ? (
+                      <span className="text-xs text-ink-400">Managed in PostgreSQL</span>
+                    ) : (
+                      <button type="button" className="text-sm font-medium text-brand-700 hover:underline" onClick={() => { setEditing(person); setError(''); setSuccess('') }}>
+                        Edit
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {editing && (
+        <form noValidate onSubmit={(e) => void onSave(e)} className="mt-5 rounded-xl border border-line bg-surface p-4">
+          <h3 className="mb-3 font-semibold">{editing === 'new' ? 'New administrator' : `Edit ${editing.name}`}</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Name *">
+              <input name="name" required defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} />
+            </Field>
+            <Field label="Email *">
+              <input name="email" type="email" required defaultValue={editing === 'new' ? '' : editing.email} className={inputClass} />
+            </Field>
+            <Field label="Phone">
+              <input name="phone" defaultValue={editing === 'new' ? '' : editing.phone} className={inputClass} />
+            </Field>
+            <Field label="Title">
+              <input name="title" defaultValue={editing === 'new' ? '' : editing.title} className={inputClass} />
+            </Field>
+            <Field label={editing === 'new' ? 'Password *' : 'New password (leave blank to keep current)'}>
+              <input name="password" type="password" required={editing === 'new'} minLength={8} className={inputClass} />
+            </Field>
+            <Field label="Primary department *">
+              <select name="deptId" required defaultValue={editing === 'new' ? '' : editing.deptId} className={inputClass}>
+                <option value="">— Select Department —</option>
+                {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Primary role *">
+              <select name="roleId" required defaultValue={editing === 'new' ? '' : editing.roleId} className={inputClass}>
+                <option value="">— Select Role —</option>
+                {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+              </select>
+            </Field>
+            <label className="flex items-end gap-2 pb-2 text-sm">
+              <input type="checkbox" name="active" defaultChecked={editing === 'new' ? true : editing.active} className="h-4 w-4 rounded border-line" />
+              <span>Active</span>
+            </label>
+          </div>
+          <input type="hidden" name="role" value="admin" />
+          <div className="mt-4 flex gap-2">
+            <button type="submit" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save administrator'}</button>
+            <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </Card>
+  )
+}
+
 export function AdminAgentsPage() {
   const { confirm } = useDialogs()
+  const { user } = useAuth()
+  const isSuperAdmin = isSuperAdminRole(user?.role)
   const [agents, setAgents] = useState<ApiAgent[]>([])
   const [options, setOptions] = useState<ApiAgentOptions>({ departments: [], roles: [], teams: [] })
   const [loading, setLoading] = useState(true)
@@ -916,7 +1124,7 @@ export function AdminAgentsPage() {
   function toggleSelect(id: string) {
     setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   }
-  function selectAll() { setSelected(new Set(paginated.map(a => a.id))) }
+  function selectAll() { setSelected(new Set(paginated.filter(a => isSuperAdmin || !isElevatedAgent(a)).map(a => a.id))) }
   function selectNone() { setSelected(new Set()) }
 
   function openEdit(agent: ApiAgent) {
@@ -947,9 +1155,9 @@ export function AdminAgentsPage() {
     const username = String(form.get('username') || '').trim()
     const deptId = String(form.get('deptId') || '')
     const roleId = String(form.get('roleId') || '')
-    if (!firstName || !lastName || !email || !username || !deptId || !roleId || ((isNew || pwVal.length > 0) && pwVal.length < 8) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
-      setError('Enter the agent’s name, valid email, username, primary department, primary role, and a password of at least 8 characters for new agents.')
-      setActiveTab(!firstName || !lastName || !email || !username || ((isNew || pwVal.length > 0) && pwVal.length < 8) ? 'account' : 'access')
+    if (!firstName || !lastName || !email || !username || !deptId || !roleId || (pwVal.length > 0 && pwVal.length < 8) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      setError('Enter the agent’s name, valid email, username, primary department and primary role. A custom password must be at least 8 characters; leave it blank to use the default.')
+      setActiveTab(!firstName || !lastName || !email || !username || (pwVal.length > 0 && pwVal.length < 8) ? 'account' : 'access')
       return
     }
     const payload: Partial<ApiAgent> & { password?: string; deptAccess?: ApiDeptAccess[]; teams?: ApiTeamMembership[] } = {
@@ -961,7 +1169,6 @@ export function AdminAgentsPage() {
       mobile: String(form.get('mobile') || ''),
       username,
       ...(pwVal ? { password: pwVal } : {}),
-      isadmin: form.get('isadmin') === 'on',
       isactive: form.get('islocked') !== 'on',
       isvisible: form.get('isvisible') === 'on',
       onvacation: form.get('onvacation') === 'on',
@@ -1011,7 +1218,11 @@ export function AdminAgentsPage() {
 
   async function onMassAction() {
     if (!token || !massAction || selected.size === 0) return
-    const ids = Array.from(selected)
+    const ids = Array.from(selected).filter((id) => {
+      const agent = agents.find((item) => item.id === id)
+      return isSuperAdmin || !agent || !isElevatedAgent(agent)
+    })
+    if (!ids.length) return
     const opts = massAction === 'change-department' ? { deptId: massActionDept, roleId: massActionRole } : undefined
     try {
       const res = await massAgentAction(massAction, ids, opts, token)
@@ -1107,6 +1318,15 @@ export function AdminAgentsPage() {
           </div>
         }
       />
+
+      {isSuperAdmin && token ? (
+        <SuperAdminAccountPanel
+          token={token}
+          departments={options.departments}
+          roles={options.roles}
+          onChanged={() => { void load() }}
+        />
+      ) : null}
 
       {/* Alerts */}
       {error && (
@@ -1223,19 +1443,19 @@ export function AdminAgentsPage() {
 
                 <div className="border-t border-line pt-4">
                   <h3 className="mb-3 text-sm font-semibold text-ink-700">Authentication</h3>
-                  <Field label={editing === 'new' ? 'Password *' : 'New Password (leave blank to keep current)'}>
+                  <Field label={editing === 'new' ? 'Custom password (optional)' : 'New Password (leave blank to keep current)'}>
                     <input
                       name="password"
                       type="password"
-                      required={editing === 'new'}
                       minLength={8}
                       autoComplete="new-password"
                       className={inputClass}
-                      placeholder={editing === 'new' ? 'At least 8 characters' : 'Leave blank to keep current'}
+                      placeholder={editing === 'new' ? `Leave blank to use default: ${DEFAULT_AGENT_PASSWORD}` : 'Leave blank to keep current'}
                     />
+                    {editing === 'new' ? <p className="mt-1 text-xs text-ink-500">Default password: <code className="rounded bg-paper px-1 py-0.5">{DEFAULT_AGENT_PASSWORD}</code>. The agent can change it later.</p> : null}
                   </Field>
                   <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
-                    <input type="checkbox" name="changePasswd" defaultChecked={currentAgent?.changePasswd} className="h-4 w-4 rounded border-line" />
+                    <input type="checkbox" name="changePasswd" defaultChecked={editing === 'new' ? true : currentAgent?.changePasswd} className="h-4 w-4 rounded border-line" />
                     <span>Require password change on next login</span>
                   </label>
                 </div>
@@ -1251,10 +1471,12 @@ export function AdminAgentsPage() {
                       <input type="checkbox" name="isvisible" defaultChecked={currentAgent?.isvisible ?? true} className="h-4 w-4 rounded border-line" />
                       <span><strong>Visible to other agents</strong> — Agent can be seen in the staff directory</span>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" name="isadmin" defaultChecked={currentAgent?.isadmin} className="h-4 w-4 rounded border-line" />
-                      <span><strong>Administrator</strong> — Grants access to the Admin Panel for global configuration</span>
-                    </label>
+                    {currentAgent && isElevatedAgent(currentAgent) && (
+                      <div className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-800 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-300">
+                        This administrator account can only be managed by a super administrator.
+                      </div>
+                    )}
+                    <p className="text-xs text-ink-500">Agent accounts are created here. Administrator accounts are managed by a super administrator.</p>
                     <label className="flex cursor-pointer items-center gap-2 text-sm">
                       <input type="checkbox" name="assignedOnly" defaultChecked={currentAgent?.assignedOnly} className="h-4 w-4 rounded border-line" />
                       <span><strong>Limit ticket access to ONLY assigned tickets</strong></span>
@@ -1493,50 +1715,61 @@ export function AdminAgentsPage() {
                     <td colSpan={7} className="py-8 text-center text-ink-400">No agents found.</td>
                   </tr>
                 )}
-                {paginated.map(agent => (
-                  <tr
-                    key={agent.id}
-                    className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? 'bg-brand-50' : ''}`}
-                  >
-                    <td className="px-4 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-line"
-                        checked={selected.has(agent.id)}
-                        onChange={() => toggleSelect(agent.id)}
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => openEdit(agent)}>
-                        {agent.name}
-                      </button>
-                      {agent.isadmin && (
-                        <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">admin</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-ink-600">{agent.username}</td>
-                    <td className="px-4 py-3">
-                      {agent.isactive
-                        ? (
-                          <span className="text-green-700">
-                            Active
-                            {agent.onvacation && <em className="ml-1 text-ink-400">(vacation)</em>}
+                {paginated.map(agent => {
+                  const canManage = isSuperAdmin || !isElevatedAgent(agent)
+                  return (
+                    <tr
+                      key={agent.id}
+                      className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? 'bg-brand-50' : ''}`}
+                    >
+                      <td className="px-4 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-line"
+                          disabled={!canManage}
+                          checked={selected.has(agent.id)}
+                          onChange={() => toggleSelect(agent.id)}
+                          title={canManage ? undefined : 'Only a super administrator can manage administrator accounts'}
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          className={`font-medium ${canManage ? 'text-brand-700 hover:underline' : 'cursor-default text-ink-700'}`}
+                          onClick={() => { if (canManage) openEdit(agent) }}
+                        >
+                          {agent.name}
+                        </button>
+                        {isElevatedAgent(agent) && (
+                          <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">
+                            {agent.role === 'superadmin' ? 'super admin' : 'admin'}
                           </span>
-                          )
-                        : <span className="font-semibold text-rose-700">Locked</span>
-                      }
-                    </td>
-                    <td className="px-4 py-3 text-ink-600">
-                      {agent.deptName || <span className="text-ink-400">—</span>}
-                    </td>
-                    <td className="px-4 py-3 text-ink-500">
-                      {agent.created ? new Date(agent.created).toLocaleDateString() : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-ink-500">
-                      {agent.lastlogin ? new Date(agent.lastlogin).toLocaleDateString() : <span className="text-ink-400">Never</span>}
-                    </td>
-                  </tr>
-                ))}
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-ink-600">{agent.username}</td>
+                      <td className="px-4 py-3">
+                        {agent.isactive
+                          ? (
+                            <span className="text-green-700">
+                              Active
+                              {agent.onvacation && <em className="ml-1 text-ink-400">(vacation)</em>}
+                            </span>
+                            )
+                          : <span className="font-semibold text-rose-700">Locked</span>
+                        }
+                      </td>
+                      <td className="px-4 py-3 text-ink-600">
+                        {agent.deptName || <span className="text-ink-400">—</span>}
+                      </td>
+                      <td className="px-4 py-3 text-ink-500">
+                        {agent.created ? new Date(agent.created).toLocaleDateString() : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-ink-500">
+                        {agent.lastlogin ? new Date(agent.lastlogin).toLocaleDateString() : <span className="text-ink-400">Never</span>}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

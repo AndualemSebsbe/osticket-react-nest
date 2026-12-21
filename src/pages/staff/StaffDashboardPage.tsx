@@ -7,6 +7,7 @@ import {
   downloadDashboardExport,
   type DashboardOverview,
 } from '../../lib/api'
+import { isAdminRole } from '../../lib/roles'
 
 type TabGroup = 'dept' | 'topic' | 'staff'
 
@@ -339,7 +340,7 @@ function ActivityChart({
 
 export function StaffDashboardPage() {
   const { user } = useAuth()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isAdminRole(user?.role)
 
   const [startDate, setStartDate] = useState(() => {
     const d = new Date()

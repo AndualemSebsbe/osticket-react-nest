@@ -1,4 +1,5 @@
 export const TICKET_DELETION_LOGGER = 'audit.ticket.delete';
+export const ADMIN_ACTION_LOGGER = 'audit.admin.action';
 
 export const IMMUTABLE_SYSTEM_LOG_LOGGERS = [TICKET_DELETION_LOGGER];
 

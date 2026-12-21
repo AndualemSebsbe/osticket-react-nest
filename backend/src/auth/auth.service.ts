@@ -36,7 +36,7 @@ export class AuthService {
 
   async listAssignableStaff() {
     const rows = await this.prisma.staff.findMany({ where: { isactive: 1 }, orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] });
-    return rows.map(row => { const extra = parseExtra(row.extra); return { id: String(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username, email: row.email || '', staffId: row.staff_id, role: row.isadmin ? 'admin' : 'agent', active: Boolean(row.isactive), avatar: extra.avatar || '' }; });
+    return rows.map(row => { const extra = parseExtra(row.extra); const role: AccountRole = row.issuperadmin ? 'superadmin' : row.isadmin ? 'admin' : 'agent'; return { id: String(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username, email: row.email || '', staffId: row.staff_id, role, deptId: String(row.dept_id || ''), active: Boolean(row.isactive), avatar: extra.avatar || '' }; });
   }
 
   async listStaffDepartments() {
@@ -94,19 +94,19 @@ export class AuthService {
   async findStaff(identifier: string): Promise<(Account & { active: boolean; passwordHash: string | null; staffId: number }) | null> {
     const staff = await this.prisma.staff.findFirst({ where: { OR: [ { email: { equals: identifier, mode: 'insensitive' } }, { username: { equals: identifier, mode: 'insensitive' } } ] }, orderBy: [{ email: 'desc' }, { staff_id: 'asc' }] });
     if (!staff || !staff.email) return null;
-    const extra = parseExtra(staff.extra), role: AccountRole = staff.isadmin ? 'admin' : 'agent';
+    const extra = parseExtra(staff.extra), role: AccountRole = staff.issuperadmin ? 'superadmin' : staff.isadmin ? 'admin' : 'agent';
     const user: ApiUser = { id: String(staff.staff_id), name: [staff.firstname, staff.lastname].filter(Boolean).join(' ') || staff.username, email: staff.email, phone: staff.phone, org: '', title: extra.title || '', deptId: String(staff.dept_id || ''), roleId: String(staff.role_id || ''), avatar: extra.avatar || '' };
     return { status: staff.isactive ? 'approved' : 'disabled', role, sessionVersion: Number(extra.authVersion || 0), user, active: Boolean(staff.isactive), passwordHash: staff.passwd, staffId: staff.staff_id };
   }
 
   async validate(email: string): Promise<Account | null> { return await this.findStaff(email) || this.findClient(email); }
-  async validateStaff(email: string) { const staff = await this.findStaff(email); return staff && ['agent', 'admin'].includes(staff.role) ? staff : null; }
+  async validateStaff(email: string) { const staff = await this.findStaff(email); return staff && ['agent', 'admin', 'superadmin'].includes(staff.role) ? staff : null; }
   async validateClient(email: string) { const account = await this.findClient(email); return account?.role === 'client' ? account : null; }
   sessionAccount(account: Account | null, session: Session | null, role?: 'staff' | 'client') {
     if (!account || !session || account.status !== 'approved' || account.sessionVersion !== session.sessionVersion) return false;
     if (role === 'staff') {
-      if (session.role && session.role !== 'agent' && session.role !== 'admin') return false;
-      return account.role === 'agent' || account.role === 'admin';
+      if (session.role && session.role !== 'agent' && session.role !== 'admin' && session.role !== 'superadmin') return false;
+      return account.role === 'agent' || account.role === 'admin' || account.role === 'superadmin';
     }
     if (role === 'client') {
       if (session.role && session.role !== 'client') return false;
@@ -147,7 +147,8 @@ export class AuthService {
       } catch { /* ignore malformed permissions JSON */ }
       return [];
     };
-    const isAdmin = Boolean(Number(staff.isadmin));
+    const isSuperAdmin = Boolean(Number(staff.issuperadmin));
+    const isAdmin = isSuperAdmin || Boolean(Number(staff.isadmin));
     const accessEntries: Array<{ id: string; name: string; roleId: string; roleName: string; permissions: string[]; primary: boolean }> = [];
     const seenDepts = new Set<number>();
     const addEntry = (deptId: number, roleId: number, primary: boolean) => {
@@ -169,6 +170,7 @@ export class AuthService {
     const permissions = Array.from(new Set(accessEntries.flatMap((entry) => entry.permissions)));
     return {
       isAdmin,
+      isSuperAdmin,
       primaryDeptId: String(staff.dept_id || 0),
       primaryRoleId: String(staff.role_id || 0),
       departments: accessEntries,
