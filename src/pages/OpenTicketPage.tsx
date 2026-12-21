@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState, DragEvent } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
   listApiPublicHelpTopics,
@@ -9,6 +9,7 @@ import {
 } from "../lib/api";
 import { createTicket, upsertRecord } from "../lib/store";
 import type { Priority } from "../types";
+import { FormModal } from "../components/FormModal";
 import { inputClass, btnPrimary, btnGhost } from "../components/ui";
 import { RichTextEditor } from "../components/RichTextEditor";
 import {
@@ -22,7 +23,7 @@ import {
   User,
   Mail,
   Phone,
-  ArrowLeft,
+
   RotateCcw,
 } from "lucide-react";
 
@@ -417,22 +418,20 @@ export function OpenTicketPage() {
     );
   }
 
+  const closeModal = () => {
+    if (saving) return;
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/tickets");
+  };
+
   return (
-    <div className="mx-auto max-w-3xl pb-16">
-      {/* Top Header */}
-      <div className="mb-6 flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-sm text-ink-500 dark:text-slate-400 mb-1">
-          <Link to="/" className="hover:text-brand-600 flex items-center gap-1">
-            <ArrowLeft className="h-4 w-4" /> Home
-          </Link>
-          <span>/</span>
-          <span className="text-ink-800 dark:text-slate-200 font-medium">Open Ticket</span>
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-ink-800 dark:text-white">Open a New Ticket</h1>
-        <p className="text-sm text-ink-600 dark:text-slate-400">
-          Please fill out the form below with as much detail as possible to help us address your issue promptly.
-        </p>
-      </div>
+    <FormModal
+      open
+      onOpenChange={(open) => { if (!open) closeModal(); }}
+      title="Open a New Ticket"
+      description="Please fill out the form below with as much detail as possible to help us address your issue promptly."
+      size="xl"
+    >
 
       {/* Error Alert */}
       {error && (
@@ -861,7 +860,8 @@ export function OpenTicketPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate("/tickets")}
+              disabled={saving}
+              onClick={closeModal}
               className={`${btnGhost} w-full sm:w-auto`}
             >
               Cancel
@@ -877,6 +877,6 @@ export function OpenTicketPage() {
           </button>
         </div>
       </form>
-    </div>
+    </FormModal>
   );
 }

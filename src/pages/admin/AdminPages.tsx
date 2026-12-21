@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { useDialogs } from '../../context/DialogContext'
@@ -165,19 +166,24 @@ export function AdminBranchesPage() {
   return (
     <div>
       <PageHeader title="Branches" subtitle="Manage ticket branches." actions={<button type="button" className={btnPrimary} onClick={() => setEditing('new')}>Add branch</button>} />
-      {editing ? (
-        <Card className="mb-6">
-          <h2 className="mb-4 font-semibold">{editing === 'new' ? 'Add branch' : 'Edit branch'}</h2>
-          <form onSubmit={(event) => void saveBranch(event)} className="grid gap-4 sm:grid-cols-2">
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+        title={editing === 'new' ? 'Add branch' : 'Edit branch'}
+        size="md"
+      >
+        {editing ? (
+          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={(event) => void saveBranch(event)} className="grid gap-4 sm:grid-cols-2">
+            {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
             <Field label="Branch name"><input name="name" required maxLength={128} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
             <Field label="Active"><input name="active" type="checkbox" defaultChecked={editing === 'new' || editing.active !== false} className="h-4 w-4" /></Field>
-            <div className="flex gap-2 sm:col-span-2">
-              <button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save branch'}</button>
+            <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
               <button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save branch'}</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
       {loading ? <p className="text-sm text-ink-500">Loading branches…</p> : (
         <DataTable
@@ -509,16 +515,24 @@ export function AdminSlasPage() {
   const actions = (row: Record<string, unknown>) => <div className="flex gap-3"><button type="button" disabled={saving} className="text-brand-600 disabled:opacity-50" onClick={() => setEditing(slas.find(item => item.id === String(row.id)) || null)}>Edit</button><button type="button" disabled={saving} className="text-rose-600 disabled:opacity-50" onClick={() => void remove(String(row.id))}>Delete</button></div>
   return <div>
     <PageHeader title="SLA plans" subtitle="Set ticket grace periods, business schedules, and overdue alert behavior." actions={<button type="button" className={btnPrimary} onClick={() => setEditing('new')}>Add new SLA plan</button>} />
-    {editing ? <Card className="mb-6"><h2 className="mb-4 font-semibold">{editing === 'new' ? 'Add new SLA plan' : 'Edit SLA plan'}</h2><form onSubmit={event => void save(event)} className="grid gap-4 sm:grid-cols-2">
-      <Field label="Name"><input name="name" required maxLength={64} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
-      <Field label="Grace period (hours)"><input name="graceHours" type="number" min="0" max="87600" step="1" required defaultValue={editing === 'new' ? 24 : editing.graceHours} className={inputClass} /><span className="text-xs text-ink-500">Hours before an open ticket becomes overdue.</span></Field>
-      <Field label="Schedule"><select name="scheduleId" defaultValue={editing === 'new' ? defaultScheduleId : editing.scheduleId} className={inputClass}><option value="0">No schedule</option>{schedules.map(item => <option key={item.id} value={item.id}>{item.name}{item.timezone ? ' (' + item.timezone + ')' : ''}</option>)}</select></Field>
-      <Field label="Status"><select name="active" defaultValue={editing === 'new' || editing.active ? 'on' : 'off'} className={inputClass}><option value="on">Active</option><option value="off">Disabled</option></select></Field>
-      <Field label="Transient"><input name="transient" type="checkbox" defaultChecked={editing !== 'new' && editing.transient} className="h-4 w-4" /><span className="text-xs text-ink-500">Allow a non-transient SLA to replace this plan when department or help topic changes.</span></Field>
-      <Field label="Ticket overdue alerts"><input name="disableAlerts" type="checkbox" defaultChecked={editing !== 'new' && editing.disableAlerts} className="h-4 w-4" /><span className="text-xs text-ink-500">Disable overdue alert notices to staff for tickets on this plan.</span></Field>
-      <Field label="Notes" className="sm:col-span-2"><textarea name="notes" rows={3} defaultValue={editing === 'new' ? '' : editing.notes} className={inputClass} /></Field>
-      <div className="flex gap-2 sm:col-span-2"><button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save SLA plan'}</button><button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button></div>
-    </form></Card> : null}
+    <FormModal
+      open={Boolean(editing)}
+      onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+      title={editing === 'new' ? 'Add new SLA plan' : 'Edit SLA plan'}
+      size="lg"
+    >
+      {editing ? <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void save(event)} className="grid gap-4 sm:grid-cols-2">
+        {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
+        <Field label="Name"><input name="name" required maxLength={64} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
+        <Field label="Grace period (hours)"><input name="graceHours" type="number" min="0" max="87600" step="1" required defaultValue={editing === 'new' ? 24 : editing.graceHours} className={inputClass} /><span className="text-xs text-ink-500">Hours before an open ticket becomes overdue.</span></Field>
+        <Field label="Schedule"><select name="scheduleId" defaultValue={editing === 'new' ? defaultScheduleId : editing.scheduleId} className={inputClass}><option value="0">No schedule</option>{schedules.map(item => <option key={item.id} value={item.id}>{item.name}{item.timezone ? ' (' + item.timezone + ')' : ''}</option>)}</select></Field>
+        <Field label="Status"><select name="active" defaultValue={editing === 'new' || editing.active ? 'on' : 'off'} className={inputClass}><option value="on">Active</option><option value="off">Disabled</option></select></Field>
+        <Field label="Transient"><input name="transient" type="checkbox" defaultChecked={editing !== 'new' && editing.transient} className="h-4 w-4" /><span className="text-xs text-ink-500">Allow a non-transient SLA to replace this plan when department or help topic changes.</span></Field>
+        <Field label="Ticket overdue alerts"><input name="disableAlerts" type="checkbox" defaultChecked={editing !== 'new' && editing.disableAlerts} className="h-4 w-4" /><span className="text-xs text-ink-500">Disable overdue alert notices to staff for tickets on this plan.</span></Field>
+        <Field label="Notes" className="sm:col-span-2"><textarea name="notes" rows={3} defaultValue={editing === 'new' ? '' : editing.notes} className={inputClass} /></Field>
+        <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button><button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save SLA plan'}</button></div>
+      </form> : null}
+    </FormModal>
     {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
     {loading ? <p className="text-sm text-ink-500">Loading SLA plans…</p> : <DataTable rows={slas as unknown as Record<string, unknown>[]} rowKey={row => String(row.id)} empty="No SLA plans have been created." columns={[{key:'name',label:'Plan',render:r=>String(r.name)},{key:'graceHours',label:'Grace (hours)',render:r=>String(r.graceHours)},{key:'scheduleName',label:'Schedule',render:r=>String(r.scheduleName || '—')},{key:'active',label:'Status',render:r=>r.active?'Active':'Disabled'},{key:'transient',label:'Transient',render:r=>r.transient?'Yes':'No'},{key:'disableAlerts',label:'Overdue alerts',render:r=>r.disableAlerts?'Disabled':'Enabled'},{key:'actions',label:'Actions',render:actions}]} renderCard={row=><Card><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{String(row.name)}</p><p className="mt-1 text-sm text-ink-600">{String(row.graceHours)} hour grace · {String(row.scheduleName || 'No schedule')}</p><p className="mt-1 text-xs text-ink-500">{row.active?'Active':'Disabled'} · {row.transient?'Transient':'Permanent'} · overdue alerts {row.disableAlerts?'disabled':'enabled'}</p></div>{actions(row)}</div>{row.notes ? <p className="mt-3 text-sm text-ink-600">{String(row.notes)}</p> : null}</Card>} />}
   </div>
@@ -628,7 +642,14 @@ export function AdminSchedulesPage() {
     <PageHeader title="Schedules" subtitle="Set business hours and holiday exceptions used to calculate SLA deadlines." actions={<div className="flex flex-wrap gap-2"><input aria-label="Search schedules" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search schedules" className={inputClass} /><button type="button" className={btnPrimary} onClick={() => openSchedule('new')}>Add new schedule</button></div>} />
     <Card className="mb-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">System default schedule</h2><p className="mt-1 text-sm text-ink-500">Used when an SLA does not specify its own schedule.</p></div><select aria-label="System default schedule" disabled={saving} value={data.defaultScheduleId} onChange={e => void changeDefault(e.target.value)} className={`${inputClass} sm:max-w-sm`}><option value="0">No default schedule</option>{data.schedules.filter(s => s.type === 'bizhrs').map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div></Card>
     {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-    {editing ? <Card key={editing === 'new' ? 'new' : editing.id} className="mb-6"><h2 className="mb-4 font-semibold">{editing === 'new' ? 'Add schedule' : `Edit ${editing.name}`}</h2><form onSubmit={e => void saveSchedule(e)} className="grid gap-4 sm:grid-cols-2">
+    <FormModal
+      open={Boolean(editing)}
+      onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+      title={editing === 'new' ? 'Add schedule' : editing ? `Edit ${editing.name}` : 'Schedule'}
+      size="xl"
+    >
+    {editing ? <form key={editing === 'new' ? 'new' : editing.id} onSubmit={e => void saveSchedule(e)} className="grid gap-4 sm:grid-cols-2">
+      {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
       <Field label="Name"><input name="name" required maxLength={255} defaultValue={current?.name || ''} className={inputClass} /></Field>
       <Field label="Type"><select name="type" disabled={editing !== 'new'} defaultValue={current?.type || 'bizhrs'} className={inputClass}><option value="bizhrs">Business hours</option><option value="hdays">Holiday hours</option></select>{editing !== 'new' ? <span className="text-xs text-ink-500">Schedule type is fixed when created.</span> : null}</Field>
       <Field label="Timezone"><input name="timezone" defaultValue={current?.timezone || ''} placeholder="Use system timezone" className={inputClass} /><span className="text-xs text-ink-500">Leave blank to use the helpdesk timezone.</span></Field>
@@ -638,8 +659,9 @@ export function AdminSchedulesPage() {
         {entries.length ? <ul className="divide-y divide-line rounded-lg border border-line">{entries.map((entry,index) => <li key={entry.id || index} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"><div><p className="text-sm font-medium">{entry.name}</p><p className="text-xs text-ink-500">{entrySummary(entry)}</p></div><div className="flex gap-3"><button type="button" className="text-brand-700" onClick={() => setEntryDraft({...entry})}>Edit</button><button type="button" className="text-rose-600" onClick={() => setEntries(rows => rows.filter((_,i)=>i!==index))}>Remove</button></div></li>)}</ul> : <p className="rounded-lg border border-dashed border-line p-4 text-sm text-ink-500">No entries yet.</p>}
       </section>
       {entryDraft ? <div className="grid gap-3 rounded-lg bg-paper p-4 sm:col-span-2 sm:grid-cols-2"><Field label="Entry name"><input autoFocus value={entryDraft.name} onChange={e=>setEntryDraft({...entryDraft,name:e.target.value})} className={inputClass} /></Field><Field label="Repeats"><select value={entryDraft.repeats} onChange={e=>setEntryDraft({...entryDraft,repeats:e.target.value})} className={inputClass}>{repeatOptions.map(x=><option key={x} value={x}>{x==='never'?'Once':x[0].toUpperCase()+x.slice(1)}</option>)}</select></Field><Field label="Starts on"><input required type="date" value={entryDraft.startsOn} onChange={e=>setEntryDraft({...entryDraft,startsOn:e.target.value})} className={inputClass} /></Field><Field label="Stops repeating on"><input type="date" value={entryDraft.stopsOn} onChange={e=>setEntryDraft({...entryDraft,stopsOn:e.target.value})} className={inputClass} /></Field><Field label="Starts at"><input required type="time" value={entryDraft.startsAt} onChange={e=>setEntryDraft({...entryDraft,startsAt:e.target.value})} className={inputClass} /></Field><Field label="Ends at"><input required type="time" value={entryDraft.endsAt} onChange={e=>setEntryDraft({...entryDraft,endsAt:e.target.value})} className={inputClass} /></Field>{entryDraft.repeats==='weekly'?<Field label="Day of week"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d,i)=><option key={d} value={i+1}>{d}</option>)}</select></Field>:null}{entryDraft.repeats==='monthly'?<Field label="Day of month"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{Array.from({length:31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}</option>)}</select></Field>:null}{entryDraft.repeats==='yearly'?<><Field label="Month"><select value={entryDraft.month||1} onChange={e=>setEntryDraft({...entryDraft,month:Number(e.target.value)})} className={inputClass}>{['January','February','March','April','May','June','July','August','September','October','November','December'].map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></Field><Field label="Day of month"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{Array.from({length:31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}</option>)}</select></Field></>:null}<div className="flex items-end gap-2"><button type="button" className={btnPrimary} onClick={()=>{if(!entryDraft.name.trim()||!entryDraft.startsOn||!entryDraft.startsAt||!entryDraft.endsAt)return;setEntries(rows=>entryDraft.id?rows.map(e=>e.id===entryDraft.id?entryDraft:e):[...rows,{...entryDraft,id:`draft-${Date.now()}`}]);setEntryDraft(null)}}>Save entry</button><button type="button" className={btnGhost} onClick={()=>setEntryDraft(null)}>Cancel</button></div></div> : null}
-      <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" disabled={saving||Boolean(entryDraft)} className={btnPrimary}>{saving?'Saving…':'Save schedule'}</button><button type="button" disabled={saving} className={btnGhost} onClick={()=>setEditing(null)}>Cancel</button></div>
-    </form></Card> : null}
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" disabled={saving} className={btnGhost} onClick={()=>setEditing(null)}>Cancel</button><button type="submit" disabled={saving||Boolean(entryDraft)} className={btnPrimary}>{saving?'Saving…':'Save schedule'}</button></div>
+    </form> : null}
+    </FormModal>
     {loading ? <p className="text-sm text-ink-500">Loading schedules...</p> : <>
       <DataTable
         rows={filtered as unknown as Record<string, unknown>[]}
@@ -974,49 +996,56 @@ function SuperAdminAccountPanel({
         </table>
       </div>
 
-      {editing && (
-        <form noValidate onSubmit={(e) => void onSave(e)} className="mt-5 rounded-xl border border-line bg-surface p-4">
-          <h3 className="mb-3 font-semibold">{editing === 'new' ? 'New administrator' : `Edit ${editing.name}`}</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name *">
-              <input name="name" required defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} />
-            </Field>
-            <Field label="Email *">
-              <input name="email" type="email" required defaultValue={editing === 'new' ? '' : editing.email} className={inputClass} />
-            </Field>
-            <Field label="Phone">
-              <input name="phone" defaultValue={editing === 'new' ? '' : editing.phone} className={inputClass} />
-            </Field>
-            <Field label="Title">
-              <input name="title" defaultValue={editing === 'new' ? '' : editing.title} className={inputClass} />
-            </Field>
-            <Field label={editing === 'new' ? 'Password *' : 'New password (leave blank to keep current)'}>
-              <input name="password" type="password" required={editing === 'new'} minLength={8} className={inputClass} />
-            </Field>
-            <Field label="Primary department *">
-              <select name="deptId" required defaultValue={editing === 'new' ? '' : editing.deptId} className={inputClass}>
-                <option value="">— Select Department —</option>
-                {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
-              </select>
-            </Field>
-            <Field label="Primary role *">
-              <select name="roleId" required defaultValue={editing === 'new' ? '' : editing.roleId} className={inputClass}>
-                <option value="">— Select Role —</option>
-                {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-              </select>
-            </Field>
-            <label className="flex items-end gap-2 pb-2 text-sm">
-              <input type="checkbox" name="active" defaultChecked={editing === 'new' ? true : editing.active} className="h-4 w-4 rounded border-line" />
-              <span>Active</span>
-            </label>
-          </div>
-          <input type="hidden" name="role" value="admin" />
-          <div className="mt-4 flex gap-2">
-            <button type="submit" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save administrator'}</button>
-            <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
-          </div>
-        </form>
-      )}
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+        title={editing === 'new' ? 'New administrator' : editing ? `Edit ${editing.name}` : 'Administrator'}
+        size="lg"
+      >
+        {editing ? (
+          <form key={editing === 'new' ? 'new' : editing.staffId || editing.id} noValidate onSubmit={(e) => void onSave(e)}>
+            {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Name *">
+                <input name="name" required defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} />
+              </Field>
+              <Field label="Email *">
+                <input name="email" type="email" required defaultValue={editing === 'new' ? '' : editing.email} className={inputClass} />
+              </Field>
+              <Field label="Phone">
+                <input name="phone" defaultValue={editing === 'new' ? '' : editing.phone} className={inputClass} />
+              </Field>
+              <Field label="Title">
+                <input name="title" defaultValue={editing === 'new' ? '' : editing.title} className={inputClass} />
+              </Field>
+              <Field label={editing === 'new' ? 'Password *' : 'New password (leave blank to keep current)'}>
+                <input name="password" type="password" required={editing === 'new'} minLength={8} className={inputClass} />
+              </Field>
+              <Field label="Primary department *">
+                <select name="deptId" required defaultValue={editing === 'new' ? '' : editing.deptId} className={inputClass}>
+                  <option value="">— Select Department —</option>
+                  {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Primary role *">
+                <select name="roleId" required defaultValue={editing === 'new' ? '' : editing.roleId} className={inputClass}>
+                  <option value="">— Select Role —</option>
+                  {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                </select>
+              </Field>
+              <label className="flex items-end gap-2 pb-2 text-sm">
+                <input type="checkbox" name="active" defaultChecked={editing === 'new' ? true : editing.active} className="h-4 w-4 rounded border-line" />
+                <span>Active</span>
+              </label>
+            </div>
+            <input type="hidden" name="role" value="admin" />
+            <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
+              <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save administrator'}</button>
+            </div>
+          </form>
+        ) : null}
+      </FormModal>
     </Card>
   )
 }
@@ -1400,13 +1429,21 @@ export function AdminAgentsPage() {
         </div>
       </Card>
 
-      {/* Inline edit / create form */}
-      {editing && (
-        <Card className="mb-6 border-brand-200">
-          <h2 className="mb-4 text-lg font-semibold">
-            {editing === 'new' ? 'Add New Agent' : `Manage Agent — ${currentAgent?.name}`}
-          </h2>
-          <form noValidate onSubmit={e => void onSave(e)}>
+      {/* Modal edit / create form */}
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
+        title={editing === 'new' ? 'Add New Agent' : `Manage Agent — ${currentAgent?.name ?? ''}`}
+        size="xl"
+      >
+        {editing && (
+          <form key={editing === 'new' ? 'new' : currentAgent?.id} noValidate onSubmit={e => void onSave(e)}>
+            {error && (
+              <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                {error}{' '}
+                <button type="button" className="ml-2 underline" onClick={() => setError('')}>dismiss</button>
+              </div>
+            )}
             {/* Tab navigation */}
             <div className="mb-4 flex border-b border-line">
               <button type="button" className={tabBtn('account')} onClick={() => setActiveTab('account')}>Account</button>
@@ -1667,19 +1704,19 @@ export function AdminAgentsPage() {
 
           {/* Form actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-              <button type="submit" className={btnPrimary} disabled={saving}>
-                {saving ? 'Saving…' : (editing === 'new' ? 'Create Agent' : 'Save Changes')}
-              </button>
-              <button type="button" className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
               {currentAgent && (
-                <button type="button" className="ml-auto text-sm text-rose-600 hover:text-rose-800" onClick={() => void onDelete(currentAgent)}>
+                <button type="button" className="mr-auto text-sm text-rose-600 hover:text-rose-800" onClick={() => void onDelete(currentAgent)}>
                   Delete Agent
                 </button>
               )}
+              <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+              <button type="submit" className={btnPrimary} disabled={saving}>
+                {saving ? 'Saving…' : (editing === 'new' ? 'Create Agent' : 'Save Changes')}
+              </button>
             </div>
           </form>
-        </Card>
-      )}
+        )}
+      </FormModal>
 
       {/* Loading state */}
       {loading && (

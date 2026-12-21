@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
 import { accountSessionToken } from '../../lib/store'
@@ -366,35 +367,34 @@ export function AdminHelpTopicsPage() {
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
       {notice ? <p className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
 
-      {editing ? (
-        <Card className="mb-6">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-semibold">{editing === 'new' ? 'Add new help topic' : `Update ${editing.name}`}</h2>
-              <p className="mt-1 text-xs text-ink-500">
-                {editing === 'new' ? 'Create a topic and choose where new tickets are routed.' : `Topic #${editing.id}${editing.sequenceName ? ` · ${editing.sequenceName}` : ''}`}
-              </p>
-            </div>
-            <div role="tablist" aria-label="Help topic settings" className="flex flex-wrap gap-2">
-              {([
-                ['information', 'Help Topic Information'],
-                ['new-ticket', 'New Ticket Options'],
-                ['forms', 'Forms'],
-              ] as Array<[Tab, string]>).map(([value, label]) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === value}
-                  key={value}
-                  onClick={() => setTab(value)}
-                  className={`rounded-full px-3 py-1.5 text-sm ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => { if (!open && !saving) { setEditing(null); setFormsDraft([]); setError('') } }}
+        title={editing === 'new' ? 'Add new help topic' : editing ? `Update ${editing.name}` : 'Help topic'}
+        description={editing === 'new' ? 'Create a topic and choose where new tickets are routed.' : editing ? `Topic #${editing.id}${editing.sequenceName ? ` · ${editing.sequenceName}` : ''}` : undefined}
+        size="xl"
+        headerExtra={
+          <div role="tablist" aria-label="Help topic settings" className="flex flex-wrap gap-2">
+            {([
+              ['information', 'Help Topic Information'],
+              ['new-ticket', 'New Ticket Options'],
+              ['forms', 'Forms'],
+            ] as Array<[Tab, string]>).map(([value, label]) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                key={value}
+                onClick={() => setTab(value)}
+                className={`rounded-full px-3 py-1.5 text-sm ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-
+        }
+      >
+        {editing ? (
           <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void submit(event)}>
             <div className={tab === 'information' ? 'space-y-6' : 'hidden'}>
               <Section title="Help topic information">
@@ -582,15 +582,15 @@ export function AdminHelpTopicsPage() {
 
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
-            <div className="mt-5 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+              <button type="button" disabled={saving} className={btnGhost} onClick={() => { setEditing(null); setFormsDraft([]); setError('') }}>Cancel</button>
               <button type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create help topic' : 'Save changes'}
               </button>
-              <button type="button" disabled={saving} className={btnGhost} onClick={() => { setEditing(null); setFormsDraft([]); setError('') }}>Cancel</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
 
       <Card className="mb-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

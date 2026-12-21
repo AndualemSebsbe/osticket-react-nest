@@ -1,7 +1,8 @@
 import { DragEvent, FormEvent, useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Paperclip, Upload, X } from 'lucide-react'
-import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { FormModal } from '../../components/FormModal'
+import { btnGhost, btnPrimary, Field, inputClass } from '../../components/ui'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { RichTextEditor } from '../../components/RichTextEditor'
 import { useAuth } from '../../context/AuthContext'
@@ -195,11 +196,22 @@ export function StaffOpenTicketPage() {
     }
   }
 
+  const closeModal = () => {
+    if (saving) return
+    if (window.history.length > 1) navigate(-1)
+    else navigate('/scp/tickets')
+  }
+
   return (
-    <div>
-      <PageHeader title="Open a ticket" subtitle="Create a ticket on behalf of a user." />
-      {error ? <p className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      <Card>
+    <>
+      <FormModal
+        open
+        onOpenChange={(open) => { if (!open) closeModal() }}
+        title="Open a ticket"
+        description="Create a ticket on behalf of a user."
+        size="xl"
+      >
+        {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
         <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
           <Field label="User">
             <select name="userId" required={clients.length > 0} className={inputClass} defaultValue="" disabled={clientsLoading}>
@@ -397,15 +409,15 @@ export function StaffOpenTicketPage() {
               </ul>
             ) : null}
           </div>
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Create ticket'}</button>
-            <button type="button" className={btnGhost} onClick={() => navigate('/scp/tickets')}>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+            <button type="button" className={btnGhost} disabled={saving} onClick={closeModal}>
               Cancel
             </button>
+            <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Create ticket'}</button>
           </div>
         </form>
-      </Card>
+      </FormModal>
       <CollaboratorModal open={showCollaborators} value={collaborators} onClose={() => setShowCollaborators(false)} onSave={setCollaborators} />
-    </div>
+    </>
   )
 }

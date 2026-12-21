@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } fro
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
+import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
@@ -203,9 +204,16 @@ export function StaffTasksPage() {
 
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
-      {adding && canCreateTask ? (
-        <Card className="mb-6">
+      <FormModal
+        open={Boolean(adding && canCreateTask)}
+        onOpenChange={(open) => { if (!open && busy !== 'create') { setAdding(false); setFiles([]) } }}
+        title="New task"
+        description="Internal work item, optionally linked to a ticket."
+        size="lg"
+      >
+        {adding && canCreateTask ? (
           <form onSubmit={onAdd} className="grid gap-4 sm:grid-cols-2">
+            {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
             <Field label="Title" className="sm:col-span-2">
               <input name="title" required maxLength={255} className={inputClass} />
             </Field>
@@ -254,13 +262,13 @@ export function StaffTasksPage() {
                 className="block w-full text-sm text-ink-600"
               />
             </Field>
-            <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+              <button type="button" className={btnGhost} disabled={busy === 'create'} onClick={() => { setAdding(false); setFiles([]) }}>Cancel</button>
               <button className={btnPrimary} disabled={busy === 'create'}>{busy === 'create' ? 'Creating...' : 'Create task'}</button>
-              <button type="button" className={btnGhost} onClick={() => { setAdding(false); setFiles([]) }}>Cancel</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Search tasks" className={inputClass} />
@@ -532,9 +540,15 @@ export function StaffUsersPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search users" className={`${inputClass} max-w-md`} />
       </div>
-      {canManageUsers && adding ? (
-        <Card className="mb-6">
+      <FormModal
+        open={Boolean(canManageUsers && adding)}
+        onOpenChange={(open) => { if (!open) setAdding(false) }}
+        title="Add User"
+        size="lg"
+      >
+        {canManageUsers && adding ? (
           <form onSubmit={onAdd} className="grid gap-4 sm:grid-cols-2">
+            {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
             <Field label="Name">
               <input name="name" required className={inputClass} />
             </Field>
@@ -557,13 +571,13 @@ export function StaffUsersPage() {
             <Field label="Org label">
               <input name="org" className={inputClass} />
             </Field>
-            <div className="flex gap-2 sm:col-span-2">
-              <button className={btnPrimary}>Save user</button>
+            <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
               <button type="button" className={btnGhost} onClick={() => setAdding(false)}>Cancel</button>
+              <button className={btnPrimary}>Save user</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
       {selected.size > 0 ? (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -686,11 +700,15 @@ export function StaffOrgsPage() {
       />
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
       {loading ? <Card className="mb-4"><p className="text-sm text-ink-600">Loading organizations…</p></Card> : null}
-      {adding ? (
-        <Card className="mb-6">
-          <OrgForm onSubmit={onAdd} onCancel={() => setAdding(false)} />
-        </Card>
-      ) : null}
+      <FormModal
+        open={adding}
+        onOpenChange={(open) => { if (!open) setAdding(false) }}
+        title="Add organization"
+        size="lg"
+      >
+        {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
+        <OrgForm onSubmit={onAdd} onCancel={() => setAdding(false)} />
+      </FormModal>
       {!loading ? (
         <DataTable
           rows={organizations as unknown as Record<string, unknown>[]}
@@ -800,11 +818,11 @@ function OrgForm({ onSubmit, onCancel }: { onSubmit: (e: FormEvent<HTMLFormEleme
       <Field label="Notes" className="sm:col-span-2">
         <textarea name="notes" className={inputClass} rows={3} />
       </Field>
-      <div className="flex gap-2 sm:col-span-2">
-        <button className={btnPrimary}>Save</button>
+      <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
         <button type="button" className={btnGhost} onClick={onCancel}>
           Cancel
         </button>
+        <button className={btnPrimary}>Save organization</button>
       </div>
     </form>
   )
@@ -877,9 +895,15 @@ export function StaffKbManagePage() {
           </button>
         }
       />
-      {adding || editing ? (
-        <Card className="mb-6">
-          <form onSubmit={(event) => void onSave(event)} className="grid gap-4">
+      <FormModal
+        open={Boolean(adding || editing)}
+        onOpenChange={(open) => { if (!open && !saving) { setAdding(false); setEditing(null) } }}
+        title={editing ? 'Edit FAQ' : 'New FAQ'}
+        size="lg"
+      >
+        {adding || editing ? (
+          <form key={editing?.id || 'new'} onSubmit={(event) => void onSave(event)} className="grid gap-4">
+            {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
             <Field label="Category">
               <select name="categoryId" required defaultValue={editing?.categoryId ?? ''} className={inputClass}>
                 <option value="">Select a category</option>
@@ -899,15 +923,15 @@ export function StaffKbManagePage() {
             <Field label="Published">
               <input name="published" type="checkbox" defaultChecked={editing?.published !== false} />
             </Field>
-            <div className="flex gap-2">
-              <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+            <div className="flex justify-end gap-2 border-t border-line pt-4">
               <button type="button" className={btnGhost} disabled={saving} onClick={() => { setAdding(false); setEditing(null) }}>
                 Cancel
               </button>
+              <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
       {loading ? (
         <p className="text-sm text-ink-500">Loading FAQ articles from PostgreSQL…</p>
@@ -1034,9 +1058,14 @@ export function StaffCannedPage() {
           </button>
         }
       />
-      {adding || editing ? (
-        <Card className="mb-6">
-          <form onSubmit={onSave} className="grid gap-4">
+      <FormModal
+        open={Boolean(adding || editing)}
+        onOpenChange={(open) => { if (!open) { setAdding(false); setEditing(null) } }}
+        title={editing ? 'Edit canned response' : 'New canned response'}
+        size="lg"
+      >
+        {adding || editing ? (
+          <form key={editing?.id || 'new'} onSubmit={onSave} className="grid gap-4">
             <Field label="Title">
               <input name="title" required defaultValue={editing?.title} className={inputClass} />
             </Field>
@@ -1053,15 +1082,15 @@ export function StaffCannedPage() {
             <Field label="Body">
               <textarea name="body" required rows={5} defaultValue={editing?.body} className={inputClass} />
             </Field>
-            <div className="flex gap-2">
-              <button className={btnPrimary}>Save</button>
+            <div className="flex justify-end gap-2 border-t border-line pt-4">
               <button type="button" className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
                 Cancel
               </button>
+              <button className={btnPrimary}>Save</button>
             </div>
           </form>
-        </Card>
-      ) : null}
+        ) : null}
+      </FormModal>
       <DataTable
         rows={visible as unknown as Record<string, unknown>[]}
         rowKey={(row) => String((row as unknown as CannedResponse).id)}
