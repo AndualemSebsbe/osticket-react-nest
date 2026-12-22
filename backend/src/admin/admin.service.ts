@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
+import { SlaScheduleService } from '../tickets/sla-schedule.service';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -14,6 +15,7 @@ export class AdminService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
+    @Inject(SlaScheduleService) private readonly slaSchedule: SlaScheduleService,
   ) {}
 
   async options() {
@@ -303,6 +305,16 @@ export class AdminService {
     const saved = rawId
       ? await this.prisma.sla.update({ where: { id: Number(rawId) }, data: { name, grace_period: graceHours, schedule_id: scheduleId, flags, notes: String(data.notes || '') || null, updated: stamp() } })
       : await this.prisma.sla.create({ data: { name, grace_period: graceHours, schedule_id: scheduleId, flags: flags || (data.active ? 1 : 0), notes: String(data.notes || '') || null, created: stamp(), updated: stamp() } });
+    const affectsDeadline = Boolean(
+      old && (
+        Number(old.grace_period) !== graceHours
+        || Number(old.schedule_id) !== scheduleId
+        || (Number(old.flags) & 1) !== (flags & 1)
+      ),
+    );
+    if (affectsDeadline) {
+      await this.slaSchedule.recalculateDueDatesForSla(saved.id);
+    }
     return this.slaView(saved, await this.prisma.schedule.findMany({ select: { id: true, name: true } }));
   }
 
