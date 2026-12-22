@@ -33,14 +33,16 @@ export function isSuperAdminRole(role?: UserRole | null): boolean {
   return role === 'superadmin'
 }
 
-/** Ticket/task workspaces are shared by admins with the staff shell. */
+/** Ticket/task/canned-response workspaces are shared by admins with the staff shell. */
 export function isAdminWorkspacePath(to: string): boolean {
   const base = to.split('?')[0]
   return (
     base === '/scp/tickets' ||
     base.startsWith('/scp/tickets/') ||
     base === '/scp/tasks' ||
-    base.startsWith('/scp/tasks/')
+    base.startsWith('/scp/tasks/') ||
+    base === '/scp/canned' ||
+    base.startsWith('/scp/canned/')
   )
 }
 

@@ -451,8 +451,9 @@ export class AdminService {
       if (row.key === 'staff_logo_id') state.settings.staffLogoId = String(row.value || '0');
       if (row.key === 'staff_backdrop_id') state.settings.staffBackdropId = String(row.value || '0');
     }
+    const { canned: _ignoredCanned, ...publicSafeState } = state;
     return {
-      ...state,
+      ...publicSafeState,
       faqs: this.faqViews(faqs),
       categories: this.categoryViews(categories),
       pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages).filter(page => page.active),
@@ -473,8 +474,9 @@ export class AdminService {
       if (row.key === 'staff_logo_id') state.settings.staffLogoId = String(row.value || '0');
       if (row.key === 'staff_backdrop_id') state.settings.staffBackdropId = String(row.value || '0');
     }
+    const { canned: _ignoredCanned, ...appSafeState } = state;
     return {
-      ...state,
+      ...appSafeState,
       faqs: state.faqs ?? this.faqViews(faqs),
       categories: this.categoryViews(categories),
       pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages),
@@ -700,7 +702,7 @@ export class AdminService {
   }
 
   async saveState(input: any) {
-    const entries = Object.entries(input || {});
+    const entries = Object.entries(input || {}).filter(([name]) => name !== 'canned');
     const ops = entries.map(([name, value]) => this.prisma.config.upsert({
       where: { namespace_key: { namespace: 'react_app_state', key: name.slice(0, 64) } },
       create: { namespace: 'react_app_state', key: name.slice(0, 64), value: JSON.stringify(value) },

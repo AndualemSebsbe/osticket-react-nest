@@ -3381,3 +3381,129 @@ export function massApiFilterAction(
     body: JSON.stringify({ action, ids }),
   })
 }
+
+// --- Canned Responses (role-scoped, persisted in PostgreSQL) ----------------
+
+export interface ApiCannedResponse {
+  id: string
+  title: string
+  body: string
+  deptId?: string
+  createdByStaffId?: string
+  createdByRole?: 'agent' | 'admin' | 'superadmin' | 'client'
+  sharedWithAll?: boolean
+}
+
+export function listApiCannedResponses(token?: string | null) {
+  return request<{ canned: ApiCannedResponse[] }>('/canned-responses', {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function createApiCannedResponse(
+  input: { title: string; body: string; deptId?: string; sharedWithAll?: boolean },
+  token?: string | null,
+) {
+  return request<{ canned: ApiCannedResponse }>('/canned-responses', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiCannedResponse(
+  id: string,
+  input: { title: string; body: string; deptId?: string; sharedWithAll?: boolean },
+  token?: string | null,
+) {
+  return request<{ canned: ApiCannedResponse }>('/canned-responses/' + encodeURIComponent(id), {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiCannedResponse(id: string, token?: string | null) {
+  return request<{ deleted: true; id: string }>('/canned-responses/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+<<<<<<< HEAD
+export function getApiFilter(id: string, token?: string | null) {
+  return request<{ filter: ApiTicketFilter; options: ApiFilterOptions }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    { headers: token ? { 'x-user-session': token } : currentSessionHeaders() },
+  )
+}
+
+export function createApiFilter(input: ApiTicketFilterInput, token?: string | null) {
+  return request<{ saved: boolean; id: string; filter: ApiTicketFilter }>('/admin/filters', {
+=======
+export function createApiCannedResponse(
+  input: { title: string; body: string; deptId?: string; sharedWithAll?: boolean },
+  token?: string | null,
+) {
+  return request<{ canned: ApiCannedResponse }>('/canned-responses', {
+>>>>>>> f8e0b82 (Added  canned responses tab for admin and superadmin Added and superadmin sharing controls)
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+<<<<<<< HEAD
+export function updateApiFilter(id: string, input: ApiTicketFilterInput, token?: string | null) {
+  return request<{ saved: boolean; id: string; filter: ApiTicketFilter }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    {
+      method: 'PUT',
+      headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+      body: JSON.stringify(input),
+    },
+  )
+}
+
+export function deleteApiFilter(id: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    {
+      method: 'DELETE',
+      headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    },
+  )
+}
+
+export function massApiFilterAction(
+  action: 'enable' | 'disable' | 'delete',
+  ids: string[],
+  token?: string | null,
+) {
+  return request<{ action: string; count: number }>('/admin/filters/mass-action', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+=======
+export function updateApiCannedResponse(
+  id: string,
+  input: { title: string; body: string; deptId?: string; sharedWithAll?: boolean },
+  token?: string | null,
+) {
+  return request<{ canned: ApiCannedResponse }>('/canned-responses/' + encodeURIComponent(id), {
+    method: 'PUT',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiCannedResponse(id: string, token?: string | null) {
+  return request<{ deleted: true; id: string }>('/canned-responses/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+>>>>>>> f8e0b82 (Added  canned responses tab for admin and superadmin Added and superadmin sharing controls)
+  })
+}

@@ -192,8 +192,10 @@ export interface CannedResponse {
   body: string
   /** Staff id of creator. Missing means legacy/global. */
   createdByStaffId?: string
-  /** Role of creator at creation time. Superadmin-created responses are global. */
+  /** Role of creator at creation time. Superadmin-created responses are global when sharedWithAll !== false. */
   createdByRole?: UserRole
+  /** Superadmin-only sharing toggle. Defaults to true for superadmin/legacy responses. */
+  sharedWithAll?: boolean
 }
 
 export interface Task {

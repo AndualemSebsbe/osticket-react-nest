@@ -176,6 +176,7 @@ export const adminGroups: NavGroup[] = [
     items: [
       { to: "/scp/tickets", label: "Tickets", icon: Ticket },
       { to: "/scp/tasks", label: "Tasks", icon: ListChecks },
+      { to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText },
     ],
   },
   {

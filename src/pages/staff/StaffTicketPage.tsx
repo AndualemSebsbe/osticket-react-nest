@@ -11,7 +11,7 @@ import { useAgents } from '../../hooks/useAgents'
 import { useStaffDepartments } from '../../hooks/useStaffDepartments'
 import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
 import { useDb } from '../../hooks/useDb'
-import { listApiBranches, updateApiTicket, updateApiTicketBranch } from '../../lib/api'
+import { listApiBranches, listApiCannedResponses, updateApiTicket, updateApiTicketBranch } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { isAdminRole } from '../../lib/roles'
 import { printTicket } from '../../lib/printTicket'
@@ -23,6 +23,8 @@ import {
   deleteTicket,
   getTicket,
   hydrateTicketDetailFromApi,
+  isCannedVisibleToUser,
+  replaceCanned,
   markOverdue,
   mergeTickets,
   messagesFor,
@@ -112,6 +114,14 @@ export function StaffTicketPage() {
   const [showMerge, setShowMerge] = useState(false)
   const [showCollaborators, setShowCollaborators] = useState(false)
   const [toast, setToast] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void listApiCannedResponses()
+      .then((res) => { if (active && Array.isArray(res?.canned)) replaceCanned(res.canned) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [user?.id, user?.role])
   const [taskTitle, setTaskTitle] = useState('')
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
   const [branchSaving, setBranchSaving] = useState(false)
@@ -474,7 +484,7 @@ export function StaffTicketPage() {
           <form onSubmit={onReply} className="rounded-2xl border border-line bg-surface p-4">
             <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-400">Canned replies</p>
             <div className="mb-3 flex flex-wrap gap-2">
-              {db.canned.map((c) => (
+              {db.canned.filter((c) => isCannedVisibleToUser(c, user)).map((c) => (
                 <button key={c.id} type="button" className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line" onClick={() => setBody(c.body)}>
                   {c.title}
                 </button>
