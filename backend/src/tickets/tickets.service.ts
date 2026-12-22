@@ -161,6 +161,9 @@ export class TicketsService {
       const scope = await this.ticketScope(staffId);
       if (!scope.isSuperadmin) {
         rows = rows.filter(row => {
+          if (scope.isAdmin) {
+            return scope.deptIds.has(Number(row.dept_id));
+          }
           const mine = Number(row.staff_id) === scope.staffId ||
             (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
           if (scope.assignedOnly) return mine;
@@ -195,6 +198,12 @@ export class TicketsService {
     const { row } = await this.get(number);
     const scope = await this.ticketScope(staffId);
     if (scope.isSuperadmin) return;
+    if (scope.isAdmin) {
+      if (!scope.deptIds.has(Number(row.dept_id))) {
+        throw new ForbiddenException('That ticket is outside your department jurisdiction.');
+      }
+      return row;
+    }
     const mine = Number(row.staff_id) === scope.staffId || (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
     const allowed = scope.assignedOnly
       ? mine

@@ -1019,6 +1019,7 @@ export class AdvancedSearchService {
       : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
     return {
       isSuperadmin,
+      isAdmin,
       deptIds,
       teamIds: new Set<number>(teamMembers.map(member => Number(member.team_id))),
       assignedOnly: !isAdmin && Boolean(Number(staff.assigned_only)),
@@ -1028,6 +1029,11 @@ export class AdvancedSearchService {
 
   private ticketInScope(row: any, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
     if (scope.isSuperadmin) return true;
+    if (scope.isAdmin) {
+      // Department admins see all tickets whose department matches their own
+      // (open, answered, overdue, closed, unassigned, pending).
+      return scope.deptIds.has(Number(row.dept_id));
+    }
     const mine = Number(row.staff_id) === scope.staffId ||
       (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
     if (scope.assignedOnly) return mine;
