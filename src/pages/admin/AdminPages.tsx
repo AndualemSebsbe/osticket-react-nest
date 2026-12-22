@@ -81,6 +81,7 @@ import { AdminSystemSettings } from "./AdminSystemSettings";
 import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
+import { AgentReportsPanel } from "../../components/AgentReportsPanel";
 export {
   AdminDepartmentsPage,
   AdminRolesPage,
