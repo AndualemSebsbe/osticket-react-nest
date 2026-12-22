@@ -1,4 +1,4 @@
-import { DragEvent, FormEvent, useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { DragEvent, FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Paperclip, Upload, X } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
@@ -47,6 +47,7 @@ export function StaffOpenTicketPage() {
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [attachments, setAttachments] = useState<File[]>([])
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [attachmentError, setAttachmentError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
 
@@ -360,25 +361,32 @@ export function StaffOpenTicketPage() {
               onDragOver={handleAttachmentDragOver}
               onDragLeave={handleAttachmentDragLeave}
               onDrop={handleAttachmentDrop}
-              className={`mt-1 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
+              onClick={() => fileInputRef.current?.click()}
+              className={`relative mt-1 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
                 isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-line bg-paper/50 hover:bg-paper'
               }`}
             >
               <Upload className="mb-2 h-7 w-7 text-ink-400" />
               <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
-              <label
-                htmlFor="staff-ticket-attachments"
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  fileInputRef.current?.click()
+                }}
                 className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
               >
                 <Paperclip className="h-4 w-4" /> Attach files
-              </label>
+              </button>
               <input
+                ref={fileInputRef}
                 id="staff-ticket-attachments"
                 type="file"
                 multiple
                 accept={ATTACHMENT_ACCEPT}
+                onClick={(e) => e.stopPropagation()}
                 onChange={handleAttachmentInput}
-                className="sr-only"
+                className="hidden"
               />
               <p className="mt-2 text-xs text-ink-400">PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each</p>
             </div>

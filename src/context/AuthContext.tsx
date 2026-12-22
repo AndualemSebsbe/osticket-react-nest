@@ -77,7 +77,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Network errors and server errors should not sign the user out.
         if (revision !== authRevision.current) return
         if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
-          console.warn('[auth-session] API rejected the session; clearing it', { status: error.status, message: error.message })
+          if (saved) {
+            console.warn('[auth-session] API rejected the session; clearing it', { status: error.status, message: error.message })
+          }
           doLogout()
           if (alive) setUser(null)
         } else {
@@ -93,7 +95,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const current = currentUser()
       setUser(current ? { ...current } : null)
     })
-    const timer = window.setInterval(() => { void validate() }, 60_000)
+    const timer = window.setInterval(() => {
+      if (currentUser()) void validate()
+    }, 60_000)
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible' && currentUser() && Date.now() - lastCheckedAt > 15_000) {
         void validate()

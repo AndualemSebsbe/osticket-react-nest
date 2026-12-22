@@ -1247,9 +1247,19 @@ export async function createTicket(input: {
   try {
     const mirrored = await mirrorTicket(ticket, requester, input.body, db, input.attachments, input.formValues)
     thankYouPage = mirrored.thankYouPage ?? null
+    const serverId = mirrored.ticket?.id ? String(mirrored.ticket.id) : ''
     const serverNumber = mirrored.ticket?.number
+    let changed = false
+    if (serverId && serverId !== ticket.id) {
+      ticket.id = serverId
+      initialMessage.ticketId = serverId
+      changed = true
+    }
     if (serverNumber && serverNumber !== ticket.number) {
       ticket.number = serverNumber
+      changed = true
+    }
+    if (changed) {
       save(db)
       emit()
     }
