@@ -1732,6 +1732,8 @@ export interface DashboardTimeframe {
   period: string;
   displayRange: string;
   startDateInput: string;
+  endDateInput?: string;
+  granularity?: 'hour' | 'day';
 }
 
 export interface DashboardWorkload {
@@ -1739,6 +1741,7 @@ export interface DashboardWorkload {
   pending: number;
   overdue: number;
   unassigned: number;
+  closed?: number;
 }
 
 export interface DashboardPlotData {
@@ -1755,6 +1758,7 @@ export interface DashboardTabularReport {
 }
 
 export interface DashboardOverview {
+  scope?: 'agent' | 'admin' | 'superadmin';
   timeframe: DashboardTimeframe;
   workload: DashboardWorkload;
   plots: DashboardPlotData;
@@ -1765,9 +1769,136 @@ export interface DashboardOverview {
   };
 }
 
-export function getDashboardOverview(start?: string, period?: string, token?: string | null) {
+export type AgentReportPreset = 'today' | 'week' | 'month' | 'custom';
+
+export interface AgentReportDepartment {
+  id: string;
+  name: string;
+  active: boolean;
+  adminCount: number;
+  agentCount: number;
+}
+
+export interface AgentReportPerson {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar: string;
+  role: 'agent' | 'admin' | 'superadmin';
+  active: boolean;
+  deptId: string;
+  deptName: string;
+  openedInPeriod: number;
+  openInPeriod: number;
+  pendingInPeriod: number;
+  assignedInPeriod: number;
+  closedInPeriod: number;
+  reopenedInPeriod: number;
+  overdueInPeriod: number;
+  deletedInPeriod: number;
+  liveOpen: number;
+  livePending: number;
+  liveOverdue: number;
+  avgServiceHours: string;
+  avgResponseHours: string;
+}
+
+export interface AgentReportSummary {
+  totalStaff: number;
+  openInPeriod: number;
+  pendingInPeriod: number;
+  openedInPeriod: number;
+  assignedInPeriod: number;
+  closedInPeriod: number;
+  reopenedInPeriod: number;
+  overdueInPeriod: number;
+  deletedInPeriod: number;
+  liveOpen: number;
+  livePending: number;
+  liveOverdue: number;
+}
+
+export interface AgentReportResponse {
+  scope: 'admin' | 'superadmin';
+  timeframe: {
+    preset: AgentReportPreset;
+    start: string;
+    stop: string;
+    startDateInput: string;
+    endDateInput: string;
+    displayRange: string;
+    granularity: 'hour' | 'day';
+  };
+  currentDept: AgentReportDepartment | null;
+  departments: AgentReportDepartment[];
+  deptAdmins: AgentReportPerson[];
+  staff: AgentReportPerson[];
+  summary: AgentReportSummary;
+  chart: DashboardPlotData;
+  selectedStaffId: string | null;
+}
+
+export interface AgentReportParams {
+  preset?: AgentReportPreset;
+  start?: string;
+  end?: string;
+  q?: string;
+  deptId?: string;
+  role?: 'all' | 'admin' | 'agent';
+  staffId?: string;
+}
+
+function agentReportQueryString(params: AgentReportParams) {
+  const qs = new URLSearchParams();
+  if (params.preset) qs.set('preset', params.preset);
+  if (params.start) qs.set('start', params.start);
+  if (params.end) qs.set('end', params.end);
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim());
+  if (params.deptId) qs.set('deptId', params.deptId);
+  if (params.role && params.role !== 'all') qs.set('role', params.role);
+  if (params.staffId) qs.set('staffId', params.staffId);
+  const str = qs.toString();
+  return str ? '?' + str : '';
+}
+
+export function getAgentReport(params: AgentReportParams = {}, token?: string | null) {
+  return request<AgentReportResponse>('/dashboard/agent-report' + agentReportQueryString(params), {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  });
+}
+
+export async function downloadAgentReportExport(params: AgentReportParams = {}, token?: string | null) {
+  const headers = new Headers(token ? { 'x-user-session': token } : currentSessionHeaders());
+  const response = await fetch('/api/v1/dashboard/agent-report/export' + agentReportQueryString(params), {
+    headers,
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiRequestError(data.error || 'Export failed.', response.status);
+  }
+  const disposition = response.headers.get('content-disposition');
+  let filename = 'agent-report.csv';
+  if (disposition) {
+    const match = disposition.match(/filename="?([^"]+)"?/);
+    if (match?.[1]) filename = match[1];
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function getDashboardOverview(start?: string, period?: string, token?: string | null, end?: string) {
   const params = new URLSearchParams()
   if (start) params.set('start', start)
+  if (end) params.set('end', end)
   if (period) params.set('period', period)
   const q = params.toString() ? '?' + params.toString() : ''
   return request<DashboardOverview>('/dashboard/overview' + q, {
@@ -1780,9 +1911,11 @@ export async function downloadDashboardExport(
   start?: string,
   period?: string,
   token?: string | null,
+  end?: string,
 ) {
   const params = new URLSearchParams({ group })
   if (start) params.set('start', start)
+  if (end) params.set('end', end)
   if (period) params.set('period', period)
   const headers = new Headers(token ? { 'x-user-session': token } : currentSessionHeaders())
   const response = await fetch('/api/v1/dashboard/export?' + params.toString(), { headers, credentials: 'include' })

@@ -7,10 +7,14 @@ function serialize(value: any, seen = new WeakSet<object>()): any {
   if (value instanceof Date || Buffer.isBuffer(value)) return value;
   if (seen.has(value)) return undefined;
   seen.add(value);
-  if (Array.isArray(value)) return value.map((item) => serialize(item, seen));
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, serialize(item, seen)]));
+  try {
+    if (Array.isArray(value)) return value.map((item) => serialize(item, seen));
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, serialize(item, seen)]));
+  } finally {
+    seen.delete(value);
+  }
 }
 
 @Injectable()

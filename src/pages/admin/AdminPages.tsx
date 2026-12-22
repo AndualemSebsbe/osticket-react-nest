@@ -1,92 +1,277 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
-import { FormModal } from '../../components/FormModal'
-import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
-import { useAuth } from '../../context/AuthContext'
-import { useDialogs } from '../../context/DialogContext'
-import { useDb } from '../../hooks/useDb'
-import { adminGroupsForRole } from '../../layouts/staffNav'
-import { isAdminRole, isStaffRole, isSuperAdminOnlyPath, isSuperAdminRole } from '../../lib/roles'
-import { createApiBranch, listApiSlaPlans, createApiSlaPlan, updateApiSlaPlan, deleteApiSlaPlan, createApiFaqCategory, createApiAgent, updateApiAgent, deleteApiBranch, deleteApiFaqCategory, deleteApiAgent, listApiAdminBranches, listApiUsers, listApiAgents, getApiAgentOptions, saveApiTicketVisibility, sendMailTest, updateApiBranch, updateApiFaqCategory, updateApiUserVerification, massAgentAction, listApiSchedules, createApiSchedule, updateApiSchedule, cloneApiSchedule, deleteApiSchedule, setApiDefaultSchedule, type ApiBranch, type ApiSlaPlan, type ApiSchedule, type ApiScheduleEntry, type ApiSchedulesResponse, type ApiAgent, type ApiAgentOptions, type ApiDeptAccess, type ApiTeamMembership, type ApiStaffAccount, listApiStaff, saveApiStaff } from '../../lib/api'
-import { formatDate } from '../../lib/format'
-import { accountSessionToken, addLog, newId, saveSettings, syncUserVerification } from '../../lib/store'
-import type { Audit, LogLevel, SystemSettings } from '../../types'
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { FormModal } from "../../components/FormModal";
+import {
+  btnGhost,
+  btnPrimary,
+  Card,
+  DataTable,
+  Field,
+  inputClass,
+  PageHeader,
+} from "../../components/ui";
+import { useAuth } from "../../context/AuthContext";
+import { useDialogs } from "../../context/DialogContext";
+import { useDb } from "../../hooks/useDb";
+import { adminGroupsForRole } from "../../layouts/staffNav";
+import {
+  isAdminRole,
+  isStaffRole,
+  isSuperAdminOnlyPath,
+  isSuperAdminRole,
+} from "../../lib/roles";
+import {
+  createApiBranch,
+  listApiSlaPlans,
+  createApiSlaPlan,
+  updateApiSlaPlan,
+  deleteApiSlaPlan,
+  createApiFaqCategory,
+  createApiAgent,
+  updateApiAgent,
+  deleteApiBranch,
+  deleteApiFaqCategory,
+  deleteApiAgent,
+  listApiAdminBranches,
+  listApiUsers,
+  listApiAgents,
+  getApiAgentOptions,
+  saveApiTicketVisibility,
+  sendMailTest,
+  updateApiBranch,
+  updateApiFaqCategory,
+  updateApiUserVerification,
+  massAgentAction,
+  listApiSchedules,
+  createApiSchedule,
+  updateApiSchedule,
+  cloneApiSchedule,
+  deleteApiSchedule,
+  setApiDefaultSchedule,
+  type ApiBranch,
+  type ApiSlaPlan,
+  type ApiSchedule,
+  type ApiScheduleEntry,
+  type ApiSchedulesResponse,
+  type ApiAgent,
+  type ApiAgentOptions,
+  type ApiDeptAccess,
+  type ApiTeamMembership,
+  type ApiStaffAccount,
+  listApiStaff,
+  saveApiStaff,
+} from "../../lib/api";
+import { formatDate } from "../../lib/format";
+import {
+  accountSessionToken,
+  addLog,
+  newId,
+  saveSettings,
+  syncUserVerification,
+} from "../../lib/store";
+import type { Audit, LogLevel, SystemSettings } from "../../types";
 
-const DEFAULT_AGENT_PASSWORD = '12345678*P'
-import { EntityManager } from './EntityManager'
-import { AdminDepartmentsPage } from './AdminDepartmentsPage'
-import { AdminRolesPage } from './AdminRolesPage'
-import { AdminTeamsPage } from './AdminTeamsPage'
-import { AdminCompanySettings } from './AdminCompanySettings'
-import { AdminSystemSettings } from './AdminSystemSettings'
-import { AdminSystemLogsPage } from './AdminSystemLogsPage'
-import { AdminInformationPage } from './AdminInformationPage'
-import { AdminFiltersPage } from './AdminFiltersPage'
-export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage, AdminFiltersPage }
+const DEFAULT_AGENT_PASSWORD = "12345678*P";
+import { EntityManager } from "./EntityManager";
+import { AdminDepartmentsPage } from "./AdminDepartmentsPage";
+import { AdminRolesPage } from "./AdminRolesPage";
+import { AdminTeamsPage } from "./AdminTeamsPage";
+import { AdminCompanySettings } from "./AdminCompanySettings";
+import { AdminSystemSettings } from "./AdminSystemSettings";
+import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
+import { AdminInformationPage } from "./AdminInformationPage";
+import { AdminFiltersPage } from "./AdminFiltersPage";
+export {
+  AdminDepartmentsPage,
+  AdminRolesPage,
+  AdminTeamsPage,
+  AdminSystemLogsPage,
+  AdminSystemLogsPage as AdminLogsPage,
+  AdminInformationPage,
+  AdminInformationPage as AdminInfoPage,
+  AdminFiltersPage,
+};
 
 export function RequireStaff({ children }: { children: React.ReactNode }) {
-  const { user, ready } = useAuth()
-  if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
-  if (!isStaffRole(user?.role)) return <Navigate to="/scp/login" replace />
-  return children
+  const { user, ready } = useAuth();
+  if (!ready)
+    return (
+      <div className="p-6 text-sm text-ink-500">Checking your session…</div>
+    );
+  if (!isStaffRole(user?.role)) return <Navigate to="/scp/login" replace />;
+  return children;
 }
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
-  const { user, ready } = useAuth()
-  if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
-  if (!isAdminRole(user?.role)) return <Navigate to="/scp" replace />
-  return children
+  const { user, ready } = useAuth();
+  if (!ready)
+    return (
+      <div className="p-6 text-sm text-ink-500">Checking your session…</div>
+    );
+  if (!isAdminRole(user?.role)) return <Navigate to="/scp" replace />;
+  return children;
 }
 
 export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
-  const { user, ready } = useAuth()
-  if (!ready) return <div className="p-6 text-sm text-ink-500">Checking your session…</div>
-  if (!isSuperAdminRole(user?.role)) return <Navigate to="/scp" replace />
-  return children
+  const { user, ready } = useAuth();
+  if (!ready)
+    return (
+      <div className="p-6 text-sm text-ink-500">Checking your session…</div>
+    );
+  if (!isSuperAdminRole(user?.role)) return <Navigate to="/scp" replace />;
+  return children;
 }
 
 export function AdminDashboardPage() {
-  const db = useDb()
-  const { user } = useAuth()
+  const db = useDb();
+  const { user } = useAuth();
   const modules = [
-    { to: '/scp/admin/users', title: 'User verification', body: `${db.users.filter((u) => u.role === 'client' && u.verificationStatus === 'pending').length} accounts awaiting approval.` },
-    { to: '/scp/admin/settings', title: 'Settings', body: 'Company, system, tickets, tasks, agents, users, and knowledgebase options.' },
-    { to: '/scp/admin/topics', title: 'Help topics', body: `${db.topics.length} topics route new tickets to departments.` },
-    { to: '/scp/admin/filters', title: 'Ticket filters', body: `${db.filters.length} inbound matching rules.` },
-    { to: '/scp/admin/slas', title: 'SLA plans', body: `${db.slas.length} grace-period plans.` },
-    { to: '/scp/admin/schedules', title: 'Schedules', body: `${db.schedules.length} business-hour calendars.` },
-    { to: '/scp/admin/apikeys', title: 'API keys', body: `${db.apiKeys.length} HTTP API credentials.` },
-    { to: '/scp/admin/pages', title: 'Site pages', body: `${db.pages.length} landing and offline pages.` },
-    { to: '/scp/admin/forms', title: 'Custom forms', body: `${db.forms.length} dynamic field sets.` },
-    { to: '/scp/admin/lists', title: 'Custom lists', body: `${db.lists.length} reusable option lists.` },
-    { to: '/scp/admin/categories', title: 'FAQ categories', body: `${db.categories.length} knowledgebase folders.` },
-    { to: '/scp/admin/plugins', title: 'Plugins', body: `${db.plugins.filter((p) => p.enabled).length} enabled add-ons.` },
-    { to: '/scp/admin/emails', title: 'Emails', body: `${db.emails.length} mailboxes.` },
-    { to: '/scp/admin/email-settings', title: 'Email settings', body: 'Inbound and outbound defaults.' },
-    { to: '/scp/admin/banlist', title: 'Banlist', body: `${db.banlist.length} blocked addresses.` },
-    { to: '/scp/admin/templates', title: 'Templates', body: `${db.templates.length} notice packs.` },
-    { to: '/scp/admin/diagnostic', title: 'Email diagnostic', body: 'Send a demo test message.' },
-    { to: '/scp/admin/staff', title: 'Agents', body: `${db.users.filter((u) => u.role !== 'client').length} staff accounts.` },
-    { to: '/scp/admin/teams', title: 'Teams', body: `${db.teams.length} assignment groups.` },
-    { to: '/scp/admin/roles', title: 'Roles', body: 'Role-based permissions for agents.' },
-    { to: '/scp/admin/departments', title: 'Departments', body: `${db.departments.length} routing groups.` },
-    { to: '/scp/admin/logs', title: 'System logs', body: `${db.logs.length} recorded events.` },
-    { to: '/scp/admin/audits', title: 'Audit logs', body: `${db.audits.length} staff actions.` },
-    { to: '/scp/admin/info', title: 'Information', body: 'Live server and database metadata, schema signature, and storage usage.' },
-  ].filter((module) => !isSuperAdminOnlyPath(module.to) || isSuperAdminRole(user?.role))
-  const byPath = Object.fromEntries(modules.map((m) => [m.to, m]))
+    {
+      to: "/scp/admin/users",
+      title: "User verification",
+      body: `${db.users.filter((u) => u.role === "client" && u.verificationStatus === "pending").length} accounts awaiting approval.`,
+    },
+    {
+      to: "/scp/admin/settings",
+      title: "Settings",
+      body: "Company, system, tickets, tasks, agents, users, and knowledgebase options.",
+    },
+    {
+      to: "/scp/admin/topics",
+      title: "Help topics",
+      body: `${db.topics.length} topics route new tickets to departments.`,
+    },
+    {
+      to: "/scp/admin/filters",
+      title: "Ticket filters",
+      body: `${db.filters.length} inbound matching rules.`,
+    },
+    {
+      to: "/scp/admin/slas",
+      title: "SLA plans",
+      body: `${db.slas.length} grace-period plans.`,
+    },
+    {
+      to: "/scp/admin/schedules",
+      title: "Schedules",
+      body: `${db.schedules.length} business-hour calendars.`,
+    },
+    {
+      to: "/scp/admin/apikeys",
+      title: "API keys",
+      body: `${db.apiKeys.length} HTTP API credentials.`,
+    },
+    {
+      to: "/scp/admin/pages",
+      title: "Site pages",
+      body: `${db.pages.length} landing and offline pages.`,
+    },
+    {
+      to: "/scp/admin/forms",
+      title: "Custom forms",
+      body: `${db.forms.length} dynamic field sets.`,
+    },
+    {
+      to: "/scp/admin/lists",
+      title: "Custom lists",
+      body: `${db.lists.length} reusable option lists.`,
+    },
+    {
+      to: "/scp/admin/categories",
+      title: "FAQ categories",
+      body: `${db.categories.length} knowledgebase folders.`,
+    },
+    {
+      to: "/scp/admin/plugins",
+      title: "Plugins",
+      body: `${db.plugins.filter((p) => p.enabled).length} enabled add-ons.`,
+    },
+    {
+      to: "/scp/admin/emails",
+      title: "Emails",
+      body: `${db.emails.length} mailboxes.`,
+    },
+    {
+      to: "/scp/admin/email-settings",
+      title: "Email settings",
+      body: "Inbound and outbound defaults.",
+    },
+    {
+      to: "/scp/admin/banlist",
+      title: "Banlist",
+      body: `${db.banlist.length} blocked addresses.`,
+    },
+    {
+      to: "/scp/admin/templates",
+      title: "Templates",
+      body: `${db.templates.length} notice packs.`,
+    },
+    {
+      to: "/scp/admin/diagnostic",
+      title: "Email diagnostic",
+      body: "Send a demo test message.",
+    },
+    {
+      to: "/scp/admin/staff",
+      title: "Agents",
+      body: `${db.users.filter((u) => u.role !== "client").length} staff accounts.`,
+    },
+    {
+      to: "/scp/admin/teams",
+      title: "Teams",
+      body: `${db.teams.length} assignment groups.`,
+    },
+    {
+      to: "/scp/admin/roles",
+      title: "Roles",
+      body: "Role-based permissions for agents.",
+    },
+    {
+      to: "/scp/admin/departments",
+      title: "Departments",
+      body: `${db.departments.length} routing groups.`,
+    },
+    {
+      to: "/scp/admin/logs",
+      title: "System logs",
+      body: `${db.logs.length} recorded events.`,
+    },
+    {
+      to: "/scp/admin/audits",
+      title: "Audit logs",
+      body: `${db.audits.length} staff actions.`,
+    },
+    {
+      to: "/scp/admin/info",
+      title: "Information",
+      body: "Live server and database metadata, schema signature, and storage usage.",
+    },
+  ].filter(
+    (module) =>
+      !isSuperAdminOnlyPath(module.to) || isSuperAdminRole(user?.role),
+  );
+  const byPath = Object.fromEntries(modules.map((m) => [m.to, m]));
   return (
     <div className="min-w-0 space-y-8">
-      <PageHeader title="Admin panel" subtitle="Dashboard / Settings / Manage / Emails / Agents tabs laid out for phones, tablets, and desktops." />
+      <PageHeader
+        title="Dashboard"
+        subtitle="Review department and agent ticket reports by timeline, and manage system modules below."
+      />
+      <AgentReportsPanel />
       {adminGroupsForRole(user?.role).map((group) => {
-        const items = group.items.filter((item) => item.to !== '/scp/admin')
-        if (items.length === 0) return null
+        const items = group.items.filter((item) => item.to !== "/scp/admin");
+        if (items.length === 0) return null;
         return (
           <section key={group.id}>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-400">{group.label}</h2>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-400">
+              {group.label}
+            </h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {items.map((item) => {
-                const m = byPath[item.to] ?? { title: item.label, body: `Open ${item.label}.` }
+                const m = byPath[item.to] ?? {
+                  title: item.label,
+                  body: `Open ${item.label}.`,
+                };
                 return (
                   <Link key={item.to} to={item.to} className="block min-w-0">
                     <Card className="h-full transition hover:border-brand-500">
@@ -94,232 +279,413 @@ export function AdminDashboardPage() {
                       <p className="mt-1 text-sm text-ink-600">{m.body}</p>
                     </Card>
                   </Link>
-                )
+                );
               })}
             </div>
           </section>
-        )
+        );
       })}
     </div>
-  )
+  );
 }
 
 export function AdminBranchesPage() {
-  const { confirm } = useDialogs()
-  const [branches, setBranches] = useState<ApiBranch[]>([])
-  const [editing, setEditing] = useState<ApiBranch | 'new' | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const { confirm } = useDialogs();
+  const [branches, setBranches] = useState<ApiBranch[]>([]);
+  const [editing, setEditing] = useState<ApiBranch | "new" | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    let active = true
-    void listApiAdminBranches().then((items) => {
-      if (active) setBranches(items)
-    }).catch((err: unknown) => {
-      if (active) setError(err instanceof Error ? err.message : 'Could not load branches from PostgreSQL.')
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [])
+    let active = true;
+    void listApiAdminBranches()
+      .then((items) => {
+        if (active) setBranches(items);
+      })
+      .catch((err: unknown) => {
+        if (active)
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load branches from PostgreSQL.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function saveBranch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!editing) return
-    const form = new FormData(event.currentTarget)
-    const payload = { name: String(form.get('name') || ''), active: form.get('active') === 'on' }
-    setSaving(true)
-    setError('')
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    const payload = {
+      name: String(form.get("name") || ""),
+      active: form.get("active") === "on",
+    };
+    setSaving(true);
+    setError("");
     try {
-      const saved = editing === 'new' ? await createApiBranch(payload) : await updateApiBranch(editing.id, payload)
-      setBranches((current) => [...current.filter((item) => item.id !== saved.id), saved].sort((a,b) => a.name.localeCompare(b.name)))
-      setEditing(null)
+      const saved =
+        editing === "new"
+          ? await createApiBranch(payload)
+          : await updateApiBranch(editing.id, payload);
+      setBranches((current) =>
+        [...current.filter((item) => item.id !== saved.id), saved].sort(
+          (a, b) => a.name.localeCompare(b.name),
+        ),
+      );
+      setEditing(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the branch.')
-    } finally { setSaving(false) }
+      setError(
+        err instanceof Error ? err.message : "Could not save the branch.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function deleteBranch(id: string) {
-    if (!(await confirm({
-      title: 'Delete branch',
-      description: 'Delete this branch? This action cannot be undone.',
-      confirmLabel: 'Delete',
-    }))) return
-    setSaving(true)
-    setError('')
+    if (
+      !(await confirm({
+        title: "Delete branch",
+        description: "Delete this branch? This action cannot be undone.",
+        confirmLabel: "Delete",
+      }))
+    )
+      return;
+    setSaving(true);
+    setError("");
     try {
-      await deleteApiBranch(id)
-      setBranches((current) => current.filter((item) => item.id !== id))
+      await deleteApiBranch(id);
+      setBranches((current) => current.filter((item) => item.id !== id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete the branch.')
-    } finally { setSaving(false) }
+      setError(
+        err instanceof Error ? err.message : "Could not delete the branch.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
-  const rows: Record<string, unknown>[] = branches.map((branch) => ({ ...branch, active: branch.active !== false }))
+  const rows: Record<string, unknown>[] = branches.map((branch) => ({
+    ...branch,
+    active: branch.active !== false,
+  }));
   const actions = (row: Record<string, unknown>) => (
     <div className="flex flex-wrap gap-3">
-      <button type="button" disabled={saving} className="text-brand-600 disabled:opacity-50" onClick={() => setEditing(branches.find((branch) => branch.id === String(row.id)) || null)}>Edit</button>
-      <button type="button" disabled={saving} className="text-rose-600 disabled:opacity-50" onClick={() => void deleteBranch(String(row.id))}>Delete</button>
+      <button
+        type="button"
+        disabled={saving}
+        className="text-brand-600 disabled:opacity-50"
+        onClick={() =>
+          setEditing(
+            branches.find((branch) => branch.id === String(row.id)) || null,
+          )
+        }
+      >
+        Edit
+      </button>
+      <button
+        type="button"
+        disabled={saving}
+        className="text-rose-600 disabled:opacity-50"
+        onClick={() => void deleteBranch(String(row.id))}
+      >
+        Delete
+      </button>
     </div>
-  )
+  );
 
   return (
     <div>
-      <PageHeader title="Branches" subtitle="Manage ticket branches." actions={<button type="button" className={btnPrimary} onClick={() => setEditing('new')}>Add branch</button>} />
+      <PageHeader
+        title="Branches"
+        subtitle="Manage ticket branches."
+        actions={
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => setEditing("new")}
+          >
+            Add branch
+          </button>
+        }
+      />
       <FormModal
         open={Boolean(editing)}
-        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
-        title={editing === 'new' ? 'Add branch' : 'Edit branch'}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditing(null);
+        }}
+        title={editing === "new" ? "Add branch" : "Edit branch"}
         size="md"
       >
         {editing ? (
-          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={(event) => void saveBranch(event)} className="grid gap-4 sm:grid-cols-2">
-            {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
-            <Field label="Branch name"><input name="name" required maxLength={128} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
-            <Field label="Active"><input name="active" type="checkbox" defaultChecked={editing === 'new' || editing.active !== false} className="h-4 w-4" /></Field>
+          <form
+            key={editing === "new" ? "new" : editing.id}
+            onSubmit={(event) => void saveBranch(event)}
+            className="grid gap-4 sm:grid-cols-2"
+          >
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2"
+              >
+                {error}
+              </p>
+            ) : null}
+            <Field label="Branch name">
+              <input
+                name="name"
+                required
+                maxLength={128}
+                defaultValue={editing === "new" ? "" : editing.name}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Active">
+              <input
+                name="active"
+                type="checkbox"
+                defaultChecked={editing === "new" || editing.active !== false}
+                className="h-4 w-4"
+              />
+            </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
-              <button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save branch'}</button>
+              <button
+                type="button"
+                disabled={saving}
+                className={btnGhost}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className={btnPrimary}>
+                {saving ? "Saving…" : "Save branch"}
+              </button>
             </div>
           </form>
         ) : null}
       </FormModal>
-      {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      {loading ? <p className="text-sm text-ink-500">Loading branches…</p> : (
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="text-sm text-ink-500">Loading branches…</p>
+      ) : (
         <DataTable
           rows={rows}
           rowKey={(row) => String(row.id)}
           empty="No branches have been created."
           columns={[
-            { key: 'name', label: 'Branch', render: (row) => String(row.name) },
-            { key: 'active', label: 'Status', render: (row) => row.active ? 'Active' : 'Inactive' },
-            { key: 'actions', label: 'Actions', render: actions },
+            { key: "name", label: "Branch", render: (row) => String(row.name) },
+            {
+              key: "active",
+              label: "Status",
+              render: (row) => (row.active ? "Active" : "Inactive"),
+            },
+            { key: "actions", label: "Actions", render: actions },
           ]}
-          renderCard={(row) => <Card><p className="font-medium">{String(row.name)}</p><p className="mt-1 text-sm text-ink-500">{row.active ? 'Active' : 'Inactive'}</p><div className="mt-3">{actions(row)}</div></Card>}
+          renderCard={(row) => (
+            <Card>
+              <p className="font-medium">{String(row.name)}</p>
+              <p className="mt-1 text-sm text-ink-500">
+                {row.active ? "Active" : "Inactive"}
+              </p>
+              <div className="mt-3">{actions(row)}</div>
+            </Card>
+          )}
         />
       )}
     </div>
-  )
+  );
 }
 
 type VerificationClient = {
-  id: string
-  name: string
-  email: string
-  phone?: string
-  employeeId?: string
-  branchId?: string
-  branchName?: string
-  role: 'client' | 'agent' | 'admin' | 'superadmin'
-  verificationStatus: 'pending' | 'approved' | 'rejected'
-  registeredAt: string | null
-}
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  employeeId?: string;
+  branchId?: string;
+  branchName?: string;
+  role: "client" | "agent" | "admin" | "superadmin";
+  verificationStatus: "pending" | "approved" | "rejected";
+  registeredAt: string | null;
+};
 
-function VerificationStatusBadge({ status }: { status: VerificationClient['verificationStatus'] }) {
+function VerificationStatusBadge({
+  status,
+}: {
+  status: VerificationClient["verificationStatus"];
+}) {
   return (
-    <span className={`inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${status === 'approved' ? 'bg-emerald-100 text-emerald-800' : status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>
+    <span
+      className={`inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${status === "approved" ? "bg-emerald-100 text-emerald-800" : status === "rejected" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}`}
+    >
       {status}
     </span>
-  )
+  );
 }
 
 export function AdminUserVerificationPage() {
-  const { user: actor } = useAuth()
-  const { confirm } = useDialogs()
-  const [filter, setFilter] = useState<'pending' | 'all'>('pending')
-  const [query, setQuery] = useState('')
-  const [error, setError] = useState('')
-  const [clients, setClients] = useState<VerificationClient[]>([])
-  const [loading, setLoading] = useState(true)
+  const { user: actor } = useAuth();
+  const { confirm } = useDialogs();
+  const [filter, setFilter] = useState<"pending" | "all">("pending");
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const [clients, setClients] = useState<VerificationClient[]>([]);
+  const [loading, setLoading] = useState(true);
 
   async function refresh() {
     try {
-      const token = accountSessionToken()
-      if (!token) throw new Error('Administrator session expired. Sign in again.')
-      const result = await listApiUsers(token)
-      setClients(result.users)
-      setError('')
+      const token = accountSessionToken();
+      if (!token)
+        throw new Error("Administrator session expired. Sign in again.");
+      const result = await listApiUsers(token);
+      setClients(result.users);
+      setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load accounts from PostgreSQL.')
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load accounts from PostgreSQL.",
+      );
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   useEffect(() => {
-    void refresh()
-    const timer = window.setInterval(() => { void refresh() }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+    void refresh();
+    const timer = window.setInterval(() => {
+      void refresh();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  async function setStatus(person: VerificationClient, status: 'approved' | 'rejected') {
-    if (!actor) return
-    if (status === 'rejected' && isAdminRole(person.role)) {
-      setError('Administrator accounts cannot be rejected.')
-      return
+  async function setStatus(
+    person: VerificationClient,
+    status: "approved" | "rejected",
+  ) {
+    if (!actor) return;
+    if (status === "rejected" && isAdminRole(person.role)) {
+      setError("Administrator accounts cannot be rejected.");
+      return;
     }
-    const prompt = status === 'approved'
-      ? `Approve ${person.name} (${person.email})?`
-      : `Reject ${person.name} (${person.email})?`
+    const prompt =
+      status === "approved"
+        ? `Approve ${person.name} (${person.email})?`
+        : `Reject ${person.name} (${person.email})?`;
     const confirmed = await confirm({
       title: prompt,
-      description: status === 'approved'
-        ? 'They will be able to sign in and use their client account.'
-        : 'They will not be able to sign in until an administrator approves the account.',
-      confirmLabel: status === 'approved' ? 'Approve' : 'Reject',
-      destructive: status === 'rejected',
-    })
-    if (!confirmed) return
+      description:
+        status === "approved"
+          ? "They will be able to sign in and use their client account."
+          : "They will not be able to sign in until an administrator approves the account.",
+      confirmLabel: status === "approved" ? "Approve" : "Reject",
+      destructive: status === "rejected",
+    });
+    if (!confirmed) return;
     try {
-      const token = accountSessionToken()
-      if (!token) throw new Error('Administrator session expired. Sign in again.')
-      await updateApiUserVerification(person, status, actor.name, token)
-      syncUserVerification(person.email, status, actor)
-      setClients((items) => items.map((item) => item.id === person.id ? { ...item, verificationStatus: status } : item))
-      setError('')
+      const token = accountSessionToken();
+      if (!token)
+        throw new Error("Administrator session expired. Sign in again.");
+      await updateApiUserVerification(person, status, actor.name, token);
+      syncUserVerification(person.email, status, actor);
+      setClients((items) =>
+        items.map((item) =>
+          item.id === person.id
+            ? { ...item, verificationStatus: status }
+            : item,
+        ),
+      );
+      setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update account verification.')
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not update account verification.",
+      );
     }
   }
 
-  const term = query.trim().toLowerCase()
-  const filtered = filter === 'pending' ? clients.filter((person) => person.verificationStatus === 'pending') : clients
+  const term = query.trim().toLowerCase();
+  const filtered =
+    filter === "pending"
+      ? clients.filter((person) => person.verificationStatus === "pending")
+      : clients;
   const visible = term
-    ? filtered.filter((person) => [person.name, person.email, person.phone, person.employeeId, person.branchName, person.role, person.verificationStatus].some((value) => (value || '').toLowerCase().includes(term)))
-    : filtered
-  const rows: Record<string, unknown>[] = visible.map((person) => ({ ...person }))
-  const personOf = (row: Record<string, unknown>) => clients.find((item) => item.id === String(row.id))
+    ? filtered.filter((person) =>
+        [
+          person.name,
+          person.email,
+          person.phone,
+          person.employeeId,
+          person.branchName,
+          person.role,
+          person.verificationStatus,
+        ].some((value) => (value || "").toLowerCase().includes(term)),
+      )
+    : filtered;
+  const rows: Record<string, unknown>[] = visible.map((person) => ({
+    ...person,
+  }));
+  const personOf = (row: Record<string, unknown>) =>
+    clients.find((item) => item.id === String(row.id));
 
   const actions = (row: Record<string, unknown>) => {
-    const person = personOf(row)
-    if (!person) return null
-    const isAdmin = isAdminRole(person.role)
+    const person = personOf(row);
+    if (!person) return null;
+    const isAdmin = isAdminRole(person.role);
     return (
       <div className="flex flex-wrap items-center gap-3">
-        {person.verificationStatus !== 'approved' ? (
-          <button type="button" className="text-brand-600 hover:text-brand-700" onClick={() => void setStatus(person, 'approved')}>Approve</button>
+        {person.verificationStatus !== "approved" ? (
+          <button
+            type="button"
+            className="text-brand-600 hover:text-brand-700"
+            onClick={() => void setStatus(person, "approved")}
+          >
+            Approve
+          </button>
         ) : null}
-        {person.verificationStatus !== 'rejected' ? (
+        {person.verificationStatus !== "rejected" ? (
           <button
             type="button"
             disabled={isAdmin}
-            title={isAdmin ? 'Administrator accounts cannot be rejected.' : undefined}
+            title={
+              isAdmin ? "Administrator accounts cannot be rejected." : undefined
+            }
             className="text-rose-600 hover:text-rose-700 disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:text-ink-400"
-            onClick={() => void setStatus(person, 'rejected')}
+            onClick={() => void setStatus(person, "rejected")}
           >
             Reject
           </button>
         ) : null}
       </div>
-    )
-  }
+    );
+  };
 
   return (
     <div>
-      <PageHeader title="User verification" subtitle="Review client registrations before allowing account sign-in." />
+      <PageHeader
+        title="User verification"
+        subtitle="Review client registrations before allowing account sign-in."
+      />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-ink-600">{clients.filter((u) => u.verificationStatus === 'pending').length} pending approval</p>
+        <p className="text-sm text-ink-600">
+          {clients.filter((u) => u.verificationStatus === "pending").length}{" "}
+          pending approval
+        </p>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <input
             type="search"
@@ -329,101 +695,186 @@ export function AdminUserVerificationPage() {
             onChange={(e) => setQuery(e.target.value)}
             className={`${inputClass} sm:max-w-xs`}
           />
-          <select aria-label="Filter accounts" value={filter} onChange={(e) => setFilter(e.target.value as 'pending' | 'all')} className={`${inputClass} sm:w-auto`}>
+          <select
+            aria-label="Filter accounts"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as "pending" | "all")}
+            className={`${inputClass} sm:w-auto`}
+          >
             <option value="pending">Pending review</option>
             <option value="all">All accounts</option>
           </select>
-          <button type="button" className={btnGhost} onClick={() => { setLoading(true); void refresh() }}>Refresh</button>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => {
+              setLoading(true);
+              void refresh();
+            }}
+          >
+            Refresh
+          </button>
         </div>
       </div>
-      {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      {loading ? <Card><p className="text-sm text-ink-600">Loading accounts from the server…</p></Card> : (
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <Card>
+          <p className="text-sm text-ink-600">
+            Loading accounts from the server…
+          </p>
+        </Card>
+      ) : (
         <DataTable
           rows={rows}
           rowKey={(row) => String(row.id)}
-          empty={term ? 'No accounts match your search.' : filter === 'pending' ? 'No accounts need review.' : 'No registered accounts found.'}
+          empty={
+            term
+              ? "No accounts match your search."
+              : filter === "pending"
+                ? "No accounts need review."
+                : "No registered accounts found."
+          }
           columns={[
             {
-              key: 'user',
-              label: 'User',
+              key: "user",
+              label: "User",
               render: (row) => {
-                const person = personOf(row)
-                if (!person) return null
+                const person = personOf(row);
+                if (!person) return null;
                 return (
                   <div className="min-w-0">
                     <p className="flex flex-wrap items-center gap-2 font-medium">
-                      {person.name || 'Unnamed account'}
-                      {isAdminRole(person.role) ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">{person.role === 'superadmin' ? 'Super admin' : 'Admin'}</span> : null}
+                      {person.name || "Unnamed account"}
+                      {isAdminRole(person.role) ? (
+                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">
+                          {person.role === "superadmin"
+                            ? "Super admin"
+                            : "Admin"}
+                        </span>
+                      ) : null}
                     </p>
-                    <p className="break-all text-sm text-ink-600">{person.email}</p>
+                    <p className="break-all text-sm text-ink-600">
+                      {person.email}
+                    </p>
                   </div>
-                )
+                );
               },
             },
             {
-              key: 'contact',
-              label: 'Contact',
+              key: "contact",
+              label: "Contact",
               render: (row) => {
-                const person = personOf(row)
-                if (!person) return null
+                const person = personOf(row);
+                if (!person) return null;
                 const details = [
-                  person.phone || '',
-                  person.employeeId ? `Employee ID: ${person.employeeId}` : '',
-                  person.branchName ? `Branch: ${person.branchName}` : '',
-                ].filter(Boolean)
-                return details.length ? <div className="space-y-1 text-xs text-ink-600">{details.map((detail) => <p key={detail}>{detail}</p>)}</div> : <span className="text-ink-400">—</span>
+                  person.phone || "",
+                  person.employeeId ? `Employee ID: ${person.employeeId}` : "",
+                  person.branchName ? `Branch: ${person.branchName}` : "",
+                ].filter(Boolean);
+                return details.length ? (
+                  <div className="space-y-1 text-xs text-ink-600">
+                    {details.map((detail) => (
+                      <p key={detail}>{detail}</p>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-ink-400">—</span>
+                );
               },
             },
             {
-              key: 'registeredAt',
-              label: 'Registered',
+              key: "registeredAt",
+              label: "Registered",
               render: (row) => {
-                const person = personOf(row)
-                return person?.registeredAt ? <span className="whitespace-nowrap text-sm text-ink-600">{formatDate(person.registeredAt)}</span> : <span className="text-ink-400">—</span>
+                const person = personOf(row);
+                return person?.registeredAt ? (
+                  <span className="whitespace-nowrap text-sm text-ink-600">
+                    {formatDate(person.registeredAt)}
+                  </span>
+                ) : (
+                  <span className="text-ink-400">—</span>
+                );
               },
             },
             {
-              key: 'verificationStatus',
-              label: 'Status',
+              key: "verificationStatus",
+              label: "Status",
               render: (row) => {
-                const person = personOf(row)
-                return person ? <VerificationStatusBadge status={person.verificationStatus} /> : null
+                const person = personOf(row);
+                return person ? (
+                  <VerificationStatusBadge status={person.verificationStatus} />
+                ) : null;
               },
             },
-            { key: 'actions', label: 'Actions', render: actions },
+            { key: "actions", label: "Actions", render: actions },
           ]}
           renderCard={(row) => {
-            const person = personOf(row)
-            if (!person) return null
+            const person = personOf(row);
+            if (!person) return null;
             return (
               <Card>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <h2 className="flex flex-wrap items-center gap-2 font-semibold">
-                      {person.name || 'Unnamed account'}
-                      {isAdminRole(person.role) ? <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">{person.role === 'superadmin' ? 'Super admin' : 'Admin'}</span> : null}
+                      {person.name || "Unnamed account"}
+                      {isAdminRole(person.role) ? (
+                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">
+                          {person.role === "superadmin"
+                            ? "Super admin"
+                            : "Admin"}
+                        </span>
+                      ) : null}
                     </h2>
-                    <p className="break-all text-sm text-ink-600">{person.email}</p>
-                    {person.phone ? <p className="mt-1 text-xs text-ink-500">{person.phone}</p> : null}
-                    {person.employeeId ? <p className="mt-1 text-xs text-ink-500">Employee ID: {person.employeeId}</p> : null}
-                    {person.branchName ? <p className="mt-1 text-xs text-ink-500">Branch: {person.branchName}</p> : null}
-                    {person.registeredAt ? <p className="mt-1 text-xs text-ink-500">Registered {formatDate(person.registeredAt)}</p> : null}
+                    <p className="break-all text-sm text-ink-600">
+                      {person.email}
+                    </p>
+                    {person.phone ? (
+                      <p className="mt-1 text-xs text-ink-500">
+                        {person.phone}
+                      </p>
+                    ) : null}
+                    {person.employeeId ? (
+                      <p className="mt-1 text-xs text-ink-500">
+                        Employee ID: {person.employeeId}
+                      </p>
+                    ) : null}
+                    {person.branchName ? (
+                      <p className="mt-1 text-xs text-ink-500">
+                        Branch: {person.branchName}
+                      </p>
+                    ) : null}
+                    {person.registeredAt ? (
+                      <p className="mt-1 text-xs text-ink-500">
+                        Registered {formatDate(person.registeredAt)}
+                      </p>
+                    ) : null}
                   </div>
                   <VerificationStatusBadge status={person.verificationStatus} />
                 </div>
                 <div className="mt-4">{actions(row)}</div>
               </Card>
-            )
+            );
           }}
         />
       )}
     </div>
-  )
+  );
 }
 
 export function AdminCategoriesPage() {
-  const db = useDb()
-  const categoryPayload = (record: Record<string, unknown>) => ({ name: String(record.name || ''), description: String(record.description || ''), published: record.published !== false })
+  const db = useDb();
+  const categoryPayload = (record: Record<string, unknown>) => ({
+    name: String(record.name || ""),
+    description: String(record.description || ""),
+    published: record.published !== false,
+  });
   return (
     <EntityManager
       title="FAQ categories"
@@ -431,251 +882,1330 @@ export function AdminCategoriesPage() {
       collection="categories"
       rows={db.categories}
       columns={[
-        { key: 'name', label: 'Category' },
-        { key: 'description', label: 'Description' },
-        { key: 'published', label: 'Published', render: (r) => (r.published ? 'Yes' : 'No') },
+        { key: "name", label: "Category" },
+        { key: "description", label: "Description" },
+        {
+          key: "published",
+          label: "Published",
+          render: (r) => (r.published ? "Yes" : "No"),
+        },
       ]}
       fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'description', label: 'Description', type: 'textarea', span2: true },
-        { name: 'published', label: 'Published', type: 'checkbox' },
+        { name: "name", label: "Name", type: "text", required: true },
+        {
+          name: "description",
+          label: "Description",
+          type: "textarea",
+          span2: true,
+        },
+        { name: "published", label: "Published", type: "checkbox" },
       ]}
-      defaults={{ name: '', description: '', published: true }}
-      onCreate={async (record) => ({ ...await createApiFaqCategory(categoryPayload(record)) })}
-      onUpdate={async (record) => ({ ...await updateApiFaqCategory(String(record.id), categoryPayload(record)) })}
-      onDelete={async (id) => { await deleteApiFaqCategory(id) }}
+      defaults={{ name: "", description: "", published: true }}
+      onCreate={async (record) => ({
+        ...(await createApiFaqCategory(categoryPayload(record))),
+      })}
+      onUpdate={async (record) => ({
+        ...(await updateApiFaqCategory(
+          String(record.id),
+          categoryPayload(record),
+        )),
+      })}
+      onDelete={async (id) => {
+        await deleteApiFaqCategory(id);
+      }}
     />
-  )
+  );
 }
 
 export function AdminSlasPage() {
-  const { confirm } = useDialogs()
-  const [slas, setSlas] = useState<ApiSlaPlan[]>([])
-  const [schedules, setSchedules] = useState<Array<{ id: string; name: string; timezone: string; description: string }>>([])
-  const [defaultScheduleId, setDefaultScheduleId] = useState('0')
-  const [editing, setEditing] = useState<ApiSlaPlan | 'new' | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const token = accountSessionToken()
+  const { confirm } = useDialogs();
+  const [slas, setSlas] = useState<ApiSlaPlan[]>([]);
+  const [schedules, setSchedules] = useState<
+    Array<{ id: string; name: string; timezone: string; description: string }>
+  >([]);
+  const [defaultScheduleId, setDefaultScheduleId] = useState("0");
+  const [editing, setEditing] = useState<ApiSlaPlan | "new" | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const token = accountSessionToken();
 
   async function refresh() {
-    if (!token) { setError('Administrator session expired. Sign in again.'); setLoading(false); return }
-    try { const result = await listApiSlaPlans(token); setSlas(result.slas); setSchedules(result.schedules); setDefaultScheduleId(result.defaultScheduleId || '0'); setError('') }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not load SLA plans from PostgreSQL.') }
-    finally { setLoading(false) }
+    if (!token) {
+      setError("Administrator session expired. Sign in again.");
+      setLoading(false);
+      return;
+    }
+    try {
+      const result = await listApiSlaPlans(token);
+      setSlas(result.slas);
+      setSchedules(result.schedules);
+      setDefaultScheduleId(result.defaultScheduleId || "0");
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load SLA plans from PostgreSQL.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    void refresh();
+  }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (!editing || !token) return
-    const form = new FormData(event.currentTarget)
-    const payload = { name: String(form.get('name') || '').trim(), graceHours: Number(form.get('graceHours')), active: form.get('active') === 'on', transient: form.get('transient') === 'on', disableAlerts: form.get('disableAlerts') === 'on', scheduleId: String(form.get('scheduleId') || '0'), notes: String(form.get('notes') || '').trim() }
-    setSaving(true); setError('')
-    try { const saved = editing === 'new' ? await createApiSlaPlan(payload, token) : await updateApiSlaPlan(editing.id, payload, token); setSlas(rows => [...rows.filter(row => row.id !== saved.id), saved].sort((a,b) => a.name.localeCompare(b.name))); setEditing(null) }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not save the SLA plan.') } finally { setSaving(false) }
+    event.preventDefault();
+    if (!editing || !token) return;
+    const form = new FormData(event.currentTarget);
+    const payload = {
+      name: String(form.get("name") || "").trim(),
+      graceHours: Number(form.get("graceHours")),
+      active: form.get("active") === "on",
+      transient: form.get("transient") === "on",
+      disableAlerts: form.get("disableAlerts") === "on",
+      scheduleId: String(form.get("scheduleId") || "0"),
+      notes: String(form.get("notes") || "").trim(),
+    };
+    setSaving(true);
+    setError("");
+    try {
+      const saved =
+        editing === "new"
+          ? await createApiSlaPlan(payload, token)
+          : await updateApiSlaPlan(editing.id, payload, token);
+      setSlas((rows) =>
+        [...rows.filter((row) => row.id !== saved.id), saved].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
+      );
+      setEditing(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not save the SLA plan.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   async function remove(id: string) {
-    if (!token) return
-    if (!(await confirm({
-      title: 'Delete SLA plan',
-      description: 'Delete this SLA plan? Plans assigned to tickets, departments, or help topics cannot be deleted.',
-      confirmLabel: 'Delete',
-    }))) return
-    setSaving(true); setError('')
-    try { await deleteApiSlaPlan(id, token); setSlas(rows => rows.filter(row => row.id !== id)) }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not delete the SLA plan.') } finally { setSaving(false) }
+    if (!token) return;
+    if (
+      !(await confirm({
+        title: "Delete SLA plan",
+        description:
+          "Delete this SLA plan? Plans assigned to tickets, departments, or help topics cannot be deleted.",
+        confirmLabel: "Delete",
+      }))
+    )
+      return;
+    setSaving(true);
+    setError("");
+    try {
+      await deleteApiSlaPlan(id, token);
+      setSlas((rows) => rows.filter((row) => row.id !== id));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete the SLA plan.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
-  const actions = (row: Record<string, unknown>) => <div className="flex gap-3"><button type="button" disabled={saving} className="text-brand-600 disabled:opacity-50" onClick={() => setEditing(slas.find(item => item.id === String(row.id)) || null)}>Edit</button><button type="button" disabled={saving} className="text-rose-600 disabled:opacity-50" onClick={() => void remove(String(row.id))}>Delete</button></div>
-  return <div>
-    <PageHeader title="SLA plans" subtitle="Set ticket grace periods, business schedules, and overdue alert behavior." actions={<button type="button" className={btnPrimary} onClick={() => setEditing('new')}>Add new SLA plan</button>} />
-    <FormModal
-      open={Boolean(editing)}
-      onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
-      title={editing === 'new' ? 'Add new SLA plan' : 'Edit SLA plan'}
-      size="lg"
-    >
-      {editing ? <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void save(event)} className="grid gap-4 sm:grid-cols-2">
-        {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
-        <Field label="Name"><input name="name" required maxLength={64} defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} /></Field>
-        <Field label="Grace period (hours)"><input name="graceHours" type="number" min="0" max="87600" step="1" required defaultValue={editing === 'new' ? 24 : editing.graceHours} className={inputClass} /><span className="text-xs text-ink-500">Hours before an open ticket becomes overdue.</span></Field>
-        <Field label="Schedule"><select name="scheduleId" defaultValue={editing === 'new' ? defaultScheduleId : editing.scheduleId} className={inputClass}><option value="0">No schedule</option>{schedules.map(item => <option key={item.id} value={item.id}>{item.name}{item.timezone ? ' (' + item.timezone + ')' : ''}</option>)}</select></Field>
-        <Field label="Status"><select name="active" defaultValue={editing === 'new' || editing.active ? 'on' : 'off'} className={inputClass}><option value="on">Active</option><option value="off">Disabled</option></select></Field>
-        <Field label="Transient"><input name="transient" type="checkbox" defaultChecked={editing !== 'new' && editing.transient} className="h-4 w-4" /><span className="text-xs text-ink-500">Allow a non-transient SLA to replace this plan when department or help topic changes.</span></Field>
-        <Field label="Ticket overdue alerts"><input name="disableAlerts" type="checkbox" defaultChecked={editing !== 'new' && editing.disableAlerts} className="h-4 w-4" /><span className="text-xs text-ink-500">Disable overdue alert notices to staff for tickets on this plan.</span></Field>
-        <Field label="Notes" className="sm:col-span-2"><textarea name="notes" rows={3} defaultValue={editing === 'new' ? '' : editing.notes} className={inputClass} /></Field>
-        <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button><button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Save SLA plan'}</button></div>
-      </form> : null}
-    </FormModal>
-    {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-    {loading ? <p className="text-sm text-ink-500">Loading SLA plans…</p> : <DataTable rows={slas as unknown as Record<string, unknown>[]} rowKey={row => String(row.id)} empty="No SLA plans have been created." columns={[{key:'name',label:'Plan',render:r=>String(r.name)},{key:'graceHours',label:'Grace (hours)',render:r=>String(r.graceHours)},{key:'scheduleName',label:'Schedule',render:r=>String(r.scheduleName || '—')},{key:'active',label:'Status',render:r=>r.active?'Active':'Disabled'},{key:'transient',label:'Transient',render:r=>r.transient?'Yes':'No'},{key:'disableAlerts',label:'Overdue alerts',render:r=>r.disableAlerts?'Disabled':'Enabled'},{key:'actions',label:'Actions',render:actions}]} renderCard={row=><Card><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{String(row.name)}</p><p className="mt-1 text-sm text-ink-600">{String(row.graceHours)} hour grace · {String(row.scheduleName || 'No schedule')}</p><p className="mt-1 text-xs text-ink-500">{row.active?'Active':'Disabled'} · {row.transient?'Transient':'Permanent'} · overdue alerts {row.disableAlerts?'disabled':'enabled'}</p></div>{actions(row)}</div>{row.notes ? <p className="mt-3 text-sm text-ink-600">{String(row.notes)}</p> : null}</Card>} />}
-  </div>
+  const actions = (row: Record<string, unknown>) => (
+    <div className="flex gap-3">
+      <button
+        type="button"
+        disabled={saving}
+        className="text-brand-600 disabled:opacity-50"
+        onClick={() =>
+          setEditing(slas.find((item) => item.id === String(row.id)) || null)
+        }
+      >
+        Edit
+      </button>
+      <button
+        type="button"
+        disabled={saving}
+        className="text-rose-600 disabled:opacity-50"
+        onClick={() => void remove(String(row.id))}
+      >
+        Delete
+      </button>
+    </div>
+  );
+  return (
+    <div>
+      <PageHeader
+        title="SLA plans"
+        subtitle="Set ticket grace periods, business schedules, and overdue alert behavior."
+        actions={
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => setEditing("new")}
+          >
+            Add new SLA plan
+          </button>
+        }
+      />
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditing(null);
+        }}
+        title={editing === "new" ? "Add new SLA plan" : "Edit SLA plan"}
+        size="lg"
+      >
+        {editing ? (
+          <form
+            key={editing === "new" ? "new" : editing.id}
+            onSubmit={(event) => void save(event)}
+            className="grid gap-4 sm:grid-cols-2"
+          >
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2"
+              >
+                {error}
+              </p>
+            ) : null}
+            <Field label="Name">
+              <input
+                name="name"
+                required
+                maxLength={64}
+                defaultValue={editing === "new" ? "" : editing.name}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Grace period (hours)">
+              <input
+                name="graceHours"
+                type="number"
+                min="0"
+                max="87600"
+                step="1"
+                required
+                defaultValue={editing === "new" ? 24 : editing.graceHours}
+                className={inputClass}
+              />
+              <span className="text-xs text-ink-500">
+                Hours before an open ticket becomes overdue.
+              </span>
+            </Field>
+            <Field label="Schedule">
+              <select
+                name="scheduleId"
+                defaultValue={
+                  editing === "new" ? defaultScheduleId : editing.scheduleId
+                }
+                className={inputClass}
+              >
+                <option value="0">No schedule</option>
+                {schedules.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.timezone ? " (" + item.timezone + ")" : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Status">
+              <select
+                name="active"
+                defaultValue={
+                  editing === "new" || editing.active ? "on" : "off"
+                }
+                className={inputClass}
+              >
+                <option value="on">Active</option>
+                <option value="off">Disabled</option>
+              </select>
+            </Field>
+            <Field label="Transient">
+              <input
+                name="transient"
+                type="checkbox"
+                defaultChecked={editing !== "new" && editing.transient}
+                className="h-4 w-4"
+              />
+              <span className="text-xs text-ink-500">
+                Allow a non-transient SLA to replace this plan when department
+                or help topic changes.
+              </span>
+            </Field>
+            <Field label="Ticket overdue alerts">
+              <input
+                name="disableAlerts"
+                type="checkbox"
+                defaultChecked={editing !== "new" && editing.disableAlerts}
+                className="h-4 w-4"
+              />
+              <span className="text-xs text-ink-500">
+                Disable overdue alert notices to staff for tickets on this plan.
+              </span>
+            </Field>
+            <Field label="Notes" className="sm:col-span-2">
+              <textarea
+                name="notes"
+                rows={3}
+                defaultValue={editing === "new" ? "" : editing.notes}
+                className={inputClass}
+              />
+            </Field>
+            <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+              <button
+                type="button"
+                disabled={saving}
+                className={btnGhost}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className={btnPrimary}>
+                {saving ? "Saving…" : "Save SLA plan"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </FormModal>
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="text-sm text-ink-500">Loading SLA plans…</p>
+      ) : (
+        <DataTable
+          rows={slas as unknown as Record<string, unknown>[]}
+          rowKey={(row) => String(row.id)}
+          empty="No SLA plans have been created."
+          columns={[
+            { key: "name", label: "Plan", render: (r) => String(r.name) },
+            {
+              key: "graceHours",
+              label: "Grace (hours)",
+              render: (r) => String(r.graceHours),
+            },
+            {
+              key: "scheduleName",
+              label: "Schedule",
+              render: (r) => String(r.scheduleName || "—"),
+            },
+            {
+              key: "active",
+              label: "Status",
+              render: (r) => (r.active ? "Active" : "Disabled"),
+            },
+            {
+              key: "transient",
+              label: "Transient",
+              render: (r) => (r.transient ? "Yes" : "No"),
+            },
+            {
+              key: "disableAlerts",
+              label: "Overdue alerts",
+              render: (r) => (r.disableAlerts ? "Disabled" : "Enabled"),
+            },
+            { key: "actions", label: "Actions", render: actions },
+          ]}
+          renderCard={(row) => (
+            <Card>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-semibold">{String(row.name)}</p>
+                  <p className="mt-1 text-sm text-ink-600">
+                    {String(row.graceHours)} hour grace ·{" "}
+                    {String(row.scheduleName || "No schedule")}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-500">
+                    {row.active ? "Active" : "Disabled"} ·{" "}
+                    {row.transient ? "Transient" : "Permanent"} · overdue alerts{" "}
+                    {row.disableAlerts ? "disabled" : "enabled"}
+                  </p>
+                </div>
+                {actions(row)}
+              </div>
+              {row.notes ? (
+                <p className="mt-3 text-sm text-ink-600">{String(row.notes)}</p>
+              ) : null}
+            </Card>
+          )}
+        />
+      )}
+    </div>
+  );
 }
 
 export function AdminSchedulesPage() {
-  const { confirm, prompt } = useDialogs()
-  const token = accountSessionToken() || ''
-  const [data, setData] = useState<ApiSchedulesResponse>({ schedules: [], defaultScheduleId: '0', slas: [] })
-  const [editing, setEditing] = useState<ApiSchedule | 'new' | null>(null)
-  const [entries, setEntries] = useState<ApiScheduleEntry[]>([])
-  const [entryDraft, setEntryDraft] = useState<ApiScheduleEntry | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [diagnostic, setDiagnostic] = useState<string | null>(null)
-  const [diagnosticHours, setDiagnosticHours] = useState(24)
+  const { confirm, prompt } = useDialogs();
+  const token = accountSessionToken() || "";
+  const [data, setData] = useState<ApiSchedulesResponse>({
+    schedules: [],
+    defaultScheduleId: "0",
+    slas: [],
+  });
+  const [editing, setEditing] = useState<ApiSchedule | "new" | null>(null);
+  const [entries, setEntries] = useState<ApiScheduleEntry[]>([]);
+  const [entryDraft, setEntryDraft] = useState<ApiScheduleEntry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [diagnostic, setDiagnostic] = useState<string | null>(null);
+  const [diagnosticHours, setDiagnosticHours] = useState(24);
 
   async function refresh() {
-    try { setData(await listApiSchedules(token)); setError('') }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load schedules.') }
-    finally { setLoading(false) }
+    try {
+      setData(await listApiSchedules(token));
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load schedules.");
+    } finally {
+      setLoading(false);
+    }
   }
-  useEffect(() => { void refresh() }, [token])
-  function openSchedule(schedule: ApiSchedule | 'new') {
-    setEntries(schedule === 'new' ? [] : schedule.entries.map(e => ({ ...e })))
-    setEntryDraft(null); setEditing(schedule); setError('')
+  useEffect(() => {
+    void refresh();
+  }, [token]);
+  function openSchedule(schedule: ApiSchedule | "new") {
+    setEntries(
+      schedule === "new" ? [] : schedule.entries.map((e) => ({ ...e })),
+    );
+    setEntryDraft(null);
+    setEditing(schedule);
+    setError("");
   }
   async function saveSchedule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = new FormData(event.currentTarget)
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
     const payload: Partial<ApiSchedule> = {
-      name: String(form.get('name') || '').trim(), description: String(form.get('description') || ''),
-      timezone: String(form.get('timezone') || ''), type: String(form.get('type') || 'bizhrs') as ApiSchedule['type'], entries,
-      holidays: form.getAll('holidays').map(String),
-    }
-    setSaving(true); setError('')
+      name: String(form.get("name") || "").trim(),
+      description: String(form.get("description") || ""),
+      timezone: String(form.get("timezone") || ""),
+      type: String(form.get("type") || "bizhrs") as ApiSchedule["type"],
+      entries,
+      holidays: form.getAll("holidays").map(String),
+    };
+    setSaving(true);
+    setError("");
     try {
-      if (editing === 'new') await createApiSchedule(payload, token)
-      else if (editing) await updateApiSchedule(editing.id, payload, token)
-      setEditing(null); await refresh()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save the schedule.') }
-    finally { setSaving(false) }
+      if (editing === "new") await createApiSchedule(payload, token);
+      else if (editing) await updateApiSchedule(editing.id, payload, token);
+      setEditing(null);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the schedule.");
+    } finally {
+      setSaving(false);
+    }
   }
   async function removeSchedule(id: string) {
-    if (!(await confirm({
-      title: 'Delete schedule',
-      description: 'Delete this schedule and its entries?',
-      confirmLabel: 'Delete',
-    }))) return
-    setSaving(true); setError('')
-    try { await deleteApiSchedule(id, token); await refresh() }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not delete the schedule.') }
-    finally { setSaving(false) }
+    if (
+      !(await confirm({
+        title: "Delete schedule",
+        description: "Delete this schedule and its entries?",
+        confirmLabel: "Delete",
+      }))
+    )
+      return;
+    setSaving(true);
+    setError("");
+    try {
+      await deleteApiSchedule(id, token);
+      await refresh();
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not delete the schedule.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   async function cloneSchedule(schedule: ApiSchedule) {
     const name = await prompt({
-      title: 'Clone schedule',
-      description: 'Name for the cloned schedule',
+      title: "Clone schedule",
+      description: "Name for the cloned schedule",
       defaultValue: `${schedule.name} (copy)`,
-      confirmLabel: 'Clone',
-    })
-    if (!name?.trim()) return
-    setSaving(true); setError('')
-    try { await cloneApiSchedule(schedule.id, { name: name.trim() }, token); await refresh() }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not clone the schedule.') }
-    finally { setSaving(false) }
+      confirmLabel: "Clone",
+    });
+    if (!name?.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      await cloneApiSchedule(schedule.id, { name: name.trim() }, token);
+      await refresh();
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Could not clone the schedule.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   async function changeDefault(id: string) {
-    setSaving(true); setError('')
-    try { await setApiDefaultSchedule(id, token); await refresh() }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not update the system schedule.') }
-    finally { setSaving(false) }
+    setSaving(true);
+    setError("");
+    try {
+      await setApiDefaultSchedule(id, token);
+      await refresh();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Could not update the system schedule.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   function entrySummary(entry: ApiScheduleEntry) {
-    const day = entry.repeats === 'weekdays' ? 'Weekdays' : entry.repeats === 'weekends' ? 'Weekends' : entry.repeats === 'weekly' ? ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][(entry.day || 1) - 1] : entry.repeats[0].toUpperCase() + entry.repeats.slice(1)
-    return `${day}${entry.startsOn ? ` from ${entry.startsOn}` : ''} · ${entry.startsAt}–${entry.endsAt}${entry.stopsOn ? ` · until ${entry.stopsOn}` : ''}`
+    const day =
+      entry.repeats === "weekdays"
+        ? "Weekdays"
+        : entry.repeats === "weekends"
+          ? "Weekends"
+          : entry.repeats === "weekly"
+            ? [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+              ][(entry.day || 1) - 1]
+            : entry.repeats[0].toUpperCase() + entry.repeats.slice(1);
+    return `${day}${entry.startsOn ? ` from ${entry.startsOn}` : ""} · ${entry.startsAt}–${entry.endsAt}${entry.stopsOn ? ` · until ${entry.stopsOn}` : ""}`;
   }
   function diagnosticRows(schedule: ApiSchedule) {
-    const occurrences: Array<{ date: string; start: string; end: string; hours: number }> = []
-    if (schedule.type !== 'bizhrs') return occurrences
-    const start = new Date(); start.setHours(0, 0, 0, 0)
-    const holidayDates = data.schedules.filter(s => schedule.holidays.includes(s.id)).flatMap(s => s.entries.map(e => e.startsOn?.slice(5)))
-    for (let offset = 0; offset < 366 && occurrences.reduce((n, x) => n + x.hours, 0) < diagnosticHours; offset++) {
-      const date = new Date(start); date.setDate(start.getDate() + offset)
-      const day = date.getDay() === 0 ? 7 : date.getDay()
-      const key = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
-      if (holidayDates.includes(key.slice(5))) continue
+    const occurrences: Array<{
+      date: string;
+      start: string;
+      end: string;
+      hours: number;
+    }> = [];
+    if (schedule.type !== "bizhrs") return occurrences;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const holidayDates = data.schedules
+      .filter((s) => schedule.holidays.includes(s.id))
+      .flatMap((s) => s.entries.map((e) => e.startsOn?.slice(5)));
+    for (
+      let offset = 0;
+      offset < 366 &&
+      occurrences.reduce((n, x) => n + x.hours, 0) < diagnosticHours;
+      offset++
+    ) {
+      const date = new Date(start);
+      date.setDate(start.getDate() + offset);
+      const day = date.getDay() === 0 ? 7 : date.getDay();
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      if (holidayDates.includes(key.slice(5))) continue;
       for (const entry of schedule.entries) {
-        const begins = entry.startsOn ? new Date(`${entry.startsOn}T00:00:00`) : null
-        const ends = entry.stopsOn ? new Date(`${entry.stopsOn}T23:59:59`) : null
-        if (begins && date < begins || ends && date > ends) continue
-        const applies = entry.repeats === 'daily' || entry.repeats === 'weekdays' && day <= 5 || entry.repeats === 'weekends' && day >= 6 || entry.repeats === 'weekly' && (entry.day || 1) === day || entry.repeats === 'never' && entry.startsOn === key || entry.repeats === 'yearly' && date.getMonth()+1 === (entry.month || 1) && date.getDate() === (entry.day || 1) || entry.repeats === 'monthly' && date.getDate() === (entry.day || 1)
-        if (!applies) continue
-        const [sh, sm] = entry.startsAt.split(':').map(Number); const [eh, em] = entry.endsAt.split(':').map(Number)
-        const hours = Math.max(0, (eh * 60 + em - sh * 60 - sm) / 60)
-        if (hours) occurrences.push({ date: key, start: entry.startsAt, end: entry.endsAt, hours })
+        const begins = entry.startsOn
+          ? new Date(`${entry.startsOn}T00:00:00`)
+          : null;
+        const ends = entry.stopsOn
+          ? new Date(`${entry.stopsOn}T23:59:59`)
+          : null;
+        if ((begins && date < begins) || (ends && date > ends)) continue;
+        const applies =
+          entry.repeats === "daily" ||
+          (entry.repeats === "weekdays" && day <= 5) ||
+          (entry.repeats === "weekends" && day >= 6) ||
+          (entry.repeats === "weekly" && (entry.day || 1) === day) ||
+          (entry.repeats === "never" && entry.startsOn === key) ||
+          (entry.repeats === "yearly" &&
+            date.getMonth() + 1 === (entry.month || 1) &&
+            date.getDate() === (entry.day || 1)) ||
+          (entry.repeats === "monthly" && date.getDate() === (entry.day || 1));
+        if (!applies) continue;
+        const [sh, sm] = entry.startsAt.split(":").map(Number);
+        const [eh, em] = entry.endsAt.split(":").map(Number);
+        const hours = Math.max(0, (eh * 60 + em - sh * 60 - sm) / 60);
+        if (hours)
+          occurrences.push({
+            date: key,
+            start: entry.startsAt,
+            end: entry.endsAt,
+            hours,
+          });
       }
     }
-    return occurrences
+    return occurrences;
   }
-  const filtered = data.schedules.filter(s => `${s.name} ${s.description} ${s.timezone}`.toLowerCase().includes(query.toLowerCase()))
-  const current = editing === 'new' ? null : editing
-  const repeatOptions = ['never','daily','weekdays','weekends','weekly','monthly','yearly']
+  const filtered = data.schedules.filter((s) =>
+    `${s.name} ${s.description} ${s.timezone}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  const current = editing === "new" ? null : editing;
+  const repeatOptions = [
+    "never",
+    "daily",
+    "weekdays",
+    "weekends",
+    "weekly",
+    "monthly",
+    "yearly",
+  ];
 
-  return <div className="min-w-0">
-    <PageHeader title="Schedules" subtitle="Set business hours and holiday exceptions used to calculate SLA deadlines." actions={<div className="flex flex-wrap gap-2"><input aria-label="Search schedules" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search schedules" className={inputClass} /><button type="button" className={btnPrimary} onClick={() => openSchedule('new')}>Add new schedule</button></div>} />
-    <Card className="mb-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">System default schedule</h2><p className="mt-1 text-sm text-ink-500">Used when an SLA does not specify its own schedule.</p></div><select aria-label="System default schedule" disabled={saving} value={data.defaultScheduleId} onChange={e => void changeDefault(e.target.value)} className={`${inputClass} sm:max-w-sm`}><option value="0">No default schedule</option>{data.schedules.filter(s => s.type === 'bizhrs').map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div></Card>
-    {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-    <FormModal
-      open={Boolean(editing)}
-      onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
-      title={editing === 'new' ? 'Add schedule' : editing ? `Edit ${editing.name}` : 'Schedule'}
-      size="xl"
-    >
-    {editing ? <form key={editing === 'new' ? 'new' : editing.id} onSubmit={e => void saveSchedule(e)} className="grid gap-4 sm:grid-cols-2">
-      {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2">{error}</p> : null}
-      <Field label="Name"><input name="name" required maxLength={255} defaultValue={current?.name || ''} className={inputClass} /></Field>
-      <Field label="Type"><select name="type" disabled={editing !== 'new'} defaultValue={current?.type || 'bizhrs'} className={inputClass}><option value="bizhrs">Business hours</option><option value="hdays">Holiday hours</option></select>{editing !== 'new' ? <span className="text-xs text-ink-500">Schedule type is fixed when created.</span> : null}</Field>
-      <Field label="Timezone"><input name="timezone" defaultValue={current?.timezone || ''} placeholder="Use system timezone" className={inputClass} /><span className="text-xs text-ink-500">Leave blank to use the helpdesk timezone.</span></Field>
-      <Field label="Description"><input name="description" maxLength={255} defaultValue={current?.description || ''} className={inputClass} /></Field>
-      {current?.type === 'bizhrs' || editing === 'new' ? <Field label="Holiday schedules applied" className="sm:col-span-2"><div className="flex flex-wrap gap-3 rounded-lg border border-line p-3">{data.schedules.filter(s => s.type === 'hdays' && s.id !== current?.id).map(s => <label key={s.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="holidays" value={s.id} defaultChecked={current?.holidays.includes(s.id)} />{s.name}</label>)}{data.schedules.every(s => s.type !== 'hdays') ? <span className="text-sm text-ink-500">Create a Holiday Hours schedule to apply exceptions.</span> : null}</div></Field> : null}
-      <section className="sm:col-span-2"><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">{current?.type === 'hdays' ? 'Holiday entries' : 'Business hours entries'}</h3><p className="text-sm text-ink-500">Add recurring weekly hours or date specific exceptions.</p></div><button type="button" className={btnGhost} onClick={() => setEntryDraft({ name:'', repeats: current?.type === 'hdays' ? 'never' : 'weekdays', startsOn:'', startsAt:'09:00', endsOn:'', endsAt:'17:00', stopsOn:'', day:1 })}>Add entry</button></div>
-        {entries.length ? <ul className="divide-y divide-line rounded-lg border border-line">{entries.map((entry,index) => <li key={entry.id || index} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"><div><p className="text-sm font-medium">{entry.name}</p><p className="text-xs text-ink-500">{entrySummary(entry)}</p></div><div className="flex gap-3"><button type="button" className="text-brand-700" onClick={() => setEntryDraft({...entry})}>Edit</button><button type="button" className="text-rose-600" onClick={() => setEntries(rows => rows.filter((_,i)=>i!==index))}>Remove</button></div></li>)}</ul> : <p className="rounded-lg border border-dashed border-line p-4 text-sm text-ink-500">No entries yet.</p>}
-      </section>
-      {entryDraft ? <div className="grid gap-3 rounded-lg bg-paper p-4 sm:col-span-2 sm:grid-cols-2"><Field label="Entry name"><input autoFocus value={entryDraft.name} onChange={e=>setEntryDraft({...entryDraft,name:e.target.value})} className={inputClass} /></Field><Field label="Repeats"><select value={entryDraft.repeats} onChange={e=>setEntryDraft({...entryDraft,repeats:e.target.value})} className={inputClass}>{repeatOptions.map(x=><option key={x} value={x}>{x==='never'?'Once':x[0].toUpperCase()+x.slice(1)}</option>)}</select></Field><Field label="Starts on"><input required type="date" value={entryDraft.startsOn} onChange={e=>setEntryDraft({...entryDraft,startsOn:e.target.value})} className={inputClass} /></Field><Field label="Stops repeating on"><input type="date" value={entryDraft.stopsOn} onChange={e=>setEntryDraft({...entryDraft,stopsOn:e.target.value})} className={inputClass} /></Field><Field label="Starts at"><input required type="time" value={entryDraft.startsAt} onChange={e=>setEntryDraft({...entryDraft,startsAt:e.target.value})} className={inputClass} /></Field><Field label="Ends at"><input required type="time" value={entryDraft.endsAt} onChange={e=>setEntryDraft({...entryDraft,endsAt:e.target.value})} className={inputClass} /></Field>{entryDraft.repeats==='weekly'?<Field label="Day of week"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d,i)=><option key={d} value={i+1}>{d}</option>)}</select></Field>:null}{entryDraft.repeats==='monthly'?<Field label="Day of month"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{Array.from({length:31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}</option>)}</select></Field>:null}{entryDraft.repeats==='yearly'?<><Field label="Month"><select value={entryDraft.month||1} onChange={e=>setEntryDraft({...entryDraft,month:Number(e.target.value)})} className={inputClass}>{['January','February','March','April','May','June','July','August','September','October','November','December'].map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></Field><Field label="Day of month"><select value={entryDraft.day||1} onChange={e=>setEntryDraft({...entryDraft,day:Number(e.target.value)})} className={inputClass}>{Array.from({length:31},(_,i)=>i+1).map(d=><option key={d} value={d}>{d}</option>)}</select></Field></>:null}<div className="flex items-end gap-2"><button type="button" className={btnPrimary} onClick={()=>{if(!entryDraft.name.trim()||!entryDraft.startsOn||!entryDraft.startsAt||!entryDraft.endsAt)return;setEntries(rows=>entryDraft.id?rows.map(e=>e.id===entryDraft.id?entryDraft:e):[...rows,{...entryDraft,id:`draft-${Date.now()}`}]);setEntryDraft(null)}}>Save entry</button><button type="button" className={btnGhost} onClick={()=>setEntryDraft(null)}>Cancel</button></div></div> : null}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" disabled={saving} className={btnGhost} onClick={()=>setEditing(null)}>Cancel</button><button type="submit" disabled={saving||Boolean(entryDraft)} className={btnPrimary}>{saving?'Saving…':'Save schedule'}</button></div>
-    </form> : null}
-    </FormModal>
-    {loading ? <p className="text-sm text-ink-500">Loading schedules...</p> : <>
-      <DataTable
-        rows={filtered as unknown as Record<string, unknown>[]}
-        rowKey={row => String((row as unknown as ApiSchedule).id)}
-        empty={data.schedules.length ? 'No schedules match this search.' : 'No schedules have been created.'}
-        columns={[
-          { key: 'name', label: 'Name', render: row => {
-            const s = row as unknown as ApiSchedule
-            return <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{s.name}</span><span className="rounded-full bg-paper px-2 py-0.5 text-xs text-ink-600">{s.type === 'bizhrs' ? 'Business hours' : 'Holiday hours'}</span>{s.isDefault ? <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700">System default</span> : null}</div>{s.description ? <p className="mt-1 text-xs text-ink-500">{s.description}</p> : null}</div>
-          }},
-          { key: 'timezone', label: 'Timezone', render: row => String((row as unknown as ApiSchedule).timezone || 'System timezone') },
-          { key: 'entries', label: 'Entries', render: row => {
-            const s = row as unknown as ApiSchedule
-            return <div className="text-xs text-ink-600"><p>{s.entries.length} entr{s.entries.length === 1 ? 'y' : 'ies'}{s.type === 'bizhrs' ? ` · ${s.holidays.length} holidays applied` : ''}</p>{s.entries.slice(0, 2).map(e => <p key={e.id} className="mt-1 text-ink-500">{e.name} · {entrySummary(e)}</p>)}{s.entries.length > 2 ? <p className="mt-1 text-ink-500">and {s.entries.length - 2} more...</p> : null}</div>
-          }},
-          { key: 'usage', label: 'Usage', render: row => {
-            const s = row as unknown as ApiSchedule
-            return <span className="text-xs text-ink-600">SLAs: {s.slaNames.join(', ') || 'None'} · Depts: {s.departments.join(', ') || 'None'} · Tickets: {s.ticketCount}</span>
-          }},
-          { key: 'actions', label: 'Actions', render: row => {
-            const s = row as unknown as ApiSchedule
-            return <div className="flex flex-wrap gap-3 text-sm"><button type="button" className="text-brand-700" onClick={() => openSchedule(s)}>Edit</button><button type="button" className="text-brand-700" onClick={() => void cloneSchedule(s)}>Clone</button><button type="button" className="text-brand-700" onClick={() => setDiagnostic(diagnostic === s.id ? null : s.id)}>Diagnostics</button><button type="button" disabled={saving} className="text-rose-600" onClick={() => void removeSchedule(s.id)}>Delete</button></div>
-          }},
-        ]}
-        renderCard={row => {
-          const s = row as unknown as ApiSchedule
-          return <Card><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{s.name}</h2><span className="rounded-full bg-paper px-2 py-0.5 text-xs text-ink-600">{s.type === 'bizhrs' ? 'Business hours' : 'Holiday hours'}</span>{s.isDefault ? <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700">System default</span> : null}</div><p className="mt-1 text-sm text-ink-600">{s.description || 'No description'} · {s.timezone || 'System timezone'}</p><p className="mt-1 text-xs text-ink-500">{s.entries.length} entries{s.type === 'bizhrs' ? ` · ${s.holidays.length} holidays applied` : ''}</p><p className="mt-1 text-xs text-ink-500">SLAs: {s.slaNames.join(', ') || 'None'} · Departments: {s.departments.join(', ') || 'None'} · Tickets: {s.ticketCount}</p></div><div className="flex flex-wrap gap-3 text-sm"><button type="button" className="text-brand-700" onClick={() => openSchedule(s)}>Edit</button><button type="button" className="text-brand-700" onClick={() => void cloneSchedule(s)}>Clone</button><button type="button" className="text-brand-700" onClick={() => setDiagnostic(diagnostic === s.id ? null : s.id)}>Diagnostics</button><button type="button" disabled={saving} className="text-rose-600" onClick={() => void removeSchedule(s.id)}>Delete</button></div></div>{s.entries.slice(0, 4).map(e => <p key={e.id} className="mt-2 text-xs text-ink-500">{e.name} · {entrySummary(e)}</p>)}{s.entries.length > 4 ? <p className="mt-1 text-xs text-ink-500">and {s.entries.length - 4} more...</p> : null}</Card>
-        }}
+  return (
+    <div className="min-w-0">
+      <PageHeader
+        title="Schedules"
+        subtitle="Set business hours and holiday exceptions used to calculate SLA deadlines."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <input
+              aria-label="Search schedules"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search schedules"
+              className={inputClass}
+            />
+            <button
+              type="button"
+              className={btnPrimary}
+              onClick={() => openSchedule("new")}
+            >
+              Add new schedule
+            </button>
+          </div>
+        }
       />
-      {diagnostic ? (() => {
-        const s = filtered.find(x => x.id === diagnostic) ?? data.schedules.find(x => x.id === diagnostic)
-        if (!s) return null
-        return <Card className="mt-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Schedule diagnostics: {s.name}</h3><p className="mt-1 text-sm text-ink-500">Preview upcoming working hours for this schedule.</p></div><button type="button" className={btnGhost} onClick={() => setDiagnostic(null)}>Close</button></div><label className="mt-3 flex flex-wrap items-center gap-2 text-sm">Preview next <input type="number" min="1" max="8760" value={diagnosticHours} onChange={e => setDiagnosticHours(Math.max(1, Number(e.target.value) || 1))} className={`${inputClass} w-24`} /> working hours</label><ul className="mt-2 max-h-48 space-y-1 overflow-auto text-xs text-ink-600">{diagnosticRows(s).map((r, i) => <li key={`${r.date}-${r.start}-${i}`}>{r.date} · {r.start}-{r.end}</li>)}{diagnosticRows(s).length === 0 ? <li>No matching hours in the next year.</li> : null}</ul></Card>
-      })() : null}
-    </>}
-  </div>
+      <Card className="mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">System default schedule</h2>
+            <p className="mt-1 text-sm text-ink-500">
+              Used when an SLA does not specify its own schedule.
+            </p>
+          </div>
+          <select
+            aria-label="System default schedule"
+            disabled={saving}
+            value={data.defaultScheduleId}
+            onChange={(e) => void changeDefault(e.target.value)}
+            className={`${inputClass} sm:max-w-sm`}
+          >
+            <option value="0">No default schedule</option>
+            {data.schedules
+              .filter((s) => s.type === "bizhrs")
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+          </select>
+        </div>
+      </Card>
+      {error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
+          {error}
+        </p>
+      ) : null}
+      <FormModal
+        open={Boolean(editing)}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditing(null);
+        }}
+        title={
+          editing === "new"
+            ? "Add schedule"
+            : editing
+              ? `Edit ${editing.name}`
+              : "Schedule"
+        }
+        size="xl"
+      >
+        {editing ? (
+          <form
+            key={editing === "new" ? "new" : editing.id}
+            onSubmit={(e) => void saveSchedule(e)}
+            className="grid gap-4 sm:grid-cols-2"
+          >
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 sm:col-span-2"
+              >
+                {error}
+              </p>
+            ) : null}
+            <Field label="Name">
+              <input
+                name="name"
+                required
+                maxLength={255}
+                defaultValue={current?.name || ""}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Type">
+              <select
+                name="type"
+                disabled={editing !== "new"}
+                defaultValue={current?.type || "bizhrs"}
+                className={inputClass}
+              >
+                <option value="bizhrs">Business hours</option>
+                <option value="hdays">Holiday hours</option>
+              </select>
+              {editing !== "new" ? (
+                <span className="text-xs text-ink-500">
+                  Schedule type is fixed when created.
+                </span>
+              ) : null}
+            </Field>
+            <Field label="Timezone">
+              <input
+                name="timezone"
+                defaultValue={current?.timezone || ""}
+                placeholder="Use system timezone"
+                className={inputClass}
+              />
+              <span className="text-xs text-ink-500">
+                Leave blank to use the helpdesk timezone.
+              </span>
+            </Field>
+            <Field label="Description">
+              <input
+                name="description"
+                maxLength={255}
+                defaultValue={current?.description || ""}
+                className={inputClass}
+              />
+            </Field>
+            {current?.type === "bizhrs" || editing === "new" ? (
+              <Field
+                label="Holiday schedules applied"
+                className="sm:col-span-2"
+              >
+                <div className="flex flex-wrap gap-3 rounded-lg border border-line p-3">
+                  {data.schedules
+                    .filter((s) => s.type === "hdays" && s.id !== current?.id)
+                    .map((s) => (
+                      <label
+                        key={s.id}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          name="holidays"
+                          value={s.id}
+                          defaultChecked={current?.holidays.includes(s.id)}
+                        />
+                        {s.name}
+                      </label>
+                    ))}
+                  {data.schedules.every((s) => s.type !== "hdays") ? (
+                    <span className="text-sm text-ink-500">
+                      Create a Holiday Hours schedule to apply exceptions.
+                    </span>
+                  ) : null}
+                </div>
+              </Field>
+            ) : null}
+            <section className="sm:col-span-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold">
+                    {current?.type === "hdays"
+                      ? "Holiday entries"
+                      : "Business hours entries"}
+                  </h3>
+                  <p className="text-sm text-ink-500">
+                    Add recurring weekly hours or date specific exceptions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={btnGhost}
+                  onClick={() =>
+                    setEntryDraft({
+                      name: "",
+                      repeats: current?.type === "hdays" ? "never" : "weekdays",
+                      startsOn: "",
+                      startsAt: "09:00",
+                      endsOn: "",
+                      endsAt: "17:00",
+                      stopsOn: "",
+                      day: 1,
+                    })
+                  }
+                >
+                  Add entry
+                </button>
+              </div>
+              {entries.length ? (
+                <ul className="divide-y divide-line rounded-lg border border-line">
+                  {entries.map((entry, index) => (
+                    <li
+                      key={entry.id || index}
+                      className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{entry.name}</p>
+                        <p className="text-xs text-ink-500">
+                          {entrySummary(entry)}
+                        </p>
+                      </div>
+                      <div className="flex gap-3">
+                        <button
+                          type="button"
+                          className="text-brand-700"
+                          onClick={() => setEntryDraft({ ...entry })}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-rose-600"
+                          onClick={() =>
+                            setEntries((rows) =>
+                              rows.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rounded-lg border border-dashed border-line p-4 text-sm text-ink-500">
+                  No entries yet.
+                </p>
+              )}
+            </section>
+            {entryDraft ? (
+              <div className="grid gap-3 rounded-lg bg-paper p-4 sm:col-span-2 sm:grid-cols-2">
+                <Field label="Entry name">
+                  <input
+                    autoFocus
+                    value={entryDraft.name}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, name: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Repeats">
+                  <select
+                    value={entryDraft.repeats}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, repeats: e.target.value })
+                    }
+                    className={inputClass}
+                  >
+                    {repeatOptions.map((x) => (
+                      <option key={x} value={x}>
+                        {x === "never"
+                          ? "Once"
+                          : x[0].toUpperCase() + x.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Starts on">
+                  <input
+                    required
+                    type="date"
+                    value={entryDraft.startsOn}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, startsOn: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Stops repeating on">
+                  <input
+                    type="date"
+                    value={entryDraft.stopsOn}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, stopsOn: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Starts at">
+                  <input
+                    required
+                    type="time"
+                    value={entryDraft.startsAt}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, startsAt: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Ends at">
+                  <input
+                    required
+                    type="time"
+                    value={entryDraft.endsAt}
+                    onChange={(e) =>
+                      setEntryDraft({ ...entryDraft, endsAt: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                {entryDraft.repeats === "weekly" ? (
+                  <Field label="Day of week">
+                    <select
+                      value={entryDraft.day || 1}
+                      onChange={(e) =>
+                        setEntryDraft({
+                          ...entryDraft,
+                          day: Number(e.target.value),
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      {[
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday",
+                        "Sunday",
+                      ].map((d, i) => (
+                        <option key={d} value={i + 1}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+                {entryDraft.repeats === "monthly" ? (
+                  <Field label="Day of month">
+                    <select
+                      value={entryDraft.day || 1}
+                      onChange={(e) =>
+                        setEntryDraft({
+                          ...entryDraft,
+                          day: Number(e.target.value),
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : null}
+                {entryDraft.repeats === "yearly" ? (
+                  <>
+                    <Field label="Month">
+                      <select
+                        value={entryDraft.month || 1}
+                        onChange={(e) =>
+                          setEntryDraft({
+                            ...entryDraft,
+                            month: Number(e.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      >
+                        {[
+                          "January",
+                          "February",
+                          "March",
+                          "April",
+                          "May",
+                          "June",
+                          "July",
+                          "August",
+                          "September",
+                          "October",
+                          "November",
+                          "December",
+                        ].map((m, i) => (
+                          <option key={m} value={i + 1}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Day of month">
+                      <select
+                        value={entryDraft.day || 1}
+                        onChange={(e) =>
+                          setEntryDraft({
+                            ...entryDraft,
+                            day: Number(e.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      >
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map(
+                          (d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </Field>
+                  </>
+                ) : null}
+                <div className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    className={btnPrimary}
+                    onClick={() => {
+                      if (
+                        !entryDraft.name.trim() ||
+                        !entryDraft.startsOn ||
+                        !entryDraft.startsAt ||
+                        !entryDraft.endsAt
+                      )
+                        return;
+                      setEntries((rows) =>
+                        entryDraft.id
+                          ? rows.map((e) =>
+                              e.id === entryDraft.id ? entryDraft : e,
+                            )
+                          : [
+                              ...rows,
+                              { ...entryDraft, id: `draft-${Date.now()}` },
+                            ],
+                      );
+                      setEntryDraft(null);
+                    }}
+                  >
+                    Save entry
+                  </button>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={() => setEntryDraft(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
+              <button
+                type="button"
+                disabled={saving}
+                className={btnGhost}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || Boolean(entryDraft)}
+                className={btnPrimary}
+              >
+                {saving ? "Saving…" : "Save schedule"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </FormModal>
+      {loading ? (
+        <p className="text-sm text-ink-500">Loading schedules...</p>
+      ) : (
+        <>
+          <DataTable
+            rows={filtered as unknown as Record<string, unknown>[]}
+            rowKey={(row) => String((row as unknown as ApiSchedule).id)}
+            empty={
+              data.schedules.length
+                ? "No schedules match this search."
+                : "No schedules have been created."
+            }
+            columns={[
+              {
+                key: "name",
+                label: "Name",
+                render: (row) => {
+                  const s = row as unknown as ApiSchedule;
+                  return (
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{s.name}</span>
+                        <span className="rounded-full bg-paper px-2 py-0.5 text-xs text-ink-600">
+                          {s.type === "bizhrs"
+                            ? "Business hours"
+                            : "Holiday hours"}
+                        </span>
+                        {s.isDefault ? (
+                          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700">
+                            System default
+                          </span>
+                        ) : null}
+                      </div>
+                      {s.description ? (
+                        <p className="mt-1 text-xs text-ink-500">
+                          {s.description}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                },
+              },
+              {
+                key: "timezone",
+                label: "Timezone",
+                render: (row) =>
+                  String(
+                    (row as unknown as ApiSchedule).timezone ||
+                      "System timezone",
+                  ),
+              },
+              {
+                key: "entries",
+                label: "Entries",
+                render: (row) => {
+                  const s = row as unknown as ApiSchedule;
+                  return (
+                    <div className="text-xs text-ink-600">
+                      <p>
+                        {s.entries.length} entr
+                        {s.entries.length === 1 ? "y" : "ies"}
+                        {s.type === "bizhrs"
+                          ? ` · ${s.holidays.length} holidays applied`
+                          : ""}
+                      </p>
+                      {s.entries.slice(0, 2).map((e) => (
+                        <p key={e.id} className="mt-1 text-ink-500">
+                          {e.name} · {entrySummary(e)}
+                        </p>
+                      ))}
+                      {s.entries.length > 2 ? (
+                        <p className="mt-1 text-ink-500">
+                          and {s.entries.length - 2} more...
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                },
+              },
+              {
+                key: "usage",
+                label: "Usage",
+                render: (row) => {
+                  const s = row as unknown as ApiSchedule;
+                  return (
+                    <span className="text-xs text-ink-600">
+                      SLAs: {s.slaNames.join(", ") || "None"} · Depts:{" "}
+                      {s.departments.join(", ") || "None"} · Tickets:{" "}
+                      {s.ticketCount}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "actions",
+                label: "Actions",
+                render: (row) => {
+                  const s = row as unknown as ApiSchedule;
+                  return (
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() => openSchedule(s)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() => void cloneSchedule(s)}
+                      >
+                        Clone
+                      </button>
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() =>
+                          setDiagnostic(diagnostic === s.id ? null : s.id)
+                        }
+                      >
+                        Diagnostics
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        className="text-rose-600"
+                        onClick={() => void removeSchedule(s.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  );
+                },
+              },
+            ]}
+            renderCard={(row) => {
+              const s = row as unknown as ApiSchedule;
+              return (
+                <Card>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-semibold">{s.name}</h2>
+                        <span className="rounded-full bg-paper px-2 py-0.5 text-xs text-ink-600">
+                          {s.type === "bizhrs"
+                            ? "Business hours"
+                            : "Holiday hours"}
+                        </span>
+                        {s.isDefault ? (
+                          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700">
+                            System default
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-sm text-ink-600">
+                        {s.description || "No description"} ·{" "}
+                        {s.timezone || "System timezone"}
+                      </p>
+                      <p className="mt-1 text-xs text-ink-500">
+                        {s.entries.length} entries
+                        {s.type === "bizhrs"
+                          ? ` · ${s.holidays.length} holidays applied`
+                          : ""}
+                      </p>
+                      <p className="mt-1 text-xs text-ink-500">
+                        SLAs: {s.slaNames.join(", ") || "None"} · Departments:{" "}
+                        {s.departments.join(", ") || "None"} · Tickets:{" "}
+                        {s.ticketCount}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() => openSchedule(s)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() => void cloneSchedule(s)}
+                      >
+                        Clone
+                      </button>
+                      <button
+                        type="button"
+                        className="text-brand-700"
+                        onClick={() =>
+                          setDiagnostic(diagnostic === s.id ? null : s.id)
+                        }
+                      >
+                        Diagnostics
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        className="text-rose-600"
+                        onClick={() => void removeSchedule(s.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                  {s.entries.slice(0, 4).map((e) => (
+                    <p key={e.id} className="mt-2 text-xs text-ink-500">
+                      {e.name} · {entrySummary(e)}
+                    </p>
+                  ))}
+                  {s.entries.length > 4 ? (
+                    <p className="mt-1 text-xs text-ink-500">
+                      and {s.entries.length - 4} more...
+                    </p>
+                  ) : null}
+                </Card>
+              );
+            }}
+          />
+          {diagnostic
+            ? (() => {
+                const s =
+                  filtered.find((x) => x.id === diagnostic) ??
+                  data.schedules.find((x) => x.id === diagnostic);
+                if (!s) return null;
+                return (
+                  <Card className="mt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold">
+                          Schedule diagnostics: {s.name}
+                        </h3>
+                        <p className="mt-1 text-sm text-ink-500">
+                          Preview upcoming working hours for this schedule.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className={btnGhost}
+                        onClick={() => setDiagnostic(null)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                      Preview next{" "}
+                      <input
+                        type="number"
+                        min="1"
+                        max="8760"
+                        value={diagnosticHours}
+                        onChange={(e) =>
+                          setDiagnosticHours(
+                            Math.max(1, Number(e.target.value) || 1),
+                          )
+                        }
+                        className={`${inputClass} w-24`}
+                      />{" "}
+                      working hours
+                    </label>
+                    <ul className="mt-2 max-h-48 space-y-1 overflow-auto text-xs text-ink-600">
+                      {diagnosticRows(s).map((r, i) => (
+                        <li key={`${r.date}-${r.start}-${i}`}>
+                          {r.date} · {r.start}-{r.end}
+                        </li>
+                      ))}
+                      {diagnosticRows(s).length === 0 ? (
+                        <li>No matching hours in the next year.</li>
+                      ) : null}
+                    </ul>
+                  </Card>
+                );
+              })()
+            : null}
+        </>
+      )}
+    </div>
+  );
 }
 
 export function AdminApiKeysPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="API keys"
@@ -683,24 +2213,33 @@ export function AdminApiKeysPage() {
       collection="apiKeys"
       rows={db.apiKeys}
       columns={[
-        { key: 'key', label: 'Key' },
-        { key: 'ip', label: 'IP' },
-        { key: 'notes', label: 'Notes' },
-        { key: 'active', label: 'Active', render: (r) => (r.active ? 'Yes' : 'No') },
+        { key: "key", label: "Key" },
+        { key: "ip", label: "IP" },
+        { key: "notes", label: "Notes" },
+        {
+          key: "active",
+          label: "Active",
+          render: (r) => (r.active ? "Yes" : "No"),
+        },
       ]}
       fields={[
-        { name: 'key', label: 'Key', type: 'text', required: true },
-        { name: 'ip', label: 'Allowed IP', type: 'text', required: true },
-        { name: 'notes', label: 'Notes', type: 'text' },
-        { name: 'active', label: 'Active', type: 'checkbox' },
+        { name: "key", label: "Key", type: "text", required: true },
+        { name: "ip", label: "Allowed IP", type: "text", required: true },
+        { name: "notes", label: "Notes", type: "text" },
+        { name: "active", label: "Active", type: "checkbox" },
       ]}
-      defaults={{ key: `OST-${newId().slice(0, 8)}`, ip: '127.0.0.1', notes: '', active: true }}
+      defaults={{
+        key: `OST-${newId().slice(0, 8)}`,
+        ip: "127.0.0.1",
+        notes: "",
+        active: true,
+      }}
     />
-  )
+  );
 }
 
 export function AdminPagesPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="Site pages"
@@ -708,27 +2247,38 @@ export function AdminPagesPage() {
       collection="pages"
       rows={db.pages}
       columns={[
-        { key: 'name', label: 'Name' },
-        { key: 'type', label: 'Type' },
-        { key: 'active', label: 'Active', render: (r) => (r.active ? 'Yes' : 'No') },
+        { key: "name", label: "Name" },
+        { key: "type", label: "Type" },
+        {
+          key: "active",
+          label: "Active",
+          render: (r) => (r.active ? "Yes" : "No"),
+        },
       ]}
       fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'type', label: 'Type', type: 'select', options: ['landing', 'thank-you', 'offline', 'registration'].map((v) => ({ value: v, label: v })) },
-        { name: 'body', label: 'Body', type: 'textarea', span2: true },
-        { name: 'active', label: 'Active', type: 'checkbox' },
+        { name: "name", label: "Name", type: "text", required: true },
+        {
+          name: "type",
+          label: "Type",
+          type: "select",
+          options: ["landing", "thank-you", "offline", "registration"].map(
+            (v) => ({ value: v, label: v }),
+          ),
+        },
+        { name: "body", label: "Body", type: "textarea", span2: true },
+        { name: "active", label: "Active", type: "checkbox" },
       ]}
-      defaults={{ name: '', type: 'landing', body: '', active: true }}
+      defaults={{ name: "", type: "landing", body: "", active: true }}
     />
-  )
+  );
 }
 
-export { AdminFormsPage } from './AdminFormsPage'
+export { AdminFormsPage } from "./AdminFormsPage";
 
-export { AdminListsPage } from './AdminListsPage'
+export { AdminListsPage } from "./AdminListsPage";
 
 export function AdminPluginsPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="Plugins"
@@ -736,24 +2286,32 @@ export function AdminPluginsPage() {
       collection="plugins"
       rows={db.plugins}
       columns={[
-        { key: 'name', label: 'Plugin' },
-        { key: 'version', label: 'Version' },
-        { key: 'installed', label: 'Installed', render: (r) => (r.installed ? 'Yes' : 'No') },
-        { key: 'enabled', label: 'Enabled', render: (r) => (r.enabled ? 'Yes' : 'No') },
+        { key: "name", label: "Plugin" },
+        { key: "version", label: "Version" },
+        {
+          key: "installed",
+          label: "Installed",
+          render: (r) => (r.installed ? "Yes" : "No"),
+        },
+        {
+          key: "enabled",
+          label: "Enabled",
+          render: (r) => (r.enabled ? "Yes" : "No"),
+        },
       ]}
       fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'version', label: 'Version', type: 'text', required: true },
-        { name: 'installed', label: 'Installed', type: 'checkbox' },
-        { name: 'enabled', label: 'Enabled', type: 'checkbox' },
+        { name: "name", label: "Name", type: "text", required: true },
+        { name: "version", label: "Version", type: "text", required: true },
+        { name: "installed", label: "Installed", type: "checkbox" },
+        { name: "enabled", label: "Enabled", type: "checkbox" },
       ]}
-      defaults={{ name: '', version: '0.1', installed: true, enabled: false }}
+      defaults={{ name: "", version: "0.1", installed: true, enabled: false }}
     />
-  )
+  );
 }
 
 export function AdminEmailsPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="Email addresses"
@@ -761,27 +2319,50 @@ export function AdminEmailsPage() {
       collection="emails"
       rows={db.emails}
       columns={[
-        { key: 'email', label: 'Email' },
-        { key: 'name', label: 'Name' },
-        { key: 'protocol', label: 'Protocol' },
-        { key: 'host', label: 'Host' },
-        { key: 'active', label: 'Active', render: (r) => (r.active ? 'Yes' : 'No') },
+        { key: "email", label: "Email" },
+        { key: "name", label: "Name" },
+        { key: "protocol", label: "Protocol" },
+        { key: "host", label: "Host" },
+        {
+          key: "active",
+          label: "Active",
+          render: (r) => (r.active ? "Yes" : "No"),
+        },
       ]}
       fields={[
-        { name: 'email', label: 'Email', type: 'email', required: true },
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'protocol', label: 'Protocol', type: 'select', options: ['IMAP', 'POP', 'SMTP'].map((v) => ({ value: v, label: v })) },
-        { name: 'host', label: 'Host', type: 'text', required: true },
-        { name: 'deptId', label: 'Department', type: 'select', options: [{ value: '', label: '—' }, ...db.departments.map((d) => ({ value: d.id, label: d.name }))] },
-        { name: 'active', label: 'Active', type: 'checkbox' },
+        { name: "email", label: "Email", type: "email", required: true },
+        { name: "name", label: "Name", type: "text", required: true },
+        {
+          name: "protocol",
+          label: "Protocol",
+          type: "select",
+          options: ["IMAP", "POP", "SMTP"].map((v) => ({ value: v, label: v })),
+        },
+        { name: "host", label: "Host", type: "text", required: true },
+        {
+          name: "deptId",
+          label: "Department",
+          type: "select",
+          options: [
+            { value: "", label: "—" },
+            ...db.departments.map((d) => ({ value: d.id, label: d.name })),
+          ],
+        },
+        { name: "active", label: "Active", type: "checkbox" },
       ]}
-      defaults={{ email: '', name: '', protocol: 'IMAP', host: '', active: true }}
+      defaults={{
+        email: "",
+        name: "",
+        protocol: "IMAP",
+        host: "",
+        active: true,
+      }}
     />
-  )
+  );
 }
 
 export function AdminBanlistPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="Banned emails"
@@ -789,20 +2370,20 @@ export function AdminBanlistPage() {
       collection="banlist"
       rows={db.banlist}
       columns={[
-        { key: 'email', label: 'Email' },
-        { key: 'reason', label: 'Reason' },
+        { key: "email", label: "Email" },
+        { key: "reason", label: "Reason" },
       ]}
       fields={[
-        { name: 'email', label: 'Email', type: 'email', required: true },
-        { name: 'reason', label: 'Reason', type: 'text', span2: true },
+        { name: "email", label: "Email", type: "email", required: true },
+        { name: "reason", label: "Reason", type: "text", span2: true },
       ]}
-      defaults={{ email: '', reason: '' }}
+      defaults={{ email: "", reason: "" }}
     />
-  )
+  );
 }
 
 export function AdminTemplatesPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <EntityManager
       title="Email templates"
@@ -810,27 +2391,38 @@ export function AdminTemplatesPage() {
       collection="templates"
       rows={db.templates}
       columns={[
-        { key: 'name', label: 'Name' },
-        { key: 'language', label: 'Language' },
-        { key: 'notes', label: 'Notes' },
+        { key: "name", label: "Name" },
+        { key: "language", label: "Language" },
+        { key: "notes", label: "Notes" },
       ]}
       fields={[
-        { name: 'name', label: 'Name', type: 'text', required: true },
-        { name: 'language', label: 'Language', type: 'text', required: true },
-        { name: 'notes', label: 'Notes', type: 'textarea', span2: true },
+        { name: "name", label: "Name", type: "text", required: true },
+        { name: "language", label: "Language", type: "text", required: true },
+        { name: "notes", label: "Notes", type: "textarea", span2: true },
       ]}
-      defaults={{ name: '', language: 'en_US', notes: '' }}
+      defaults={{ name: "", language: "en_US", notes: "" }}
     />
-  )
+  );
 }
 
-type AgentSortField = 'name' | 'username' | 'status' | 'dept' | 'created' | 'login'
-type AgentSortDir = 'asc' | 'desc'
-type AgentTab = 'account' | 'access' | 'permissions' | 'teams'
-type MassActionType = 'enable' | 'disable' | 'delete' | 'change-department' | null
+type AgentSortField =
+  | "name"
+  | "username"
+  | "status"
+  | "dept"
+  | "created"
+  | "login";
+type AgentSortDir = "asc" | "desc";
+type AgentTab = "account" | "access" | "permissions" | "teams";
+type MassActionType =
+  | "enable"
+  | "disable"
+  | "delete"
+  | "change-department"
+  | null;
 
 function isElevatedAgent(agent: ApiAgent) {
-  return Boolean(agent.isadmin || agent.role === 'superadmin')
+  return Boolean(agent.isadmin || agent.role === "superadmin");
 }
 
 function SuperAdminAccountPanel({
@@ -839,72 +2431,94 @@ function SuperAdminAccountPanel({
   roles,
   onChanged,
 }: {
-  token: string
-  departments: Array<{ id: string; name: string }>
-  roles: Array<{ id: string; name: string }>
-  onChanged?: () => void
+  token: string;
+  departments: Array<{ id: string; name: string }>;
+  roles: Array<{ id: string; name: string }>;
+  onChanged?: () => void;
 }) {
-  const [staff, setStaff] = useState<ApiStaffAccount[]>([])
-  const [editing, setEditing] = useState<ApiStaffAccount | 'new' | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const [staff, setStaff] = useState<ApiStaffAccount[]>([]);
+  const [editing, setEditing] = useState<ApiStaffAccount | "new" | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   async function load() {
     try {
-      setLoading(true)
-      const result = await listApiStaff(token)
-      setStaff(result.staff.filter((person) => person.role !== 'agent'))
-      setError('')
+      setLoading(true);
+      const result = await listApiStaff(token);
+      setStaff(result.staff.filter((person) => person.role !== "agent"));
+      setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load administrator accounts.')
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not load administrator accounts.",
+      );
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
-  useEffect(() => { void load() }, [token])
+  useEffect(() => {
+    void load();
+  }, [token]);
 
   async function onSave(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const isNew = editing === 'new'
-    const current = isNew ? null : (editing as ApiStaffAccount | null)
-    const name = String(form.get('name') || '').trim()
-    const email = String(form.get('email') || '').trim().toLowerCase()
-    const phone = String(form.get('phone') || '').trim()
-    const title = String(form.get('title') || '').trim()
-    const password = String(form.get('password') || '')
-    const deptId = String(form.get('deptId') || '')
-    const roleId = String(form.get('roleId') || '')
-    if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !deptId || !roleId || ((isNew || password) && password.length < 8)) {
-      setError('Enter the administrator’s name, valid email, primary department, primary role, and a password of at least 8 characters.')
-      return
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const isNew = editing === "new";
+    const current = isNew ? null : (editing as ApiStaffAccount | null);
+    const name = String(form.get("name") || "").trim();
+    const email = String(form.get("email") || "")
+      .trim()
+      .toLowerCase();
+    const phone = String(form.get("phone") || "").trim();
+    const title = String(form.get("title") || "").trim();
+    const password = String(form.get("password") || "");
+    const deptId = String(form.get("deptId") || "");
+    const roleId = String(form.get("roleId") || "");
+    if (
+      !name ||
+      !email ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !deptId ||
+      !roleId ||
+      ((isNew || password) && password.length < 8)
+    ) {
+      setError(
+        "Enter the administrator’s name, valid email, primary department, primary role, and a password of at least 8 characters.",
+      );
+      return;
     }
-    setSaving(true)
-    setError('')
+    setSaving(true);
+    setError("");
     try {
-      await saveApiStaff({
-        ...(current ? { staffId: current.staffId || current.id } : {}),
-        name,
-        email,
-        phone,
-        title,
-        ...(password ? { password } : {}),
-        role: 'admin',
-        active: form.get('active') === 'on',
-        deptId,
-        roleId,
-      }, token)
-      setSuccess(isNew ? 'Administrator created.' : 'Administrator updated.')
-      setEditing(null)
-      await load()
-      onChanged?.()
+      await saveApiStaff(
+        {
+          ...(current ? { staffId: current.staffId || current.id } : {}),
+          name,
+          email,
+          phone,
+          title,
+          ...(password ? { password } : {}),
+          role: "admin",
+          active: form.get("active") === "on",
+          deptId,
+          roleId,
+        },
+        token,
+      );
+      setSuccess(isNew ? "Administrator created." : "Administrator updated.");
+      setEditing(null);
+      await load();
+      onChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save administrator.')
+      setError(
+        err instanceof Error ? err.message : "Could not save administrator.",
+      );
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
@@ -914,16 +2528,34 @@ function SuperAdminAccountPanel({
         <div>
           <h2 className="text-lg font-semibold">Administrator accounts</h2>
           <p className="mt-1 max-w-2xl text-sm text-ink-600">
-            Super administrators are provisioned manually in PostgreSQL. This panel creates and manages regular administrators, who can then create agents.
+            Super administrators are provisioned manually in PostgreSQL. This
+            panel creates and manages regular administrators, who can then
+            create agents.
           </p>
         </div>
-        <button type="button" className={btnPrimary} onClick={() => { setEditing('new'); setError(''); setSuccess('') }}>
+        <button
+          type="button"
+          className={btnPrimary}
+          onClick={() => {
+            setEditing("new");
+            setError("");
+            setSuccess("");
+          }}
+        >
           + Add administrator
         </button>
       </div>
 
-      {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
-      {success && <p className="mt-3 rounded-xl bg-green-50 px-3 py-2 text-sm text-green-800">{success}</p>}
+      {error && (
+        <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p className="mt-3 rounded-xl bg-green-50 px-3 py-2 text-sm text-green-800">
+          {success}
+        </p>
+      )}
 
       <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full min-w-[40rem] text-sm">
@@ -939,26 +2571,52 @@ function SuperAdminAccountPanel({
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="py-6 text-center text-ink-500">Loading administrator accounts…</td></tr>
+              <tr>
+                <td colSpan={6} className="py-6 text-center text-ink-500">
+                  Loading administrator accounts…
+                </td>
+              </tr>
             ) : staff.length === 0 ? (
-              <tr><td colSpan={6} className="py-6 text-center text-ink-500">No administrator accounts found.</td></tr>
+              <tr>
+                <td colSpan={6} className="py-6 text-center text-ink-500">
+                  No administrator accounts found.
+                </td>
+              </tr>
             ) : (
               staff.map((person) => (
                 <tr key={person.id} className="border-t border-line">
                   <td className="px-3 py-2 font-medium">{person.name}</td>
                   <td className="px-3 py-2 text-ink-600">{person.email}</td>
                   <td className="px-3 py-2">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${person.role === 'superadmin' ? 'bg-purple-100 text-purple-800' : 'bg-indigo-100 text-indigo-800'}`}>
-                      {person.role === 'superadmin' ? 'Super administrator' : 'Administrator'}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${person.role === "superadmin" ? "bg-purple-100 text-purple-800" : "bg-indigo-100 text-indigo-800"}`}
+                    >
+                      {person.role === "superadmin"
+                        ? "Super administrator"
+                        : "Administrator"}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-ink-600">{person.deptName || '—'}</td>
-                  <td className="px-3 py-2">{person.active ? 'Active' : 'Locked'}</td>
+                  <td className="px-3 py-2 text-ink-600">
+                    {person.deptName || "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    {person.active ? "Active" : "Locked"}
+                  </td>
                   <td className="px-3 py-2 text-right">
-                    {person.role === 'superadmin' ? (
-                      <span className="text-xs text-ink-400">Managed in PostgreSQL</span>
+                    {person.role === "superadmin" ? (
+                      <span className="text-xs text-ink-400">
+                        Managed in PostgreSQL
+                      </span>
                     ) : (
-                      <button type="button" className="text-sm font-medium text-brand-700 hover:underline" onClick={() => { setEditing(person); setError(''); setSuccess('') }}>
+                      <button
+                        type="button"
+                        className="text-sm font-medium text-brand-700 hover:underline"
+                        onClick={() => {
+                          setEditing(person);
+                          setError("");
+                          setSuccess("");
+                        }}
+                      >
                         Edit
                       </button>
                     )}
@@ -972,349 +2630,613 @@ function SuperAdminAccountPanel({
 
       <FormModal
         open={Boolean(editing)}
-        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
-        title={editing === 'new' ? 'New administrator' : editing ? `Edit ${editing.name}` : 'Administrator'}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditing(null);
+        }}
+        title={
+          editing === "new"
+            ? "New administrator"
+            : editing
+              ? `Edit ${editing.name}`
+              : "Administrator"
+        }
         size="lg"
       >
         {editing ? (
-          <form key={editing === 'new' ? 'new' : editing.staffId || editing.id} noValidate onSubmit={(e) => void onSave(e)}>
-            {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+          <form
+            key={editing === "new" ? "new" : editing.staffId || editing.id}
+            noValidate
+            onSubmit={(e) => void onSave(e)}
+          >
+            {error && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
+              >
+                {error}
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name *">
-                <input name="name" required defaultValue={editing === 'new' ? '' : editing.name} className={inputClass} />
+                <input
+                  name="name"
+                  required
+                  defaultValue={editing === "new" ? "" : editing.name}
+                  className={inputClass}
+                />
               </Field>
               <Field label="Email *">
-                <input name="email" type="email" required defaultValue={editing === 'new' ? '' : editing.email} className={inputClass} />
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  defaultValue={editing === "new" ? "" : editing.email}
+                  className={inputClass}
+                />
               </Field>
               <Field label="Phone">
-                <input name="phone" defaultValue={editing === 'new' ? '' : editing.phone} className={inputClass} />
+                <input
+                  name="phone"
+                  defaultValue={editing === "new" ? "" : editing.phone}
+                  className={inputClass}
+                />
               </Field>
               <Field label="Title">
-                <input name="title" defaultValue={editing === 'new' ? '' : editing.title} className={inputClass} />
+                <input
+                  name="title"
+                  defaultValue={editing === "new" ? "" : editing.title}
+                  className={inputClass}
+                />
               </Field>
-              <Field label={editing === 'new' ? 'Password *' : 'New password (leave blank to keep current)'}>
-                <input name="password" type="password" required={editing === 'new'} minLength={8} className={inputClass} />
+              <Field
+                label={
+                  editing === "new"
+                    ? "Password *"
+                    : "New password (leave blank to keep current)"
+                }
+              >
+                <input
+                  name="password"
+                  type="password"
+                  required={editing === "new"}
+                  minLength={8}
+                  className={inputClass}
+                />
               </Field>
               <Field label="Primary department *">
-                <select name="deptId" required defaultValue={editing === 'new' ? '' : editing.deptId} className={inputClass}>
+                <select
+                  name="deptId"
+                  required
+                  defaultValue={editing === "new" ? "" : editing.deptId}
+                  className={inputClass}
+                >
                   <option value="">— Select Department —</option>
-                  {departments.map((dept) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {dept.name}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <Field label="Primary role *">
-                <select name="roleId" required defaultValue={editing === 'new' ? '' : editing.roleId} className={inputClass}>
+                <select
+                  name="roleId"
+                  required
+                  defaultValue={editing === "new" ? "" : editing.roleId}
+                  className={inputClass}
+                >
                   <option value="">— Select Role —</option>
-                  {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <label className="flex items-end gap-2 pb-2 text-sm">
-                <input type="checkbox" name="active" defaultChecked={editing === 'new' ? true : editing.active} className="h-4 w-4 rounded border-line" />
+                <input
+                  type="checkbox"
+                  name="active"
+                  defaultChecked={editing === "new" ? true : editing.active}
+                  className="h-4 w-4 rounded border-line"
+                />
                 <span>Active</span>
               </label>
             </div>
             <input type="hidden" name="role" value="admin" />
             <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
-              <button type="submit" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save administrator'}</button>
+              <button
+                type="button"
+                className={btnGhost}
+                disabled={saving}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className={btnPrimary} disabled={saving}>
+                {saving ? "Saving…" : "Save administrator"}
+              </button>
             </div>
           </form>
         ) : null}
       </FormModal>
     </Card>
-  )
+  );
 }
 
 export function AdminAgentsPage() {
-  const { confirm } = useDialogs()
-  const { user } = useAuth()
-  const isSuperAdmin = isSuperAdminRole(user?.role)
-  const [agents, setAgents] = useState<ApiAgent[]>([])
-  const [options, setOptions] = useState<ApiAgentOptions>({ departments: [], roles: [], teams: [] })
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const { confirm } = useDialogs();
+  const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const [agents, setAgents] = useState<ApiAgent[]>([]);
+  const [options, setOptions] = useState<ApiAgentOptions>({
+    departments: [],
+    roles: [],
+    teams: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   // Filter
-  const [filterDept, setFilterDept] = useState('')
-  const [filterTeam, setFilterTeam] = useState('')
+  const [filterDept, setFilterDept] = useState("");
+  const [filterTeam, setFilterTeam] = useState("");
 
   // Sort
-  const [sortField, setSortField] = useState<AgentSortField>('name')
-  const [sortDir, setSortDir] = useState<AgentSortDir>('asc')
+  const [sortField, setSortField] = useState<AgentSortField>("name");
+  const [sortDir, setSortDir] = useState<AgentSortDir>("asc");
 
   // Pagination
-  const [page, setPage] = useState(1)
-  const PAGE_SIZE = 15
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 15;
 
   // Selection
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // Mass action
-  const [massAction, setMassAction] = useState<MassActionType>(null)
-  const [massActionDept, setMassActionDept] = useState('')
-  const [massActionRole, setMassActionRole] = useState('')
-  const [showMoreMenu, setShowMoreMenu] = useState(false)
+  const [massAction, setMassAction] = useState<MassActionType>(null);
+  const [massActionDept, setMassActionDept] = useState("");
+  const [massActionRole, setMassActionRole] = useState("");
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   // Edit form
-  const [editing, setEditing] = useState<ApiAgent | 'new' | null>(null)
-  const [activeTab, setActiveTab] = useState<AgentTab>('account')
+  const [editing, setEditing] = useState<ApiAgent | "new" | null>(null);
+  const [activeTab, setActiveTab] = useState<AgentTab>("account");
 
   // Access/teams form state
-  const [deptAccess, setDeptAccess] = useState<ApiDeptAccess[]>([])
-  const [teamMemberships, setTeamMemberships] = useState<ApiTeamMembership[]>([])
-  const [addAccessDept, setAddAccessDept] = useState('')
-  const [addAccessRole, setAddAccessRole] = useState('')
-  const [addTeamId, setAddTeamId] = useState('')
+  const [deptAccess, setDeptAccess] = useState<ApiDeptAccess[]>([]);
+  const [teamMemberships, setTeamMemberships] = useState<ApiTeamMembership[]>(
+    [],
+  );
+  const [addAccessDept, setAddAccessDept] = useState("");
+  const [addAccessRole, setAddAccessRole] = useState("");
+  const [addTeamId, setAddTeamId] = useState("");
 
-  const token = accountSessionToken()
+  const token = accountSessionToken();
 
   async function load() {
-    if (!token) { setError('Session expired.'); setLoading(false); return }
+    if (!token) {
+      setError("Session expired.");
+      setLoading(false);
+      return;
+    }
     try {
       const [agentsRes, optionsRes] = await Promise.all([
         listApiAgents(token),
         getApiAgentOptions(token),
-      ])
-      setAgents(agentsRes.agents)
-      setOptions(optionsRes)
-      setError('')
+      ]);
+      setAgents(agentsRes.agents);
+      setOptions(optionsRes);
+      setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load agents.')
+      setError(e instanceof Error ? e.message : "Failed to load agents.");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    void load();
+  }, []);
 
   // Filtered + sorted agents
   const filtered = useMemo(() => {
-    let list = [...agents]
-    if (filterDept) list = list.filter(a => a.deptId === filterDept)
-    if (filterTeam) list = list.filter(a => a.teams?.some(t => t.teamId === filterTeam))
+    let list = [...agents];
+    if (filterDept) list = list.filter((a) => a.deptId === filterDept);
+    if (filterTeam)
+      list = list.filter((a) => a.teams?.some((t) => t.teamId === filterTeam));
     list.sort((a, b) => {
-      let av = '', bv = ''
+      let av = "",
+        bv = "";
       switch (sortField) {
-        case 'name': av = (a.name || '').toLowerCase(); bv = (b.name || '').toLowerCase(); break
-        case 'username': av = (a.username || '').toLowerCase(); bv = (b.username || '').toLowerCase(); break
-        case 'status': av = a.isactive ? '1' : '0'; bv = b.isactive ? '1' : '0'; break
-        case 'dept': av = (a.deptName || '').toLowerCase(); bv = (b.deptName || '').toLowerCase(); break
-        case 'created': av = a.created || ''; bv = b.created || ''; break
-        case 'login': av = a.lastlogin || ''; bv = b.lastlogin || ''; break
+        case "name":
+          av = (a.name || "").toLowerCase();
+          bv = (b.name || "").toLowerCase();
+          break;
+        case "username":
+          av = (a.username || "").toLowerCase();
+          bv = (b.username || "").toLowerCase();
+          break;
+        case "status":
+          av = a.isactive ? "1" : "0";
+          bv = b.isactive ? "1" : "0";
+          break;
+        case "dept":
+          av = (a.deptName || "").toLowerCase();
+          bv = (b.deptName || "").toLowerCase();
+          break;
+        case "created":
+          av = a.created || "";
+          bv = b.created || "";
+          break;
+        case "login":
+          av = a.lastlogin || "";
+          bv = b.lastlogin || "";
+          break;
       }
-      if (av < bv) return sortDir === 'asc' ? -1 : 1
-      if (av > bv) return sortDir === 'asc' ? 1 : -1
-      return 0
-    })
-    return list
-  }, [agents, filterDept, filterTeam, sortField, sortDir])
+      if (av < bv) return sortDir === "asc" ? -1 : 1;
+      if (av > bv) return sortDir === "asc" ? 1 : -1;
+      return 0;
+    });
+    return list;
+  }, [agents, filterDept, filterTeam, sortField, sortDir]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   function toggleSort(field: AgentSortField) {
-    if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
-    else { setSortField(field); setSortDir('asc') }
-    setPage(1)
+    if (sortField === field) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+    setPage(1);
   }
 
   function sortIcon(field: AgentSortField) {
-    if (sortField !== field) return ' ↕'
-    return sortDir === 'asc' ? ' ↑' : ' ↓'
+    if (sortField !== field) return " ↕";
+    return sortDir === "asc" ? " ↑" : " ↓";
   }
 
   function toggleSelect(id: string) {
-    setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+    setSelected((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
   }
-  function selectAll() { setSelected(new Set(paginated.filter(a => isSuperAdmin || !isElevatedAgent(a)).map(a => a.id))) }
-  function selectNone() { setSelected(new Set()) }
+  function selectAll() {
+    setSelected(
+      new Set(
+        paginated
+          .filter((a) => isSuperAdmin || !isElevatedAgent(a))
+          .map((a) => a.id),
+      ),
+    );
+  }
+  function selectNone() {
+    setSelected(new Set());
+  }
 
   function openEdit(agent: ApiAgent) {
-    setEditing(agent)
-    setDeptAccess(agent.deptAccess ? [...agent.deptAccess] : [])
-    setTeamMemberships(agent.teams ? [...agent.teams] : [])
-    setActiveTab('account')
-    setAddAccessDept(''); setAddAccessRole(''); setAddTeamId('')
+    setEditing(agent);
+    setDeptAccess(agent.deptAccess ? [...agent.deptAccess] : []);
+    setTeamMemberships(agent.teams ? [...agent.teams] : []);
+    setActiveTab("account");
+    setAddAccessDept("");
+    setAddAccessRole("");
+    setAddTeamId("");
   }
 
   function openNew() {
-    setEditing('new')
-    setDeptAccess([]); setTeamMemberships([])
-    setActiveTab('account')
-    setAddAccessDept(''); setAddAccessRole(''); setAddTeamId('')
+    setEditing("new");
+    setDeptAccess([]);
+    setTeamMemberships([]);
+    setActiveTab("account");
+    setAddAccessDept("");
+    setAddAccessRole("");
+    setAddTeamId("");
   }
 
   async function onSave(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!token) return
-    const form = new FormData(e.currentTarget)
-    const isNew = editing === 'new'
-    const current = isNew ? null : (editing as ApiAgent)
-    const pwVal = String(form.get('password') || '')
-    const firstName = String(form.get('firstname') || '').trim()
-    const lastName = String(form.get('lastname') || '').trim()
-    const email = String(form.get('email') || '').trim()
-    const username = String(form.get('username') || '').trim()
-    const deptId = String(form.get('deptId') || '')
-    const roleId = String(form.get('roleId') || '')
-    if (!firstName || !lastName || !email || !username || !deptId || !roleId || (pwVal.length > 0 && pwVal.length < 8) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
-      setError('Enter the agent’s name, valid email, username, primary department and primary role. A custom password must be at least 8 characters; leave it blank to use the default.')
-      setActiveTab(!firstName || !lastName || !email || !username || (pwVal.length > 0 && pwVal.length < 8) ? 'account' : 'access')
-      return
+    e.preventDefault();
+    if (!token) return;
+    const form = new FormData(e.currentTarget);
+    const isNew = editing === "new";
+    const current = isNew ? null : (editing as ApiAgent);
+    const pwVal = String(form.get("password") || "");
+    const firstName = String(form.get("firstname") || "").trim();
+    const lastName = String(form.get("lastname") || "").trim();
+    const email = String(form.get("email") || "").trim();
+    const username = String(form.get("username") || "").trim();
+    const deptId = String(form.get("deptId") || "");
+    const roleId = String(form.get("roleId") || "");
+    if (
+      !firstName ||
+      !lastName ||
+      !email ||
+      !username ||
+      !deptId ||
+      !roleId ||
+      (pwVal.length > 0 && pwVal.length < 8) ||
+      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    ) {
+      setError(
+        "Enter the agent’s name, valid email, username, primary department and primary role. A custom password must be at least 8 characters; leave it blank to use the default.",
+      );
+      setActiveTab(
+        !firstName ||
+          !lastName ||
+          !email ||
+          !username ||
+          (pwVal.length > 0 && pwVal.length < 8)
+          ? "account"
+          : "access",
+      );
+      return;
     }
-    const payload: Partial<ApiAgent> & { password?: string; deptAccess?: ApiDeptAccess[]; teams?: ApiTeamMembership[] } = {
+    const payload: Partial<ApiAgent> & {
+      password?: string;
+      deptAccess?: ApiDeptAccess[];
+      teams?: ApiTeamMembership[];
+    } = {
       firstname: firstName,
       lastname: lastName,
       email,
-      phone: String(form.get('phone') || ''),
-      phoneExt: String(form.get('phoneExt') || ''),
-      mobile: String(form.get('mobile') || ''),
+      phone: String(form.get("phone") || ""),
+      phoneExt: String(form.get("phoneExt") || ""),
+      mobile: String(form.get("mobile") || ""),
       username,
       ...(pwVal ? { password: pwVal } : {}),
-      isactive: form.get('islocked') !== 'on',
-      isvisible: form.get('isvisible') === 'on',
-      onvacation: form.get('onvacation') === 'on',
-      assignedOnly: form.get('assignedOnly') === 'on',
-      changePasswd: form.get('changePasswd') === 'on',
-      notes: String(form.get('notes') || ''),
+      isactive: form.get("islocked") !== "on",
+      isvisible: form.get("isvisible") === "on",
+      onvacation: form.get("onvacation") === "on",
+      assignedOnly: form.get("assignedOnly") === "on",
+      changePasswd: form.get("changePasswd") === "on",
+      notes: String(form.get("notes") || ""),
       deptId,
       roleId,
-      usePrimaryRoleOnAssignment: form.get('usePrimaryRole') === 'on',
-      deptAccess: deptAccess.filter(access => access.deptId !== deptId),
+      usePrimaryRoleOnAssignment: form.get("usePrimaryRole") === "on",
+      deptAccess: deptAccess.filter((access) => access.deptId !== deptId),
       teams: teamMemberships,
-    }
-    setSaving(true)
+    };
+    setSaving(true);
     try {
       if (isNew) {
-        await createApiAgent(payload, token)
-        setSuccess('Agent created successfully.')
+        await createApiAgent(payload, token);
+        setSuccess("Agent created successfully.");
       } else {
-        await updateApiAgent(current!.id, payload, token)
-        setSuccess('Agent updated successfully.')
+        await updateApiAgent(current!.id, payload, token);
+        setSuccess("Agent updated successfully.");
       }
-      setEditing(null)
-      await load()
+      setEditing(null);
+      await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save agent.')
+      setError(err instanceof Error ? err.message : "Could not save agent.");
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
   async function onDelete(agent: ApiAgent) {
-    if (!token) return
-    if (!(await confirm({
-      title: 'Delete agent',
-      description: `Delete agent ${agent.name}? This cannot be undone.`,
-      confirmLabel: 'Delete',
-    }))) return
+    if (!token) return;
+    if (
+      !(await confirm({
+        title: "Delete agent",
+        description: `Delete agent ${agent.name}? This cannot be undone.`,
+        confirmLabel: "Delete",
+      }))
+    )
+      return;
     try {
-      await deleteApiAgent(agent.id, token)
-      setSuccess('Agent deleted.')
-      setEditing(null)
-      await load()
+      await deleteApiAgent(agent.id, token);
+      setSuccess("Agent deleted.");
+      setEditing(null);
+      await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete agent.')
+      setError(err instanceof Error ? err.message : "Could not delete agent.");
     }
   }
 
   async function onMassAction() {
-    if (!token || !massAction || selected.size === 0) return
+    if (!token || !massAction || selected.size === 0) return;
     const ids = Array.from(selected).filter((id) => {
-      const agent = agents.find((item) => item.id === id)
-      return isSuperAdmin || !agent || !isElevatedAgent(agent)
-    })
-    if (!ids.length) return
-    const opts = massAction === 'change-department' ? { deptId: massActionDept, roleId: massActionRole } : undefined
+      const agent = agents.find((item) => item.id === id);
+      return isSuperAdmin || !agent || !isElevatedAgent(agent);
+    });
+    if (!ids.length) return;
+    const opts =
+      massAction === "change-department"
+        ? { deptId: massActionDept, roleId: massActionRole }
+        : undefined;
     try {
-      const res = await massAgentAction(massAction, ids, opts, token)
-      setSuccess(`${res.updated ?? res.deleted ?? ids.length} agent(s) ${massAction === 'delete' ? 'deleted' : 'updated'}.`)
-      setSelected(new Set()); setMassAction(null)
-      await load()
+      const res = await massAgentAction(massAction, ids, opts, token);
+      setSuccess(
+        `${res.updated ?? res.deleted ?? ids.length} agent(s) ${massAction === "delete" ? "deleted" : "updated"}.`,
+      );
+      setSelected(new Set());
+      setMassAction(null);
+      await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Mass action failed.')
+      setError(err instanceof Error ? err.message : "Mass action failed.");
     }
   }
 
   function exportAgents() {
-    const headers = ['Name', 'Username', 'Email', 'Phone', 'Department', 'Role', 'Status', 'Admin', 'Created', 'Last Login']
-    const rows = filtered.map(a => [
-      a.name, a.username, a.email, a.phone, a.deptName, a.roleName,
-      a.isactive ? 'Active' : 'Locked',
-      a.isadmin ? 'Yes' : 'No',
-      a.created ? new Date(a.created).toLocaleDateString() : '',
-      a.lastlogin ? new Date(a.lastlogin).toLocaleDateString() : 'Never',
-    ])
-    const csv = [headers, ...rows].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url; a.download = 'agents.csv'; a.click()
-    URL.revokeObjectURL(url)
+    const headers = [
+      "Name",
+      "Username",
+      "Email",
+      "Phone",
+      "Department",
+      "Role",
+      "Status",
+      "Admin",
+      "Created",
+      "Last Login",
+    ];
+    const rows = filtered.map((a) => [
+      a.name,
+      a.username,
+      a.email,
+      a.phone,
+      a.deptName,
+      a.roleName,
+      a.isactive ? "Active" : "Locked",
+      a.isadmin ? "Yes" : "No",
+      a.created ? new Date(a.created).toLocaleDateString() : "",
+      a.lastlogin ? new Date(a.lastlogin).toLocaleDateString() : "Never",
+    ]);
+    const csv = [headers, ...rows]
+      .map((r) =>
+        r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","),
+      )
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "agents.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
-  const currentAgent = editing === 'new' ? null : (editing as ApiAgent | null)
+  const currentAgent = editing === "new" ? null : (editing as ApiAgent | null);
 
-  const availableAccessDepts = options.departments.filter(d => !deptAccess.some(da => da.deptId === d.id))
-  const availableTeams = options.teams.filter(t => !teamMemberships.some(tm => tm.teamId === t.id))
+  const availableAccessDepts = options.departments.filter(
+    (d) => !deptAccess.some((da) => da.deptId === d.id),
+  );
+  const availableTeams = options.teams.filter(
+    (t) => !teamMemberships.some((tm) => tm.teamId === t.id),
+  );
 
   function addDeptAccess() {
-    if (!addAccessDept || !addAccessRole) return
-    const dept = options.departments.find(d => d.id === addAccessDept)
-    const role = options.roles.find(r => r.id === addAccessRole)
-    if (!dept || !role) return
-    setDeptAccess(prev => [...prev, { deptId: dept.id, deptName: dept.name, roleId: role.id, roleName: role.name, alerts: false }])
-    setAddAccessDept(''); setAddAccessRole('')
+    if (!addAccessDept || !addAccessRole) return;
+    const dept = options.departments.find((d) => d.id === addAccessDept);
+    const role = options.roles.find((r) => r.id === addAccessRole);
+    if (!dept || !role) return;
+    setDeptAccess((prev) => [
+      ...prev,
+      {
+        deptId: dept.id,
+        deptName: dept.name,
+        roleId: role.id,
+        roleName: role.name,
+        alerts: false,
+      },
+    ]);
+    setAddAccessDept("");
+    setAddAccessRole("");
   }
 
   function removeDeptAccess(deptId: string) {
-    setDeptAccess(prev => prev.filter(da => da.deptId !== deptId))
+    setDeptAccess((prev) => prev.filter((da) => da.deptId !== deptId));
   }
 
   function addTeam() {
-    if (!addTeamId) return
-    const team = options.teams.find(t => t.id === addTeamId)
-    if (!team) return
-    setTeamMemberships(prev => [...prev, { teamId: team.id, teamName: team.name, alerts: false }])
-    setAddTeamId('')
+    if (!addTeamId) return;
+    const team = options.teams.find((t) => t.id === addTeamId);
+    if (!team) return;
+    setTeamMemberships((prev) => [
+      ...prev,
+      { teamId: team.id, teamName: team.name, alerts: false },
+    ]);
+    setAddTeamId("");
   }
 
   function removeTeam(teamId: string) {
-    setTeamMemberships(prev => prev.filter(tm => tm.teamId !== teamId))
+    setTeamMemberships((prev) => prev.filter((tm) => tm.teamId !== teamId));
   }
 
   const tabBtn = (tab: AgentTab) =>
-    `px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === tab ? 'border-brand-600 text-brand-700' : 'border-transparent text-ink-600 hover:text-ink-800'}`
+    `px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === tab ? "border-brand-600 text-brand-700" : "border-transparent text-ink-600 hover:text-ink-800"}`;
 
   const colHeader = (field: AgentSortField, label: string) => (
-    <button type="button" onClick={() => toggleSort(field)} className="flex items-center gap-1 whitespace-nowrap text-left font-medium hover:text-brand-700">
-      {label}{sortIcon(field)}
+    <button
+      type="button"
+      onClick={() => toggleSort(field)}
+      className="flex items-center gap-1 whitespace-nowrap text-left font-medium hover:text-brand-700"
+    >
+      {label}
+      {sortIcon(field)}
     </button>
-  )
+  );
 
   return (
     <div className="min-w-0">
       <PageHeader
         title="Agents"
-        subtitle={`${filtered.length} agent${filtered.length !== 1 ? 's' : ''} — Staff accounts with access to the help desk.`}
+        subtitle={`${filtered.length} agent${filtered.length !== 1 ? "s" : ""} — Staff accounts with access to the help desk.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={btnPrimary} onClick={openNew}>
               + Add New Agent
             </button>
             <div className="relative">
-              <button type="button" className={btnGhost} onClick={() => setShowMoreMenu(v => !v)}>
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => setShowMoreMenu((v) => !v)}
+              >
                 ⚙ More ▾
               </button>
               {showMoreMenu && (
-                <div className="absolute right-0 top-full z-20 mt-1 w-52 rounded-xl border border-line bg-surface shadow-lg" onMouseLeave={() => setShowMoreMenu(false)}>
-                  <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper" onClick={() => { setMassAction('enable'); setShowMoreMenu(false) }}>✓ Enable</button>
-                  <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper" onClick={() => { setMassAction('disable'); setShowMoreMenu(false) }}>⊘ Disable</button>
-                  <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper" onClick={() => { setMassAction('change-department'); setShowMoreMenu(false) }}>⇄ Change Department</button>
-                  <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50" onClick={() => { setMassAction('delete'); setShowMoreMenu(false) }}>🗑 Delete</button>
+                <div
+                  className="absolute right-0 top-full z-20 mt-1 w-52 rounded-xl border border-line bg-surface shadow-lg"
+                  onMouseLeave={() => setShowMoreMenu(false)}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
+                    onClick={() => {
+                      setMassAction("enable");
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    ✓ Enable
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
+                    onClick={() => {
+                      setMassAction("disable");
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    ⊘ Disable
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
+                    onClick={() => {
+                      setMassAction("change-department");
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    ⇄ Change Department
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50"
+                    onClick={() => {
+                      setMassAction("delete");
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    🗑 Delete
+                  </button>
                   <hr className="border-line" />
-                  <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper" onClick={() => { exportAgents(); setShowMoreMenu(false) }}>↓ Export Agents</button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
+                    onClick={() => {
+                      exportAgents();
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    ↓ Export Agents
+                  </button>
                 </div>
               )}
             </div>
@@ -1327,21 +3249,27 @@ export function AdminAgentsPage() {
           token={token}
           departments={options.departments}
           roles={options.roles}
-          onChanged={() => { void load() }}
+          onChanged={() => {
+            void load();
+          }}
         />
       ) : null}
 
       {/* Alerts */}
       {error && (
         <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {error}{' '}
-          <button className="ml-2 underline" onClick={() => setError('')}>dismiss</button>
+          {error}{" "}
+          <button className="ml-2 underline" onClick={() => setError("")}>
+            dismiss
+          </button>
         </div>
       )}
       {success && (
         <div className="mb-4 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">
-          {success}{' '}
-          <button className="ml-2 underline" onClick={() => setSuccess('')}>dismiss</button>
+          {success}{" "}
+          <button className="ml-2 underline" onClick={() => setSuccess("")}>
+            dismiss
+          </button>
         </div>
       )}
 
@@ -1349,36 +3277,81 @@ export function AdminAgentsPage() {
       {massAction && (
         <Card className="mb-4 border-amber-200 bg-amber-50">
           <div className="flex flex-col gap-3">
-            {massAction === 'enable' && <p className="text-sm">Enable (unlock) <strong>{selected.size}</strong> selected agent(s)?</p>}
-            {massAction === 'disable' && <p className="text-sm text-rose-700">Disable (lock) <strong>{selected.size}</strong> selected agent(s)? Locked agents cannot log in.</p>}
-            {massAction === 'delete' && <p className="text-sm font-semibold text-rose-700">⚠ Permanently DELETE <strong>{selected.size}</strong> selected agent(s)? This cannot be undone.</p>}
-            {massAction === 'change-department' && (
+            {massAction === "enable" && (
+              <p className="text-sm">
+                Enable (unlock) <strong>{selected.size}</strong> selected
+                agent(s)?
+              </p>
+            )}
+            {massAction === "disable" && (
+              <p className="text-sm text-rose-700">
+                Disable (lock) <strong>{selected.size}</strong> selected
+                agent(s)? Locked agents cannot log in.
+              </p>
+            )}
+            {massAction === "delete" && (
+              <p className="text-sm font-semibold text-rose-700">
+                ⚠ Permanently DELETE <strong>{selected.size}</strong> selected
+                agent(s)? This cannot be undone.
+              </p>
+            )}
+            {massAction === "change-department" && (
               <div className="flex flex-wrap items-end gap-3">
                 <Field label="New Department">
-                  <select value={massActionDept} onChange={e => setMassActionDept(e.target.value)} className={inputClass}>
+                  <select
+                    value={massActionDept}
+                    onChange={(e) => setMassActionDept(e.target.value)}
+                    className={inputClass}
+                  >
                     <option value="">— Select Department —</option>
-                    {options.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    {options.departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
                   </select>
                 </Field>
                 <Field label="Role">
-                  <select value={massActionRole} onChange={e => setMassActionRole(e.target.value)} className={inputClass}>
+                  <select
+                    value={massActionRole}
+                    onChange={(e) => setMassActionRole(e.target.value)}
+                    className={inputClass}
+                  >
                     <option value="">— Select Role —</option>
-                    {options.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    {options.roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
                   </select>
                 </Field>
               </div>
             )}
             <div className="flex gap-2">
-              {selected.size === 0 && <span className="text-xs text-ink-500">Select at least one agent below.</span>}
+              {selected.size === 0 && (
+                <span className="text-xs text-ink-500">
+                  Select at least one agent below.
+                </span>
+              )}
               <button
                 type="button"
-                className={selected.size > 0 ? btnPrimary : `${btnPrimary} opacity-50 cursor-not-allowed`}
+                className={
+                  selected.size > 0
+                    ? btnPrimary
+                    : `${btnPrimary} opacity-50 cursor-not-allowed`
+                }
                 onClick={() => void onMassAction()}
                 disabled={selected.size === 0}
               >
                 Confirm
               </button>
-              <button type="button" className={btnGhost} onClick={() => setMassAction(null)}>Cancel</button>
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => setMassAction(null)}
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </Card>
@@ -1388,304 +3361,654 @@ export function AdminAgentsPage() {
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Department">
-            <select value={filterDept} onChange={e => { setFilterDept(e.target.value); setPage(1) }} className={inputClass + ' w-48'}>
+            <select
+              value={filterDept}
+              onChange={(e) => {
+                setFilterDept(e.target.value);
+                setPage(1);
+              }}
+              className={inputClass + " w-48"}
+            >
               <option value="">— All Departments —</option>
-              {options.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {options.departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
             </select>
           </Field>
           <Field label="Team">
-            <select value={filterTeam} onChange={e => { setFilterTeam(e.target.value); setPage(1) }} className={inputClass + ' w-48'}>
+            <select
+              value={filterTeam}
+              onChange={(e) => {
+                setFilterTeam(e.target.value);
+                setPage(1);
+              }}
+              className={inputClass + " w-48"}
+            >
               <option value="">— All Teams —</option>
-              {options.teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {options.teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
             </select>
           </Field>
-          <button type="button" className={btnGhost} onClick={() => { setFilterDept(''); setFilterTeam(''); setPage(1) }}>Clear</button>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => {
+              setFilterDept("");
+              setFilterTeam("");
+              setPage(1);
+            }}
+          >
+            Clear
+          </button>
         </div>
       </Card>
 
       {/* Modal edit / create form */}
       <FormModal
         open={Boolean(editing)}
-        onOpenChange={(open) => { if (!open && !saving) setEditing(null) }}
-        title={editing === 'new' ? 'Add New Agent' : `Manage Agent — ${currentAgent?.name ?? ''}`}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditing(null);
+        }}
+        title={
+          editing === "new"
+            ? "Add New Agent"
+            : `Manage Agent — ${currentAgent?.name ?? ""}`
+        }
         size="xl"
       >
         {editing && (
-          <form key={editing === 'new' ? 'new' : currentAgent?.id} noValidate onSubmit={e => void onSave(e)}>
+          <form
+            key={editing === "new" ? "new" : currentAgent?.id}
+            noValidate
+            onSubmit={(e) => void onSave(e)}
+          >
             {error && (
               <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {error}{' '}
-                <button type="button" className="ml-2 underline" onClick={() => setError('')}>dismiss</button>
+                {error}{" "}
+                <button
+                  type="button"
+                  className="ml-2 underline"
+                  onClick={() => setError("")}
+                >
+                  dismiss
+                </button>
               </div>
             )}
             {/* Tab navigation */}
             <div className="mb-4 flex border-b border-line">
-              <button type="button" className={tabBtn('account')} onClick={() => setActiveTab('account')}>Account</button>
-              <button type="button" className={tabBtn('access')} onClick={() => setActiveTab('access')}>Access</button>
-              <button type="button" className={tabBtn('permissions')} onClick={() => setActiveTab('permissions')}>Permissions</button>
-              <button type="button" className={tabBtn('teams')} onClick={() => setActiveTab('teams')}>Teams</button>
+              <button
+                type="button"
+                className={tabBtn("account")}
+                onClick={() => setActiveTab("account")}
+              >
+                Account
+              </button>
+              <button
+                type="button"
+                className={tabBtn("access")}
+                onClick={() => setActiveTab("access")}
+              >
+                Access
+              </button>
+              <button
+                type="button"
+                className={tabBtn("permissions")}
+                onClick={() => setActiveTab("permissions")}
+              >
+                Permissions
+              </button>
+              <button
+                type="button"
+                className={tabBtn("teams")}
+                onClick={() => setActiveTab("teams")}
+              >
+                Teams
+              </button>
             </div>
 
             {/* ── Account Tab ── */}
-            <div className={activeTab === 'account' ? 'space-y-4' : 'hidden'}>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="First Name *">
-                    <input name="firstname" required defaultValue={currentAgent?.firstname} className={inputClass} placeholder="First name" />
-                  </Field>
-                  <Field label="Last Name *">
-                    <input name="lastname" required defaultValue={currentAgent?.lastname} className={inputClass} placeholder="Last name" />
-                  </Field>
-                  <Field label="Email Address *">
-                    <input name="email" type="email" required defaultValue={currentAgent?.email} className={inputClass} placeholder="agent@company.com" />
-                  </Field>
-                  <Field label="Username *">
-                    <input name="username" required defaultValue={currentAgent?.username} className={inputClass} placeholder="Username for login" />
-                  </Field>
-                  <Field label="Phone Number">
-                    <div className="flex gap-2">
-                      <input name="phone" defaultValue={currentAgent?.phone} className={inputClass} placeholder="Phone" />
-                      <input name="phoneExt" defaultValue={currentAgent?.phoneExt} className={`${inputClass} w-20`} placeholder="Ext" />
-                    </div>
-                  </Field>
-                  <Field label="Mobile Number">
-                    <input name="mobile" defaultValue={currentAgent?.mobile} className={inputClass} placeholder="Mobile" />
-                  </Field>
-                </div>
-
-                <div className="border-t border-line pt-4">
-                  <h3 className="mb-3 text-sm font-semibold text-ink-700">Authentication</h3>
-                  <Field label={editing === 'new' ? 'Custom password (optional)' : 'New Password (leave blank to keep current)'}>
+            <div className={activeTab === "account" ? "space-y-4" : "hidden"}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="First Name *">
+                  <input
+                    name="firstname"
+                    required
+                    defaultValue={currentAgent?.firstname}
+                    className={inputClass}
+                    placeholder="First name"
+                  />
+                </Field>
+                <Field label="Last Name *">
+                  <input
+                    name="lastname"
+                    required
+                    defaultValue={currentAgent?.lastname}
+                    className={inputClass}
+                    placeholder="Last name"
+                  />
+                </Field>
+                <Field label="Email Address *">
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    defaultValue={currentAgent?.email}
+                    className={inputClass}
+                    placeholder="agent@company.com"
+                  />
+                </Field>
+                <Field label="Username *">
+                  <input
+                    name="username"
+                    required
+                    defaultValue={currentAgent?.username}
+                    className={inputClass}
+                    placeholder="Username for login"
+                  />
+                </Field>
+                <Field label="Phone Number">
+                  <div className="flex gap-2">
                     <input
-                      name="password"
-                      type="password"
-                      minLength={8}
-                      autoComplete="new-password"
+                      name="phone"
+                      defaultValue={currentAgent?.phone}
                       className={inputClass}
-                      placeholder={editing === 'new' ? `Leave blank to use default: ${DEFAULT_AGENT_PASSWORD}` : 'Leave blank to keep current'}
+                      placeholder="Phone"
                     />
-                    {editing === 'new' ? <p className="mt-1 text-xs text-ink-500">Default password: <code className="rounded bg-paper px-1 py-0.5">{DEFAULT_AGENT_PASSWORD}</code>. The agent can change it later.</p> : null}
-                  </Field>
-                  <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
-                    <input type="checkbox" name="changePasswd" defaultChecked={editing === 'new' ? true : currentAgent?.changePasswd} className="h-4 w-4 rounded border-line" />
-                    <span>Require password change on next login</span>
-                  </label>
-                </div>
-
-                <div className="border-t border-line pt-4">
-                  <h3 className="mb-3 text-sm font-semibold text-ink-700">Status &amp; Settings</h3>
-                  <div className="space-y-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" name="islocked" defaultChecked={currentAgent ? !currentAgent.isactive : false} className="h-4 w-4 rounded border-line" />
-                      <span><strong>Locked</strong> — Agent cannot log in; hidden from assignments and email alerts</span>
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" name="isvisible" defaultChecked={currentAgent?.isvisible ?? true} className="h-4 w-4 rounded border-line" />
-                      <span><strong>Visible to other agents</strong> — Agent can be seen in the staff directory</span>
-                    </label>
-                    {currentAgent && isElevatedAgent(currentAgent) && (
-                      <div className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-800 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-300">
-                        This administrator account can only be managed by a super administrator.
-                      </div>
-                    )}
-                    <p className="text-xs text-ink-500">Agent accounts are created here. Administrator accounts are managed by a super administrator.</p>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" name="assignedOnly" defaultChecked={currentAgent?.assignedOnly} className="h-4 w-4 rounded border-line" />
-                      <span><strong>Limit ticket access to ONLY assigned tickets</strong></span>
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm">
-                      <input type="checkbox" name="onvacation" defaultChecked={currentAgent?.onvacation} className="h-4 w-4 rounded border-line" />
-                      <span><strong>Vacation Mode</strong> — Agent is temporarily on vacation</span>
-                    </label>
+                    <input
+                      name="phoneExt"
+                      defaultValue={currentAgent?.phoneExt}
+                      className={`${inputClass} w-20`}
+                      placeholder="Ext"
+                    />
                   </div>
-                </div>
-
-                <div className="border-t border-line pt-4">
-                  <h3 className="mb-2 text-sm font-semibold text-ink-700">Internal Notes</h3>
-                  <p className="mb-2 text-xs text-ink-500">Be liberal — these notes are internal only.</p>
-                  <textarea name="notes" defaultValue={currentAgent?.notes} rows={4} className={inputClass} placeholder="Internal notes about this agent…" />
-                </div>
+                </Field>
+                <Field label="Mobile Number">
+                  <input
+                    name="mobile"
+                    defaultValue={currentAgent?.mobile}
+                    className={inputClass}
+                    placeholder="Mobile"
+                  />
+                </Field>
               </div>
 
+              <div className="border-t border-line pt-4">
+                <h3 className="mb-3 text-sm font-semibold text-ink-700">
+                  Authentication
+                </h3>
+                <Field
+                  label={
+                    editing === "new"
+                      ? "Custom password (optional)"
+                      : "New Password (leave blank to keep current)"
+                  }
+                >
+                  <input
+                    name="password"
+                    type="password"
+                    minLength={8}
+                    autoComplete="new-password"
+                    className={inputClass}
+                    placeholder={
+                      editing === "new"
+                        ? `Leave blank to use default: ${DEFAULT_AGENT_PASSWORD}`
+                        : "Leave blank to keep current"
+                    }
+                  />
+                  {editing === "new" ? (
+                    <p className="mt-1 text-xs text-ink-500">
+                      Default password:{" "}
+                      <code className="rounded bg-paper px-1 py-0.5">
+                        {DEFAULT_AGENT_PASSWORD}
+                      </code>
+                      . The agent can change it later.
+                    </p>
+                  ) : null}
+                </Field>
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="changePasswd"
+                    defaultChecked={
+                      editing === "new" ? true : currentAgent?.changePasswd
+                    }
+                    className="h-4 w-4 rounded border-line"
+                  />
+                  <span>Require password change on next login</span>
+                </label>
+              </div>
 
-          {/* ── Access Tab ── */}
-            <div className={activeTab === 'access' ? 'space-y-6' : 'hidden'}>
-                <div>
-                  <h3 className="mb-1 text-sm font-semibold text-ink-700">Primary Department</h3>
-                  <p className="mb-3 text-xs text-ink-500">The department the agent belongs to and their effective role within it.</p>
-                  <div className="flex flex-wrap gap-3">
-                    <Field label="Primary Department *">
-                      <select name="deptId" defaultValue={currentAgent?.deptId || ''} className={`${inputClass} w-56`}>
-                        <option value="">— Select Department —</option>
-                        {options.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Primary Role *">
-                      <select name="roleId" defaultValue={currentAgent?.roleId || ''} className={`${inputClass} w-48`}>
-                        <option value="">— Select Role —</option>
-                        {options.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </select>
-                    </Field>
-                  </div>
-                  <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
-                    <input type="checkbox" name="usePrimaryRole" defaultChecked={currentAgent?.usePrimaryRoleOnAssignment} className="h-4 w-4 rounded border-line" />
-                    <span>Fall back to primary role on ticket assignments</span>
+              <div className="border-t border-line pt-4">
+                <h3 className="mb-3 text-sm font-semibold text-ink-700">
+                  Status &amp; Settings
+                </h3>
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="islocked"
+                      defaultChecked={
+                        currentAgent ? !currentAgent.isactive : false
+                      }
+                      className="h-4 w-4 rounded border-line"
+                    />
+                    <span>
+                      <strong>Locked</strong> — Agent cannot log in; hidden from
+                      assignments and email alerts
+                    </span>
                   </label>
-                </div>
-
-                <div>
-                  <h3 className="mb-1 text-sm font-semibold text-ink-700">Extended Access</h3>
-                  <p className="mb-3 text-xs text-ink-500">Grant the agent access to additional departments with specific roles.</p>
-
-                  {deptAccess.length > 0 && (
-                    <div className="mb-3 overflow-hidden rounded-xl border border-line">
-                      <table className="w-full text-sm">
-                        <thead className="bg-paper">
-                          <tr>
-                            <th className="px-3 py-2 text-left font-medium text-ink-600">Department</th>
-                            <th className="px-3 py-2 text-left font-medium text-ink-600">Role</th>
-                            <th className="px-3 py-2 text-left font-medium text-ink-600">Alerts</th>
-                            <th className="px-3 py-2" />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {deptAccess.map(da => (
-                            <tr key={da.deptId} className="border-t border-line">
-                              <td className="px-3 py-2">{da.deptName}</td>
-                              <td className="px-3 py-2">
-                                <select
-                                  value={da.roleId}
-                                  onChange={e => setDeptAccess(prev => prev.map(x =>
-                                    x.deptId === da.deptId
-                                      ? { ...x, roleId: e.target.value, roleName: options.roles.find(r => r.id === e.target.value)?.name || '' }
-                                      : x
-                                  ))}
-                                  className="rounded-lg border border-line px-2 py-1 text-sm"
-                                >
-                                  {options.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                </select>
-                              </td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="checkbox"
-                                  checked={da.alerts}
-                                  onChange={e => setDeptAccess(prev => prev.map(x =>
-                                    x.deptId === da.deptId ? { ...x, alerts: e.target.checked } : x
-                                  ))}
-                                  className="h-4 w-4 rounded border-line"
-                                />
-                              </td>
-                              <td className="px-3 py-2">
-                                <button type="button" onClick={() => removeDeptAccess(da.deptId)} className="text-rose-600 hover:text-rose-800">✕</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="isvisible"
+                      defaultChecked={currentAgent?.isvisible ?? true}
+                      className="h-4 w-4 rounded border-line"
+                    />
+                    <span>
+                      <strong>Visible to other agents</strong> — Agent can be
+                      seen in the staff directory
+                    </span>
+                  </label>
+                  {currentAgent && isElevatedAgent(currentAgent) && (
+                    <div className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-800 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-300">
+                      This administrator account can only be managed by a super
+                      administrator.
                     </div>
                   )}
-
-                  <div className="flex flex-wrap items-end gap-2">
-                    <Field label="Add Department">
-                      <select value={addAccessDept} onChange={e => setAddAccessDept(e.target.value)} className={`${inputClass} w-48`}>
-                        <option value="">— Select Department —</option>
-                        {availableAccessDepts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Role">
-                      <select value={addAccessRole} onChange={e => setAddAccessRole(e.target.value)} className={`${inputClass} w-40`}>
-                        <option value="">— Select Role —</option>
-                        {options.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </select>
-                    </Field>
-                    <button type="button" className={btnGhost} onClick={addDeptAccess} disabled={!addAccessDept || !addAccessRole}>+ Add</button>
-                  </div>
+                  <p className="text-xs text-ink-500">
+                    Agent accounts are created here. Administrator accounts are
+                    managed by a super administrator.
+                  </p>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="assignedOnly"
+                      defaultChecked={currentAgent?.assignedOnly}
+                      className="h-4 w-4 rounded border-line"
+                    />
+                    <span>
+                      <strong>
+                        Limit ticket access to ONLY assigned tickets
+                      </strong>
+                    </span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="onvacation"
+                      defaultChecked={currentAgent?.onvacation}
+                      className="h-4 w-4 rounded border-line"
+                    />
+                    <span>
+                      <strong>Vacation Mode</strong> — Agent is temporarily on
+                      vacation
+                    </span>
+                  </label>
                 </div>
               </div>
 
+              <div className="border-t border-line pt-4">
+                <h3 className="mb-2 text-sm font-semibold text-ink-700">
+                  Internal Notes
+                </h3>
+                <p className="mb-2 text-xs text-ink-500">
+                  Be liberal — these notes are internal only.
+                </p>
+                <textarea
+                  name="notes"
+                  defaultValue={currentAgent?.notes}
+                  rows={4}
+                  className={inputClass}
+                  placeholder="Internal notes about this agent…"
+                />
+              </div>
+            </div>
 
-          {/* ── Permissions Tab ── */}
-            <div className={activeTab === 'permissions' ? 'space-y-4' : 'hidden'}>
+            {/* ── Access Tab ── */}
+            <div className={activeTab === "access" ? "space-y-6" : "hidden"}>
+              <div>
+                <h3 className="mb-1 text-sm font-semibold text-ink-700">
+                  Primary Department
+                </h3>
+                <p className="mb-3 text-xs text-ink-500">
+                  The department the agent belongs to and their effective role
+                  within it.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <Field label="Primary Department *">
+                    <select
+                      name="deptId"
+                      defaultValue={currentAgent?.deptId || ""}
+                      className={`${inputClass} w-56`}
+                    >
+                      <option value="">— Select Department —</option>
+                      {options.departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Primary Role *">
+                    <select
+                      name="roleId"
+                      defaultValue={currentAgent?.roleId || ""}
+                      className={`${inputClass} w-48`}
+                    >
+                      <option value="">— Select Role —</option>
+                      {options.roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="usePrimaryRole"
+                    defaultChecked={currentAgent?.usePrimaryRoleOnAssignment}
+                    className="h-4 w-4 rounded border-line"
+                  />
+                  <span>Fall back to primary role on ticket assignments</span>
+                </label>
+              </div>
+
+              <div>
+                <h3 className="mb-1 text-sm font-semibold text-ink-700">
+                  Extended Access
+                </h3>
+                <p className="mb-3 text-xs text-ink-500">
+                  Grant the agent access to additional departments with specific
+                  roles.
+                </p>
+
+                {deptAccess.length > 0 && (
+                  <div className="mb-3 overflow-hidden rounded-xl border border-line">
+                    <table className="w-full text-sm">
+                      <thead className="bg-paper">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium text-ink-600">
+                            Department
+                          </th>
+                          <th className="px-3 py-2 text-left font-medium text-ink-600">
+                            Role
+                          </th>
+                          <th className="px-3 py-2 text-left font-medium text-ink-600">
+                            Alerts
+                          </th>
+                          <th className="px-3 py-2" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deptAccess.map((da) => (
+                          <tr key={da.deptId} className="border-t border-line">
+                            <td className="px-3 py-2">{da.deptName}</td>
+                            <td className="px-3 py-2">
+                              <select
+                                value={da.roleId}
+                                onChange={(e) =>
+                                  setDeptAccess((prev) =>
+                                    prev.map((x) =>
+                                      x.deptId === da.deptId
+                                        ? {
+                                            ...x,
+                                            roleId: e.target.value,
+                                            roleName:
+                                              options.roles.find(
+                                                (r) => r.id === e.target.value,
+                                              )?.name || "",
+                                          }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="rounded-lg border border-line px-2 py-1 text-sm"
+                              >
+                                {options.roles.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={da.alerts}
+                                onChange={(e) =>
+                                  setDeptAccess((prev) =>
+                                    prev.map((x) =>
+                                      x.deptId === da.deptId
+                                        ? { ...x, alerts: e.target.checked }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="h-4 w-4 rounded border-line"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => removeDeptAccess(da.deptId)}
+                                className="text-rose-600 hover:text-rose-800"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-end gap-2">
+                  <Field label="Add Department">
+                    <select
+                      value={addAccessDept}
+                      onChange={(e) => setAddAccessDept(e.target.value)}
+                      className={`${inputClass} w-48`}
+                    >
+                      <option value="">— Select Department —</option>
+                      {availableAccessDepts.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Role">
+                    <select
+                      value={addAccessRole}
+                      onChange={(e) => setAddAccessRole(e.target.value)}
+                      className={`${inputClass} w-40`}
+                    >
+                      <option value="">— Select Role —</option>
+                      {options.roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={addDeptAccess}
+                    disabled={!addAccessDept || !addAccessRole}
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* ── Permissions Tab ── */}
+            <div
+              className={activeTab === "permissions" ? "space-y-4" : "hidden"}
+            >
               <div className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-700">
-                Permissions are granted by the agent’s primary role and any department specific roles. Change those assignments in the Access tab.
+                Permissions are granted by the agent’s primary role and any
+                department specific roles. Change those assignments in the
+                Access tab.
               </div>
               <div className="rounded-xl border border-line p-4">
                 <p className="text-sm text-ink-500">Primary role</p>
-                <p className="mt-1 font-semibold">{currentAgent?.roleName || 'Select a primary role in Access'}</p>
-                <Link to="/scp/admin/roles" className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline">Manage roles and permissions →</Link>
+                <p className="mt-1 font-semibold">
+                  {currentAgent?.roleName || "Select a primary role in Access"}
+                </p>
+                <Link
+                  to="/scp/admin/roles"
+                  className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline"
+                >
+                  Manage roles and permissions →
+                </Link>
               </div>
-              {deptAccess.length > 0 && <div className="rounded-xl border border-line p-4">
-                <h3 className="mb-2 text-sm font-semibold">Department roles</h3>
-                <ul className="space-y-1 text-sm">{deptAccess.map(access => <li key={access.deptId}>{access.deptName}: <span className="font-medium">{access.roleName}</span></li>)}</ul>
-              </div>}
+              {deptAccess.length > 0 && (
+                <div className="rounded-xl border border-line p-4">
+                  <h3 className="mb-2 text-sm font-semibold">
+                    Department roles
+                  </h3>
+                  <ul className="space-y-1 text-sm">
+                    {deptAccess.map((access) => (
+                      <li key={access.deptId}>
+                        {access.deptName}:{" "}
+                        <span className="font-medium">{access.roleName}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
-          {/* ── Teams Tab ── */}
-            <div className={activeTab === 'teams' ? 'space-y-4' : 'hidden'}>
-                <div>
-                  <h3 className="mb-1 text-sm font-semibold text-ink-700">Assigned Teams</h3>
-                  <p className="mb-3 text-xs text-ink-500">Agent has access to tickets assigned to any team they belong to regardless of the ticket's department.</p>
+            {/* ── Teams Tab ── */}
+            <div className={activeTab === "teams" ? "space-y-4" : "hidden"}>
+              <div>
+                <h3 className="mb-1 text-sm font-semibold text-ink-700">
+                  Assigned Teams
+                </h3>
+                <p className="mb-3 text-xs text-ink-500">
+                  Agent has access to tickets assigned to any team they belong
+                  to regardless of the ticket's department.
+                </p>
 
-                  {teamMemberships.length > 0 && (
-                    <div className="mb-3 overflow-hidden rounded-xl border border-line">
-                      <table className="w-full text-sm">
-                        <thead className="bg-paper">
-                          <tr>
-                            <th className="px-3 py-2 text-left font-medium text-ink-600">Team</th>
-                            <th className="px-3 py-2 text-left font-medium text-ink-600">Alerts</th>
-                            <th className="px-3 py-2" />
+                {teamMemberships.length > 0 && (
+                  <div className="mb-3 overflow-hidden rounded-xl border border-line">
+                    <table className="w-full text-sm">
+                      <thead className="bg-paper">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium text-ink-600">
+                            Team
+                          </th>
+                          <th className="px-3 py-2 text-left font-medium text-ink-600">
+                            Alerts
+                          </th>
+                          <th className="px-3 py-2" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {teamMemberships.map((tm) => (
+                          <tr key={tm.teamId} className="border-t border-line">
+                            <td className="px-3 py-2">{tm.teamName}</td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={tm.alerts}
+                                onChange={(e) =>
+                                  setTeamMemberships((prev) =>
+                                    prev.map((x) =>
+                                      x.teamId === tm.teamId
+                                        ? { ...x, alerts: e.target.checked }
+                                        : x,
+                                    ),
+                                  )
+                                }
+                                className="h-4 w-4 rounded border-line"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => removeTeam(tm.teamId)}
+                                className="text-rose-600 hover:text-rose-800"
+                              >
+                                ✕
+                              </button>
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {teamMemberships.map(tm => (
-                            <tr key={tm.teamId} className="border-t border-line">
-                              <td className="px-3 py-2">{tm.teamName}</td>
-                              <td className="px-3 py-2">
-                                <input
-                                  type="checkbox"
-                                  checked={tm.alerts}
-                                  onChange={e => setTeamMemberships(prev => prev.map(x =>
-                                    x.teamId === tm.teamId ? { ...x, alerts: e.target.checked } : x
-                                  ))}
-                                  className="h-4 w-4 rounded border-line"
-                                />
-                              </td>
-                              <td className="px-3 py-2">
-                                <button type="button" onClick={() => removeTeam(tm.teamId)} className="text-rose-600 hover:text-rose-800">✕</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  <div className="flex items-end gap-2">
-                    <Field label="Add Team">
-                      <select value={addTeamId} onChange={e => setAddTeamId(e.target.value)} className={`${inputClass} w-48`}>
-                        <option value="">— Select Team —</option>
-                        {availableTeams.map(t => <option key={t.id} value={t.id}>{t.name}{!t.active ? ' (inactive)' : ''}</option>)}
-                      </select>
-                    </Field>
-                    <button type="button" className={btnGhost} onClick={addTeam} disabled={!addTeamId}>+ Add</button>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
+                )}
 
-                  {options.teams.length === 0 && (
-                    <p className="mt-2 text-sm text-ink-400">No teams exist yet. Create a team first.</p>
-                  )}
+                <div className="flex items-end gap-2">
+                  <Field label="Add Team">
+                    <select
+                      value={addTeamId}
+                      onChange={(e) => setAddTeamId(e.target.value)}
+                      className={`${inputClass} w-48`}
+                    >
+                      <option value="">— Select Team —</option>
+                      {availableTeams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                          {!t.active ? " (inactive)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <button
+                    type="button"
+                    className={btnGhost}
+                    onClick={addTeam}
+                    disabled={!addTeamId}
+                  >
+                    + Add
+                  </button>
                 </div>
+
+                {options.teams.length === 0 && (
+                  <p className="mt-2 text-sm text-ink-400">
+                    No teams exist yet. Create a team first.
+                  </p>
+                )}
               </div>
+            </div>
 
-
-          {/* Form actions */}
+            {/* Form actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
               {currentAgent && (
-                <button type="button" className="mr-auto text-sm text-rose-600 hover:text-rose-800" onClick={() => void onDelete(currentAgent)}>
+                <button
+                  type="button"
+                  className="mr-auto text-sm text-rose-600 hover:text-rose-800"
+                  onClick={() => void onDelete(currentAgent)}
+                >
                   Delete Agent
                 </button>
               )}
-              <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+              <button
+                type="button"
+                className={btnGhost}
+                disabled={saving}
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
               <button type="submit" className={btnPrimary} disabled={saving}>
-                {saving ? 'Saving…' : (editing === 'new' ? 'Create Agent' : 'Save Changes')}
+                {saving
+                  ? "Saving…"
+                  : editing === "new"
+                    ? "Create Agent"
+                    : "Save Changes"}
               </button>
             </div>
           </form>
@@ -1694,7 +4017,11 @@ export function AdminAgentsPage() {
 
       {/* Loading state */}
       {loading && (
-        <Card><p className="py-4 text-center text-sm text-ink-500">Loading agents…</p></Card>
+        <Card>
+          <p className="py-4 text-center text-sm text-ink-500">
+            Loading agents…
+          </p>
+        </Card>
       )}
 
       {/* Agents table */}
@@ -1708,30 +4035,49 @@ export function AdminAgentsPage() {
                     <input
                       type="checkbox"
                       className="h-4 w-4 rounded border-line"
-                      checked={paginated.length > 0 && paginated.every(a => selected.has(a.id))}
-                      onChange={e => e.target.checked ? selectAll() : selectNone()}
+                      checked={
+                        paginated.length > 0 &&
+                        paginated.every((a) => selected.has(a.id))
+                      }
+                      onChange={(e) =>
+                        e.target.checked ? selectAll() : selectNone()
+                      }
                     />
                   </th>
-                  <th className="px-4 py-3 text-left">{colHeader('name', 'Name')}</th>
-                  <th className="px-4 py-3 text-left">{colHeader('username', 'Username')}</th>
-                  <th className="px-4 py-3 text-left">{colHeader('status', 'Status')}</th>
-                  <th className="px-4 py-3 text-left">{colHeader('dept', 'Department')}</th>
-                  <th className="px-4 py-3 text-left">{colHeader('created', 'Created')}</th>
-                  <th className="px-4 py-3 text-left">{colHeader('login', 'Last Login')}</th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("name", "Name")}
+                  </th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("username", "Username")}
+                  </th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("status", "Status")}
+                  </th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("dept", "Department")}
+                  </th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("created", "Created")}
+                  </th>
+                  <th className="px-4 py-3 text-left">
+                    {colHeader("login", "Last Login")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {paginated.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-ink-400">No agents found.</td>
+                    <td colSpan={7} className="py-8 text-center text-ink-400">
+                      No agents found.
+                    </td>
                   </tr>
                 )}
-                {paginated.map(agent => {
-                  const canManage = isSuperAdmin || !isElevatedAgent(agent)
+                {paginated.map((agent) => {
+                  const canManage = isSuperAdmin || !isElevatedAgent(agent);
                   return (
                     <tr
                       key={agent.id}
-                      className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? 'bg-brand-50' : ''}`}
+                      className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? "bg-brand-50" : ""}`}
                     >
                       <td className="px-4 py-3 text-center">
                         <input
@@ -1740,46 +4086,67 @@ export function AdminAgentsPage() {
                           disabled={!canManage}
                           checked={selected.has(agent.id)}
                           onChange={() => toggleSelect(agent.id)}
-                          title={canManage ? undefined : 'Only a super administrator can manage administrator accounts'}
+                          title={
+                            canManage
+                              ? undefined
+                              : "Only a super administrator can manage administrator accounts"
+                          }
                         />
                       </td>
                       <td className="px-4 py-3">
                         <button
                           type="button"
-                          className={`font-medium ${canManage ? 'text-brand-700 hover:underline' : 'cursor-default text-ink-700'}`}
-                          onClick={() => { if (canManage) openEdit(agent) }}
+                          className={`font-medium ${canManage ? "text-brand-700 hover:underline" : "cursor-default text-ink-700"}`}
+                          onClick={() => {
+                            if (canManage) openEdit(agent);
+                          }}
                         >
                           {agent.name}
                         </button>
                         {isElevatedAgent(agent) && (
                           <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">
-                            {agent.role === 'superadmin' ? 'super admin' : 'admin'}
+                            {agent.role === "superadmin"
+                              ? "super admin"
+                              : "admin"}
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-ink-600">{agent.username}</td>
+                      <td className="px-4 py-3 text-ink-600">
+                        {agent.username}
+                      </td>
                       <td className="px-4 py-3">
-                        {agent.isactive
-                          ? (
-                            <span className="text-green-700">
-                              Active
-                              {agent.onvacation && <em className="ml-1 text-ink-400">(vacation)</em>}
-                            </span>
-                            )
-                          : <span className="font-semibold text-rose-700">Locked</span>
-                        }
+                        {agent.isactive ? (
+                          <span className="text-green-700">
+                            Active
+                            {agent.onvacation && (
+                              <em className="ml-1 text-ink-400">(vacation)</em>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-rose-700">
+                            Locked
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-ink-600">
-                        {agent.deptName || <span className="text-ink-400">—</span>}
+                        {agent.deptName || (
+                          <span className="text-ink-400">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-ink-500">
-                        {agent.created ? new Date(agent.created).toLocaleDateString() : '—'}
+                        {agent.created
+                          ? new Date(agent.created).toLocaleDateString()
+                          : "—"}
                       </td>
                       <td className="px-4 py-3 text-ink-500">
-                        {agent.lastlogin ? new Date(agent.lastlogin).toLocaleDateString() : <span className="text-ink-400">Never</span>}
+                        {agent.lastlogin ? (
+                          new Date(agent.lastlogin).toLocaleDateString()
+                        ) : (
+                          <span className="text-ink-400">Never</span>
+                        )}
                       </td>
                     </tr>
-                  )
+                  );
                 })}
               </tbody>
             </table>
@@ -1788,100 +4155,160 @@ export function AdminAgentsPage() {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm text-ink-600">
-              <span>{filtered.length} agents · Page {page} of {totalPages}</span>
+              <span>
+                {filtered.length} agents · Page {page} of {totalPages}
+              </span>
               <div className="flex gap-2">
-                <button type="button" className={btnGhost} onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>← Prev</button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPage(p)}
-                    className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${p === page ? 'bg-brand-600 text-white' : 'hover:bg-paper'}`}
-                  >
-                    {p}
-                  </button>
-                ))}
-                <button type="button" className={btnGhost} onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}>Next →</button>
+                <button
+                  type="button"
+                  className={btnGhost}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                >
+                  ← Prev
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                  (p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPage(p)}
+                      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${p === page ? "bg-brand-600 text-white" : "hover:bg-paper"}`}
+                    >
+                      {p}
+                    </button>
+                  ),
+                )}
+                <button
+                  type="button"
+                  className={btnGhost}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages}
+                >
+                  Next →
+                </button>
               </div>
             </div>
           )}
         </Card>
       )}
     </div>
-  )
+  );
 }
 
 export function AdminStaffPage() {
-  return <AdminAgentsPage />
+  return <AdminAgentsPage />;
 }
 
-const settingTabs: { id: keyof Pick<SystemSettings, never> | string; label: string; keys: (keyof SystemSettings)[] }[] = [
-  { id: 'company', label: 'Company', keys: ['companyName', 'website', 'phone', 'address'] },
-  { id: 'system', label: 'System', keys: ['helpdeskName', 'defaultDeptId', 'timezone', 'language', 'logLevel'] },
-  { id: 'tickets', label: 'Tickets', keys: ['defaultPriority', 'maxOpenTickets', 'autolock', 'allowClientReopen', 'hideCollaboratorTickets'] },
-  { id: 'tasks', label: 'Tasks', keys: ['tasksEnabled'] },
-  { id: 'agents', label: 'Agents', keys: ['agentPwReset', 'twoFactor'] },
-  { id: 'users', label: 'Users', keys: ['registrationMode', 'verifyEmail'] },
-  { id: 'kb', label: 'Knowledgebase', keys: ['kbEnabled', 'kbPublishedOnly'] },
-  { id: 'alerts', label: 'Alerts', keys: ['alertNewTicket', 'alertMessageActivity', 'alertAssignment'] },
-  { id: 'autoresp', label: 'Autoresponder', keys: ['autorespNewTicket', 'autorespMessageActivity'] },
-]
+const settingTabs: {
+  id: keyof Pick<SystemSettings, never> | string;
+  label: string;
+  keys: (keyof SystemSettings)[];
+}[] = [
+  {
+    id: "company",
+    label: "Company",
+    keys: ["companyName", "website", "phone", "address"],
+  },
+  {
+    id: "system",
+    label: "System",
+    keys: ["helpdeskName", "defaultDeptId", "timezone", "language", "logLevel"],
+  },
+  {
+    id: "tickets",
+    label: "Tickets",
+    keys: [
+      "defaultPriority",
+      "maxOpenTickets",
+      "autolock",
+      "allowClientReopen",
+      "hideCollaboratorTickets",
+    ],
+  },
+  { id: "tasks", label: "Tasks", keys: ["tasksEnabled"] },
+  { id: "agents", label: "Agents", keys: ["agentPwReset", "twoFactor"] },
+  { id: "users", label: "Users", keys: ["registrationMode", "verifyEmail"] },
+  { id: "kb", label: "Knowledgebase", keys: ["kbEnabled", "kbPublishedOnly"] },
+  {
+    id: "alerts",
+    label: "Alerts",
+    keys: ["alertNewTicket", "alertMessageActivity", "alertAssignment"],
+  },
+  {
+    id: "autoresp",
+    label: "Autoresponder",
+    keys: ["autorespNewTicket", "autorespMessageActivity"],
+  },
+];
 
 const labels: Record<string, string> = {
-  companyName: 'Company name',
-  website: 'Website',
-  phone: 'Phone',
-  address: 'Address',
-  helpdeskName: 'Helpdesk name',
-  defaultDeptId: 'Default department',
-  timezone: 'Default timezone',
-  language: 'Default language',
-  logLevel: 'Default log level',
-  defaultPriority: 'Default priority',
-  maxOpenTickets: 'Max open tickets per user',
-  autolock: 'Auto-lock tickets on view',
-  tasksEnabled: 'Enable tasks',
-  agentPwReset: 'Allow agent password reset',
-  twoFactor: 'Require two-factor (demo flag)',
-  registrationMode: 'Registration mode',
-  verifyEmail: 'Require email verification',
-  kbEnabled: 'Enable knowledgebase',
-  kbPublishedOnly: 'Clients see published FAQs only',
-  allowClientReopen: 'Allow clients to reopen closed tickets',
-  hideCollaboratorTickets: 'Hide tickets where the user is only a collaborator',
-  alertNewTicket: 'Alert staff on new tickets',
-  alertMessageActivity: 'Alert staff on message activity',
-  alertAssignment: 'Alert staff on assignment',
-  autorespNewTicket: 'Autorespond when a ticket is created',
-  autorespMessageActivity: 'Autorespond on message activity',
-}
+  companyName: "Company name",
+  website: "Website",
+  phone: "Phone",
+  address: "Address",
+  helpdeskName: "Helpdesk name",
+  defaultDeptId: "Default department",
+  timezone: "Default timezone",
+  language: "Default language",
+  logLevel: "Default log level",
+  defaultPriority: "Default priority",
+  maxOpenTickets: "Max open tickets per user",
+  autolock: "Auto-lock tickets on view",
+  tasksEnabled: "Enable tasks",
+  agentPwReset: "Allow agent password reset",
+  twoFactor: "Require two-factor (demo flag)",
+  registrationMode: "Registration mode",
+  verifyEmail: "Require email verification",
+  kbEnabled: "Enable knowledgebase",
+  kbPublishedOnly: "Clients see published FAQs only",
+  allowClientReopen: "Allow clients to reopen closed tickets",
+  hideCollaboratorTickets: "Hide tickets where the user is only a collaborator",
+  alertNewTicket: "Alert staff on new tickets",
+  alertMessageActivity: "Alert staff on message activity",
+  alertAssignment: "Alert staff on assignment",
+  autorespNewTicket: "Autorespond when a ticket is created",
+  autorespMessageActivity: "Autorespond on message activity",
+};
 
 export function AdminSettingsPage() {
-  const { alert } = useDialogs()
-  const db = useDb()
-  const [params, setParams] = useSearchParams()
-  const tab = params.get('t') || 'company'
-  const current = settingTabs.find((t) => t.id === tab) ?? settingTabs[0]
+  const { alert } = useDialogs();
+  const db = useDb();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("t") || "company";
+  const current = settingTabs.find((t) => t.id === tab) ?? settingTabs[0];
 
   function onSave(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const patch: Partial<SystemSettings> = {}
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const patch: Partial<SystemSettings> = {};
     for (const key of current.keys) {
-      const value = db.settings[key]
-      if (typeof value === 'boolean') (patch as Record<string, unknown>)[key] = form.get(key) === 'on'
-      else if (typeof value === 'number') (patch as Record<string, unknown>)[key] = Number(form.get(key))
-      else (patch as Record<string, unknown>)[key] = String(form.get(key))
+      const value = db.settings[key];
+      if (typeof value === "boolean")
+        (patch as Record<string, unknown>)[key] = form.get(key) === "on";
+      else if (typeof value === "number")
+        (patch as Record<string, unknown>)[key] = Number(form.get(key));
+      else (patch as Record<string, unknown>)[key] = String(form.get(key));
     }
-    saveSettings(patch)
-    if (typeof patch.hideCollaboratorTickets === 'boolean') void saveApiTicketVisibility(patch.hideCollaboratorTickets).catch(async (error) => {
-      await alert(error instanceof Error ? error.message : 'Could not save collaborator visibility.')
-    })
+    saveSettings(patch);
+    if (typeof patch.hideCollaboratorTickets === "boolean")
+      void saveApiTicketVisibility(patch.hideCollaboratorTickets).catch(
+        async (error) => {
+          await alert(
+            error instanceof Error
+              ? error.message
+              : "Could not save collaborator visibility.",
+          );
+        },
+      );
   }
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Company, system, ticket, agent, user, and knowledgebase options" />
+      <PageHeader
+        title="Settings"
+        subtitle="Company, system, ticket, agent, user, and knowledgebase options"
+      />
       <div className="mb-4 grid gap-2 sm:hidden">
         <select
           className={inputClass}
@@ -1901,32 +4328,49 @@ export function AdminSettingsPage() {
             key={t.id}
             type="button"
             onClick={() => setParams({ t: t.id })}
-            className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${current.id === t.id ? 'bg-brand-600 text-white' : 'bg-surface ring-1 ring-line'}`}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${current.id === t.id ? "bg-brand-600 text-white" : "bg-surface ring-1 ring-line"}`}
           >
             {t.label}
           </button>
         ))}
       </div>
-      {current.id === 'company' ? (
+      {current.id === "company" ? (
         <AdminCompanySettings />
-      ) : current.id === 'system' ? (
+      ) : current.id === "system" ? (
         <AdminSystemSettings />
       ) : (
         <Card>
-          <form key={current.id} onSubmit={onSave} className="grid gap-4 sm:grid-cols-2">
+          <form
+            key={current.id}
+            onSubmit={onSave}
+            className="grid gap-4 sm:grid-cols-2"
+          >
             {current.keys.map((key) => {
-              const value = db.settings[key]
-              if (typeof value === 'boolean') {
+              const value = db.settings[key];
+              if (typeof value === "boolean") {
                 return (
-                  <Field key={key} label={labels[key]} className="sm:col-span-2">
-                    <input name={key} type="checkbox" defaultChecked={value} key={`${tab}-${key}-${String(value)}`} />
+                  <Field
+                    key={key}
+                    label={labels[key]}
+                    className="sm:col-span-2"
+                  >
+                    <input
+                      name={key}
+                      type="checkbox"
+                      defaultChecked={value}
+                      key={`${tab}-${key}-${String(value)}`}
+                    />
                   </Field>
-                )
+                );
               }
-              if (key === 'defaultDeptId') {
+              if (key === "defaultDeptId") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select name={key} defaultValue={String(value)} className={inputClass}>
+                    <select
+                      name={key}
+                      defaultValue={String(value)}
+                      className={inputClass}
+                    >
                       {db.departments.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
@@ -1934,50 +4378,73 @@ export function AdminSettingsPage() {
                       ))}
                     </select>
                   </Field>
-                )
+                );
               }
-              if (key === 'logLevel') {
+              if (key === "logLevel") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select name={key} defaultValue={String(value)} className={inputClass}>
-                      {(['debug', 'info', 'warning', 'error'] as LogLevel[]).map((l) => (
+                    <select
+                      name={key}
+                      defaultValue={String(value)}
+                      className={inputClass}
+                    >
+                      {(
+                        ["debug", "info", "warning", "error"] as LogLevel[]
+                      ).map((l) => (
                         <option key={l} value={l}>
                           {l}
                         </option>
                       ))}
                     </select>
                   </Field>
-                )
+                );
               }
-              if (key === 'defaultPriority') {
+              if (key === "defaultPriority") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select name={key} defaultValue={String(value)} className={inputClass}>
-                      {['low', 'normal', 'high', 'emergency'].map((l) => (
+                    <select
+                      name={key}
+                      defaultValue={String(value)}
+                      className={inputClass}
+                    >
+                      {["low", "normal", "high", "emergency"].map((l) => (
                         <option key={l} value={l}>
                           {l}
                         </option>
                       ))}
                     </select>
                   </Field>
-                )
+                );
               }
-              if (key === 'registrationMode') {
+              if (key === "registrationMode") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select name={key} defaultValue={String(value)} className={inputClass}>
+                    <select
+                      name={key}
+                      defaultValue={String(value)}
+                      className={inputClass}
+                    >
                       <option value="public">Public</option>
                       <option value="closed">Closed (invite)</option>
                       <option value="disabled">Disabled</option>
                     </select>
                   </Field>
-                )
+                );
               }
               return (
-                <Field key={key} label={labels[key]} className={key === 'address' ? 'sm:col-span-2' : ''}>
-                  <input name={key} type={typeof value === 'number' ? 'number' : 'text'} defaultValue={String(value)} className={inputClass} />
+                <Field
+                  key={key}
+                  label={labels[key]}
+                  className={key === "address" ? "sm:col-span-2" : ""}
+                >
+                  <input
+                    name={key}
+                    type={typeof value === "number" ? "number" : "text"}
+                    defaultValue={String(value)}
+                    className={inputClass}
+                  />
                 </Field>
-              )
+              );
             })}
             <div className="sm:col-span-2">
               <button className={btnPrimary}>Save changes</button>
@@ -1986,138 +4453,217 @@ export function AdminSettingsPage() {
         </Card>
       )}
     </div>
-  )
+  );
 }
 
 export function AdminEmailSettingsPage() {
-  const db = useDb()
+  const db = useDb();
   function onSave(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
     saveSettings({
-      defaultFromEmail: String(form.get('defaultFromEmail')),
-      stripQuotedReply: form.get('stripQuotedReply') === 'on',
-      acceptAllEmails: form.get('acceptAllEmails') === 'on',
-    })
+      defaultFromEmail: String(form.get("defaultFromEmail")),
+      stripQuotedReply: form.get("stripQuotedReply") === "on",
+      acceptAllEmails: form.get("acceptAllEmails") === "on",
+    });
   }
   return (
     <div>
-      <PageHeader title="Email settings" subtitle="Defaults for outbound mail and inbound fetching." />
+      <PageHeader
+        title="Email settings"
+        subtitle="Defaults for outbound mail and inbound fetching."
+      />
       <Card>
         <form onSubmit={onSave} className="grid gap-4">
           <Field label="Default system email">
-            <input name="defaultFromEmail" defaultValue={db.settings.defaultFromEmail} className={inputClass} />
+            <input
+              name="defaultFromEmail"
+              defaultValue={db.settings.defaultFromEmail}
+              className={inputClass}
+            />
           </Field>
           <Field label="Strip quoted replies">
-            <input name="stripQuotedReply" type="checkbox" defaultChecked={db.settings.stripQuotedReply} />
+            <input
+              name="stripQuotedReply"
+              type="checkbox"
+              defaultChecked={db.settings.stripQuotedReply}
+            />
           </Field>
           <Field label="Accept email on unknown users">
-            <input name="acceptAllEmails" type="checkbox" defaultChecked={db.settings.acceptAllEmails} />
+            <input
+              name="acceptAllEmails"
+              type="checkbox"
+              defaultChecked={db.settings.acceptAllEmails}
+            />
           </Field>
           <button className={btnPrimary}>Save</button>
         </form>
       </Card>
     </div>
-  )
+  );
 }
 
 export function AdminAuditsPage() {
-  const db = useDb()
+  const db = useDb();
   return (
     <div>
-      <PageHeader title="Audit logs" subtitle="Who changed tickets, users, and settings." />
+      <PageHeader
+        title="Audit logs"
+        subtitle="Who changed tickets, users, and settings."
+      />
       <DataTable
         rows={db.audits as unknown as Record<string, unknown>[]}
         rowKey={(row) => String((row as unknown as Audit).id)}
         empty="No audit events yet."
         columns={[
           {
-            key: 'createdAt',
-            label: 'Time',
-            render: (row) => <span className="whitespace-nowrap text-sm text-ink-600">{formatDate((row as unknown as Audit).createdAt)}</span>,
+            key: "createdAt",
+            label: "Time",
+            render: (row) => (
+              <span className="whitespace-nowrap text-sm text-ink-600">
+                {formatDate((row as unknown as Audit).createdAt)}
+              </span>
+            ),
           },
           {
-            key: 'actor',
-            label: 'Actor',
-            render: (row) => <span className="font-medium">{(row as unknown as Audit).actorName}</span>,
+            key: "actor",
+            label: "Actor",
+            render: (row) => (
+              <span className="font-medium">
+                {(row as unknown as Audit).actorName}
+              </span>
+            ),
           },
           {
-            key: 'action',
-            label: 'Action',
-            render: (row) => <span className="text-sm text-ink-700">{(row as unknown as Audit).action}</span>,
+            key: "action",
+            label: "Action",
+            render: (row) => (
+              <span className="text-sm text-ink-700">
+                {(row as unknown as Audit).action}
+              </span>
+            ),
           },
           {
-            key: 'object',
-            label: 'Object',
+            key: "object",
+            label: "Object",
             render: (row) => {
-              const audit = row as unknown as Audit
+              const audit = row as unknown as Audit;
               return (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-paper px-2 py-0.5 text-xs uppercase text-ink-600">{audit.objectType}</span>
-                  {audit.objectId ? <span className="text-xs text-ink-400">#{audit.objectId}</span> : null}
+                  <span className="rounded-full bg-paper px-2 py-0.5 text-xs uppercase text-ink-600">
+                    {audit.objectType}
+                  </span>
+                  {audit.objectId ? (
+                    <span className="text-xs text-ink-400">
+                      #{audit.objectId}
+                    </span>
+                  ) : null}
                 </div>
-              )
+              );
             },
           },
           {
-            key: 'details',
-            label: 'Details',
-            render: (row) => <span className="text-sm text-ink-600">{(row as unknown as Audit).details}</span>,
+            key: "details",
+            label: "Details",
+            render: (row) => (
+              <span className="text-sm text-ink-600">
+                {(row as unknown as Audit).details}
+              </span>
+            ),
           },
         ]}
         renderCard={(row) => {
-          const audit = row as unknown as Audit
+          const audit = row as unknown as Audit;
           return (
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-medium">
                   {audit.actorName} · {audit.action}
                 </p>
-                <span className="rounded-full bg-paper px-2 py-0.5 text-xs uppercase text-ink-600">{audit.objectType}</span>
+                <span className="rounded-full bg-paper px-2 py-0.5 text-xs uppercase text-ink-600">
+                  {audit.objectType}
+                </span>
               </div>
               <p className="mt-1 text-sm text-ink-600">{audit.details}</p>
-              <p className="mt-2 text-xs text-ink-400">{formatDate(audit.createdAt)}</p>
+              <p className="mt-2 text-xs text-ink-400">
+                {formatDate(audit.createdAt)}
+              </p>
             </Card>
-          )
+          );
         }}
       />
     </div>
-  )
+  );
 }
 
 // System logs handled by AdminSystemLogsPage (ost_syslog / ost_config)
 // System information handled by AdminInformationPage (ost_config / information_schema.TABLES / ost_file_chunk)
 
 export function AdminDiagnosticPage() {
-  const db = useDb()
-  const [result, setResult] = useState('')
-  const [error, setError] = useState('')
-  const [sending, setSending] = useState(false)
+  const db = useDb();
+  const [result, setResult] = useState("");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
   async function onSend(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const to = String(form.get('to'))
-    setSending(true); setError(''); setResult('')
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const to = String(form.get("to"));
+    setSending(true);
+    setError("");
+    setResult("");
     try {
-      const sent = await sendMailTest(to)
-      addLog({ type: 'info', title: 'Email diagnostic', body: 'SMTP test delivered to ' + sent.to })
-      setResult('SMTP test email sent to ' + sent.to + '.')
+      const sent = await sendMailTest(to);
+      addLog({
+        type: "info",
+        title: "Email diagnostic",
+        body: "SMTP test delivered to " + sent.to,
+      });
+      setResult("SMTP test email sent to " + sent.to + ".");
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'SMTP test failed.')
-    } finally { setSending(false) }
+      setError(err instanceof Error ? err.message : "SMTP test failed.");
+    } finally {
+      setSending(false);
+    }
   }
   return (
     <div>
-      <PageHeader title="Email diagnostic" subtitle="Send a real SMTP test message using the API server configuration." />
+      <PageHeader
+        title="Email diagnostic"
+        subtitle="Send a real SMTP test message using the API server configuration."
+      />
       <Card>
         <form onSubmit={onSend} className="grid gap-4">
-          <Field label="Recipient"><input name="to" type="email" required placeholder="you@example.com" className={inputClass} /></Field>
-          <Field label="Configured sender"><input readOnly value={db.settings.defaultFromEmail} className={inputClass} /></Field>
-          <button disabled={sending} className={btnPrimary}>{sending ? 'Sending…' : 'Send test email'}</button>
+          <Field label="Recipient">
+            <input
+              name="to"
+              type="email"
+              required
+              placeholder="you@example.com"
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Configured sender">
+            <input
+              readOnly
+              value={db.settings.defaultFromEmail}
+              className={inputClass}
+            />
+          </Field>
+          <button disabled={sending} className={btnPrimary}>
+            {sending ? "Sending…" : "Send test email"}
+          </button>
         </form>
-        {result ? <p className="mt-4 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-700">{result}</p> : null}
-        {error ? <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
+        {result ? (
+          <p className="mt-4 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-700">
+            {result}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
+            {error}
+          </p>
+        ) : null}
       </Card>
     </div>
-  )
+  );
 }
