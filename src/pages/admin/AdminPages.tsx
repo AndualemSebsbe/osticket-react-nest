@@ -21,6 +21,7 @@ import { AdminCompanySettings } from './AdminCompanySettings'
 import { AdminSystemSettings } from './AdminSystemSettings'
 import { AdminSystemLogsPage } from './AdminSystemLogsPage'
 import { AdminInformationPage } from './AdminInformationPage'
+import { AgentReportsPanel } from '../../components/AgentReportsPanel'
 export { AdminDepartmentsPage, AdminRolesPage, AdminTeamsPage, AdminSystemLogsPage, AdminSystemLogsPage as AdminLogsPage, AdminInformationPage, AdminInformationPage as AdminInfoPage }
 
 export function RequireStaff({ children }: { children: React.ReactNode }) {
@@ -76,7 +77,8 @@ export function AdminDashboardPage() {
   const byPath = Object.fromEntries(modules.map((m) => [m.to, m]))
   return (
     <div className="min-w-0 space-y-8">
-      <PageHeader title="Admin panel" subtitle="Dashboard / Settings / Manage / Emails / Agents tabs laid out for phones, tablets, and desktops." />
+      <PageHeader title="Dashboard" subtitle="Review department and agent ticket reports by timeline, and manage system modules below." />
+      <AgentReportsPanel />
       {adminGroupsForRole(user?.role).map((group) => {
         const items = group.items.filter((item) => item.to !== '/scp/admin')
         if (items.length === 0) return null
