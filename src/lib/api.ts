@@ -3079,3 +3079,172 @@ export function markAllApiNotificationsRead() {
     headers: currentSessionHeaders(),
   })
 }
+
+// ========== TICKET FILTERS (Admin > Manage > Ticket Filters) ==========
+export type ApiFilterTarget = 'Any' | 'Web' | 'API' | 'Email'
+
+export interface ApiFilterRule {
+  id?: string
+  what: string
+  whatLabel?: string
+  how: string
+  howLabel?: string
+  val: string
+  isactive?: boolean
+  notes?: string
+}
+
+export interface ApiFilterAction {
+  id?: string
+  sort?: number
+  type: string
+  label?: string
+  summary?: string
+  configuration: Record<string, unknown>
+  warning?: string
+}
+
+export interface ApiFilterWarning {
+  code: 'inactive_dept' | 'inactive_topic' | 'deleted_object'
+  message: string
+}
+
+export interface ApiTicketFilter {
+  id: string
+  name: string
+  execorder: number
+  isactive: boolean
+  flags: number
+  status: number
+  matchAllRules: boolean
+  stopOnMatch: boolean
+  target: ApiFilterTarget
+  emailId: string
+  targetChannel: string
+  targetLabel: string
+  notes: string
+  ruleCount: number
+  actionCount: number
+  rules: ApiFilterRule[]
+  actions: ApiFilterAction[]
+  warnings: ApiFilterWarning[]
+  created: string
+  updated: string
+}
+
+export interface ApiFilterOptions {
+  targets: Array<{ value: ApiFilterTarget; label: string }>
+  emails: Array<{ id: string; email: string; name: string; label: string }>
+  departments: Array<{ id: string; name: string; active: boolean; archived: boolean }>
+  staff: Array<{ id: string; name: string; username: string; email: string; active: boolean; departmentId: string }>
+  teams: Array<{ id: string; name: string; enabled: boolean }>
+  topics: Array<{ id: string; name: string; active: boolean; status: string }>
+  statuses: Array<{ id: string; name: string; state: string; enabled: boolean }>
+  priorities: Array<{ id: string; name: string; desc: string; color: string; urgency: number }>
+  slas: Array<{ id: string; name: string; active: boolean; gracePeriod: number }>
+  cannedResponses: Array<{ id: string; title: string; enabled: boolean; deptId: string }>
+  forms: Array<{
+    id: string
+    title: string
+    type: string
+    deleted: boolean
+    fields: Array<{
+      id: string
+      key: string
+      name: string
+      label: string
+      type: string
+      enabled: boolean
+      listId?: string
+      listName?: string
+    }>
+  }>
+  lists: Array<{
+    id: string
+    name: string
+    items: Array<{ id: string; value: string; extra: string; active: boolean }>
+  }>
+  matchGroups: Array<{
+    group: string
+    items: Array<{ key: string; label: string; listId?: string; fieldType?: string }>
+  }>
+  matchOperators: Array<{ value: string; label: string }>
+  actionTypes: Array<{
+    group: string
+    type: string
+    label: string
+    multiUse: boolean
+    description: string
+  }>
+}
+
+export interface ApiTicketFilterListResponse {
+  filters: ApiTicketFilter[]
+  options: ApiFilterOptions
+}
+
+export interface ApiTicketFilterInput {
+  name: string
+  execorder: number
+  isactive: boolean
+  matchAllRules: boolean
+  stopOnMatch: boolean
+  targetChannel: string
+  notes: string
+  rules: Array<{ what: string; how: string; val: string; isactive?: boolean; notes?: string }>
+  actions: Array<{ type: string; sort?: number; configuration: Record<string, unknown> }>
+}
+
+export function listApiFilters(token?: string | null) {
+  return request<ApiTicketFilterListResponse>('/admin/filters', {
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+}
+
+export function getApiFilter(id: string, token?: string | null) {
+  return request<{ filter: ApiTicketFilter; options: ApiFilterOptions }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    { headers: token ? { 'x-user-session': token } : currentSessionHeaders() },
+  )
+}
+
+export function createApiFilter(input: ApiTicketFilterInput, token?: string | null) {
+  return request<{ saved: boolean; id: string; filter: ApiTicketFilter }>('/admin/filters', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiFilter(id: string, input: ApiTicketFilterInput, token?: string | null) {
+  return request<{ saved: boolean; id: string; filter: ApiTicketFilter }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    {
+      method: 'PUT',
+      headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+      body: JSON.stringify(input),
+    },
+  )
+}
+
+export function deleteApiFilter(id: string, token?: string | null) {
+  return request<{ deleted: boolean; id: string }>(
+    '/admin/filters/' + encodeURIComponent(id),
+    {
+      method: 'DELETE',
+      headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    },
+  )
+}
+
+export function massApiFilterAction(
+  action: 'enable' | 'disable' | 'delete',
+  ids: string[],
+  token?: string | null,
+) {
+  return request<{ action: string; count: number }>('/admin/filters/mass-action', {
+    method: 'POST',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
