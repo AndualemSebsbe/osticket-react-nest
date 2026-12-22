@@ -45,6 +45,7 @@ import {
   listApiTeams,
   listApiTickets,
   listApiAssignableStaff,
+  listApiCannedResponses,
   lockApiTicket,
   mergeApiTicket,
   mirrorReply,
@@ -69,7 +70,7 @@ const id = () => crypto.randomUUID()
 const ticketNumber = () => String(Math.floor(100000 + Math.random() * 900000))
 const taskNumber = () => String(1000 + Math.floor(Math.random() * 8000))
 const ticketAttachmentExtensions = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip'])
-const postgresStateKeys: Array<keyof Database> = ['faqs','categories','teams','roles','slas','filters','emails','banlist','templates','canned','logs','apiKeys','pages','forms','lists','plugins','schedules','queues','audits','settings']
+const postgresStateKeys: Array<keyof Database> = ['faqs','categories','teams','roles','slas','filters','emails','banlist','templates','logs','apiKeys','pages','forms','lists','plugins','schedules','queues','audits','settings']
 
 function migrate(raw: Partial<Database>): Database {
   const base = seed()
@@ -705,10 +706,11 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
       listApiForms(token),
       listApiLists(token),
       listApiHelpTopics(token),
+      listApiCannedResponses(token),
     ])
     const failure = firstRejected(settled)
     if (failure) throw failure
-    const [appStateRes, usersRes, orgsRes, deptRes, rolesRes, teamsRes, slasRes, schedulesRes, formsRes, listsRes, topicsRes] = settled as Array<PromiseFulfilledResult<any>>
+    const [appStateRes, usersRes, orgsRes, deptRes, rolesRes, teamsRes, slasRes, schedulesRes, formsRes, listsRes, topicsRes, cannedRes] = settled as Array<PromiseFulfilledResult<any>>
     const db = load()
     hydratingAppState = true
     try {
@@ -764,6 +766,7 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
         items: String(list?.itemCount ?? 0),
       }))
       db.topics = mapAdminTopics(topicsRes.value?.topics || [])
+      db.canned = Array.isArray(cannedRes.value?.canned) ? cannedRes.value.canned : []
       cleanupPollutedState(db)
       lastPostgresStateSnapshot = postgresStateSnapshot(db)
       appStateHydrated = true
@@ -778,10 +781,11 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
       listApiOrganizations(token),
       listApiStaffDepartments(token),
       listApiPublicHelpTopics(),
+      listApiCannedResponses(token),
     ])
     const failure = firstRejected(settled)
     if (failure) throw failure
-    const [usersRes, orgsRes, deptRes, topicsRes] = settled as Array<PromiseFulfilledResult<any>>
+    const [usersRes, orgsRes, deptRes, topicsRes, cannedRes] = settled as Array<PromiseFulfilledResult<any>>
     const db = load()
     hydratingAppState = true
     try {
@@ -793,6 +797,7 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
         active: dept?.active !== undefined ? Boolean(dept.active) : dept?.status ? dept.status === 'active' : true,
       }))
       db.topics = mapPublicTopics(topicsRes.value?.topics || [])
+      db.canned = Array.isArray(cannedRes.value?.canned) ? cannedRes.value.canned : []
       cleanupPollutedState(db)
       persist(db)
     } finally {
@@ -1941,6 +1946,20 @@ export function removeCanned(cannedId: string) {
   db.canned = db.canned.filter((c) => c.id !== cannedId)
   save(db)
   emit()
+}
+
+export function replaceCanned(items: CannedResponse[]) {
+  const db = load()
+  db.canned = items
+  persist(db)
+  emit()
+}
+
+export function isCannedVisibleToUser(canned: CannedResponse, user?: { id?: string; role?: User['role'] } | null): boolean {
+  const ownerIsSuperAdmin = !canned.createdByStaffId || canned.createdByRole === 'superadmin'
+  if (ownerIsSuperAdmin && canned.sharedWithAll !== false) return true
+  if (ownerIsSuperAdmin && user?.role === 'superadmin') return true
+  return Boolean(user?.id && canned.createdByStaffId) && String(canned.createdByStaffId) === String(user!.id)
 }
 
 type Identified = { id: string }

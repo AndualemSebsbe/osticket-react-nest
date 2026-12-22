@@ -9,10 +9,11 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { WizardModule } from './wizard/wizard.module';
 import { TasksModule } from './tasks/tasks.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CannedModule } from './canned/canned.module';
 import { AdminAuditInterceptor } from './common/admin-audit.interceptor';
 
 @Module({
-  imports: [PrismaModule, MailModule, AuthModule, NotificationsModule, TicketsModule, AdminModule, DashboardModule, TasksModule, WizardModule],
+  imports: [PrismaModule, MailModule, AuthModule, NotificationsModule, TicketsModule, AdminModule, DashboardModule, TasksModule, CannedModule, WizardModule],
   providers: [{ provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor }],
 })
 export class AppModule {}

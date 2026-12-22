@@ -1,5 +1,13 @@
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { scopedDeptId } from '../common/staff-scope';
+
+export interface DashboardActor {
+  staffId: number;
+  role: 'agent' | 'admin' | 'superadmin';
+  email?: string;
+  deptId?: number;
+}
 
 export interface TabularReport {
   columns: string[];
@@ -20,6 +28,8 @@ export interface Timeframe {
   period: string;
   displayRange: string;
   startDateInput: string;
+  endDateInput?: string;
+  granularity?: 'hour' | 'day';
 }
 
 export interface Workload {
@@ -27,9 +37,11 @@ export interface Workload {
   pending: number;
   overdue: number;
   unassigned: number;
+  closed?: number;
 }
 
 export interface DashboardOverview {
+  scope?: 'agent' | 'admin' | 'superadmin';
   timeframe: Timeframe;
   workload: Workload;
   plots: PlotData;
@@ -38,6 +50,86 @@ export interface DashboardOverview {
     topic: TabularReport;
     staff: TabularReport;
   };
+}
+
+export type ReportPreset = 'today' | 'week' | 'month' | 'custom';
+
+export interface AgentReportDepartment {
+  id: string;
+  name: string;
+  active: boolean;
+  adminCount: number;
+  agentCount: number;
+}
+
+export interface AgentReportPerson {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar: string;
+  role: 'agent' | 'admin' | 'superadmin';
+  active: boolean;
+  deptId: string;
+  deptName: string;
+  openedInPeriod: number;
+  openInPeriod: number;
+  pendingInPeriod: number;
+  assignedInPeriod: number;
+  closedInPeriod: number;
+  reopenedInPeriod: number;
+  overdueInPeriod: number;
+  deletedInPeriod: number;
+  liveOpen: number;
+  livePending: number;
+  liveOverdue: number;
+  avgServiceHours: string;
+  avgResponseHours: string;
+}
+
+export interface AgentReportSummary {
+  totalStaff: number;
+  openInPeriod: number;
+  pendingInPeriod: number;
+  openedInPeriod: number;
+  assignedInPeriod: number;
+  closedInPeriod: number;
+  reopenedInPeriod: number;
+  overdueInPeriod: number;
+  deletedInPeriod: number;
+  liveOpen: number;
+  livePending: number;
+  liveOverdue: number;
+}
+
+export interface AgentReportResponse {
+  scope: 'admin' | 'superadmin';
+  timeframe: {
+    preset: ReportPreset;
+    start: string;
+    stop: string;
+    startDateInput: string;
+    endDateInput: string;
+    displayRange: string;
+    granularity: 'hour' | 'day';
+  };
+  currentDept: AgentReportDepartment | null;
+  departments: AgentReportDepartment[];
+  deptAdmins: AgentReportPerson[];
+  staff: AgentReportPerson[];
+  summary: AgentReportSummary;
+  chart: PlotData;
+  selectedStaffId: string | null;
+}
+
+export interface AgentReportQuery {
+  preset?: string;
+  start?: string;
+  end?: string;
+  q?: string;
+  deptId?: string;
+  role?: string;
+  staffId?: string;
 }
 
 const EVENT_NAMES: Record<number, string> = {
@@ -64,11 +156,20 @@ const PLOT_EVENT_IDS = [1, 2, 3, 4, 8, 6]; // Created, Closed, Reopened, Assigne
 
 const PERIOD_CHOICES: Record<string, string> = {
   'now': 'Up to today',
+  'today': 'Single Day',
   '+7 days': 'One Week',
   '+14 days': 'Two Weeks',
   '+1 month': 'One Month',
   '+3 months': 'One Quarter',
 };
+
+function parseExtra(raw: string | null | undefined): Record<string, any> {
+  try {
+    return JSON.parse(raw || '{}');
+  } catch {
+    return {};
+  }
+}
 
 function formatDateYMD(d: Date): string {
   const year = d.getFullYear();
@@ -77,49 +178,93 @@ function formatDateYMD(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function parseLocalDateYMD(input?: string): Date | null {
+  if (!input) return null;
+  const trimmed = String(input).trim();
+  const m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]) - 1;
+    const day = Number(m[3]);
+    const d = new Date(year, month, day, 0, 0, 0, 0);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return null;
+  parsed.setHours(0, 0, 0, 0);
+  return parsed;
+}
+
+function buildDisplayRange(startDate: Date, stopDate: Date): string {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const startFmt = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const stopFmt = stopDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  if (formatDateYMD(startDate) === formatDateYMD(stopDate)) {
+    return `${startFmt} (${timezone})`;
+  }
+  return `${startFmt} - ${stopFmt} (${timezone})`;
+}
+
 @Injectable()
 export class DashboardService {
   constructor(@Inject(PrismaService) private prisma: PrismaService) {}
 
-  parseTimeframe(startInput?: string, periodInput?: string): { startDate: Date; stopDate: Date; timeframe: Timeframe } {
-    let startDate: Date;
-    if (startInput && !isNaN(Date.parse(startInput))) {
-      startDate = new Date(startInput);
-    } else {
+  parseTimeframe(startInput?: string, periodInput?: string, endInput?: string): { startDate: Date; stopDate: Date; timeframe: Timeframe } {
+    const explicitEnd = parseLocalDateYMD(endInput);
+    const hasCustomRange = Boolean(explicitEnd && String(periodInput || '').toLowerCase() === 'custom') || Boolean(explicitEnd && !periodInput);
+
+    const period = hasCustomRange
+      ? 'custom'
+      : periodInput && Object.prototype.hasOwnProperty.call(PERIOD_CHOICES, periodInput)
+        ? periodInput
+        : 'now';
+
+    let startDate = parseLocalDateYMD(startInput);
+    if (!startDate) {
       startDate = new Date();
-      startDate.setMonth(startDate.getMonth() - 1);
+      if (period !== 'today') {
+        startDate.setMonth(startDate.getMonth() - 1);
+      }
     }
     startDate.setHours(0, 0, 0, 0);
 
-    const period = periodInput && Object.prototype.hasOwnProperty.call(PERIOD_CHOICES, periodInput)
-      ? periodInput
-      : 'now';
-
     let stopDate: Date;
-    if (period === 'now') {
+    if (explicitEnd && (period === 'custom' || !periodInput)) {
+      stopDate = new Date(explicitEnd);
+      stopDate.setHours(23, 59, 59, 999);
+      if (startDate > stopDate) {
+        const tmp = new Date(startDate);
+        startDate = new Date(stopDate);
+        startDate.setHours(0, 0, 0, 0);
+        stopDate = tmp;
+        stopDate.setHours(23, 59, 59, 999);
+      }
+    } else if (period === 'today') {
+      stopDate = new Date(startDate);
+      stopDate.setHours(23, 59, 59, 999);
+    } else if (period === 'now') {
       stopDate = new Date();
     } else if (period === '+7 days') {
-      stopDate = new Date(startDate.getTime() + 7 * 86400000);
+      stopDate = new Date(startDate.getTime() + 6 * 86400000);
       stopDate.setHours(23, 59, 59, 999);
     } else if (period === '+14 days') {
-      stopDate = new Date(startDate.getTime() + 14 * 86400000);
+      stopDate = new Date(startDate.getTime() + 13 * 86400000);
       stopDate.setHours(23, 59, 59, 999);
     } else if (period === '+1 month') {
       stopDate = new Date(startDate);
       stopDate.setMonth(stopDate.getMonth() + 1);
+      stopDate.setDate(stopDate.getDate() - 1);
       stopDate.setHours(23, 59, 59, 999);
     } else if (period === '+3 months') {
       stopDate = new Date(startDate);
       stopDate.setMonth(stopDate.getMonth() + 3);
+      stopDate.setDate(stopDate.getDate() - 1);
       stopDate.setHours(23, 59, 59, 999);
     } else {
       stopDate = new Date();
     }
 
-    const startFmt = startDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    const stopFmt = stopDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const displayRange = `${startFmt} - ${stopFmt} (${timezone})`;
+    const granularity: 'hour' | 'day' = formatDateYMD(startDate) === formatDateYMD(stopDate) ? 'hour' : 'day';
 
     return {
       startDate,
@@ -128,15 +273,129 @@ export class DashboardService {
         start: startDate.toISOString(),
         stop: stopDate.toISOString(),
         period,
-        displayRange,
+        displayRange: buildDisplayRange(startDate, stopDate),
         startDateInput: formatDateYMD(startDate),
+        endDateInput: formatDateYMD(stopDate),
+        granularity,
       },
     };
   }
 
-  async getWorkload(): Promise<Workload> {
+  parseReportTimeframe(presetInput?: string, startInput?: string, endInput?: string): {
+    startDate: Date;
+    stopDate: Date;
+    preset: ReportPreset;
+    granularity: 'hour' | 'day';
+    startDateInput: string;
+    endDateInput: string;
+    displayRange: string;
+  } {
+    const rawPreset = String(presetInput || 'week').toLowerCase();
+    const preset: ReportPreset =
+      rawPreset === 'today' || rawPreset === 'day'
+        ? 'today'
+        : rawPreset === 'month'
+          ? 'month'
+          : rawPreset === 'custom'
+            ? 'custom'
+            : 'week';
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let startDate: Date;
+    let stopDate: Date;
+
+    if (preset === 'today') {
+      startDate = parseLocalDateYMD(startInput) || new Date(today);
+      startDate.setHours(0, 0, 0, 0);
+      stopDate = new Date(startDate);
+      stopDate.setHours(23, 59, 59, 999);
+    } else if (preset === 'week') {
+      const parsedStart = parseLocalDateYMD(startInput);
+      const parsedEnd = parseLocalDateYMD(endInput);
+      if (parsedStart && parsedEnd) {
+        startDate = parsedStart;
+        stopDate = parsedEnd;
+      } else if (parsedStart) {
+        startDate = parsedStart;
+        stopDate = new Date(parsedStart.getTime() + 6 * 86400000);
+      } else {
+        stopDate = new Date(today);
+        startDate = new Date(today.getTime() - 6 * 86400000);
+      }
+      startDate.setHours(0, 0, 0, 0);
+      stopDate.setHours(23, 59, 59, 999);
+    } else if (preset === 'month') {
+      const parsedStart = parseLocalDateYMD(startInput);
+      const parsedEnd = parseLocalDateYMD(endInput);
+      if (parsedStart && parsedEnd) {
+        startDate = parsedStart;
+        stopDate = parsedEnd;
+      } else if (parsedStart) {
+        startDate = parsedStart;
+        stopDate = new Date(parsedStart);
+        stopDate.setMonth(stopDate.getMonth() + 1);
+        stopDate.setDate(stopDate.getDate() - 1);
+      } else {
+        stopDate = new Date(today);
+        startDate = new Date(today.getTime() - 29 * 86400000);
+      }
+      startDate.setHours(0, 0, 0, 0);
+      stopDate.setHours(23, 59, 59, 999);
+    } else {
+      startDate = parseLocalDateYMD(startInput) || new Date(today.getTime() - 6 * 86400000);
+      stopDate = parseLocalDateYMD(endInput) || new Date(today);
+      startDate.setHours(0, 0, 0, 0);
+      stopDate.setHours(23, 59, 59, 999);
+    }
+
+    if (startDate > stopDate) {
+      const tmp = new Date(startDate);
+      startDate = new Date(stopDate);
+      startDate.setHours(0, 0, 0, 0);
+      stopDate = tmp;
+      stopDate.setHours(23, 59, 59, 999);
+    }
+
+    const startDateInput = formatDateYMD(startDate);
+    const endDateInput = formatDateYMD(stopDate);
+    const granularity: 'hour' | 'day' = startDateInput === endDateInput ? 'hour' : 'day';
+
+    return {
+      startDate,
+      stopDate,
+      preset,
+      granularity,
+      startDateInput,
+      endDateInput,
+      displayRange: buildDisplayRange(startDate, stopDate),
+    };
+  }
+
+  private async resolveDeptScope(actor?: DashboardActor): Promise<number | null> {
+    if (!actor || actor.role === 'superadmin') return null;
+    if (actor.role === 'admin') {
+      return scopedDeptId(this.prisma, {
+        id: actor.staffId,
+        email: actor.email,
+        role: actor.role,
+      });
+    }
+    return actor.deptId || null;
+  }
+
+  async getWorkload(filter?: { staffId?: number; deptId?: number }): Promise<Workload> {
+    const where: Record<string, any> = {};
+    if (filter?.staffId) {
+      where.staff_id = BigInt(filter.staffId);
+    } else if (filter?.deptId) {
+      where.dept_id = BigInt(filter.deptId);
+    }
+
     const [tickets, statuses] = await Promise.all([
       this.prisma.ticket.findMany({
+        where,
         select: { status_id: true, isoverdue: true, staff_id: true, team_id: true },
       }),
       this.prisma.ticketStatus.findMany({ select: { id: true, state: true, name: true } }),
@@ -148,23 +407,30 @@ export class DashboardService {
     let pending = 0;
     let overdue = 0;
     let unassigned = 0;
+    let closed = 0;
 
     for (const t of tickets) {
       const state = statusMap.get(t.status_id.toString()) || 'open';
       if (state === 'open') {
         open++;
         if (t.isoverdue === 1) overdue++;
-        if (t.staff_id === 0n && t.team_id === 0n) unassigned++;
+        if (!filter?.staffId && t.staff_id === 0n && t.team_id === 0n) unassigned++;
       } else if (state === 'pending') {
         pending++;
         if (t.isoverdue === 1) overdue++;
+      } else if (state === 'closed') {
+        closed++;
       }
     }
 
-    return { open, pending, overdue, unassigned };
+    return { open, pending, overdue, unassigned, closed };
   }
 
-  async getPlotData(startDate: Date, stopDate: Date): Promise<PlotData> {
+  async getPlotData(
+    startDate: Date,
+    stopDate: Date,
+    filter?: { staffIds?: number[]; deptId?: number },
+  ): Promise<PlotData> {
     const events = PLOT_EVENT_IDS.map((id) => EVENT_NAMES[id] || `Event ${id}`);
     const plots: Record<string, number[]> = {};
     const totals: Record<string, number> = {};
@@ -173,49 +439,83 @@ export class DashboardService {
       totals[e] = 0;
     }
 
-    // Build day intervals
-    const dayMs = 86400000;
+    const isSingleDay = formatDateYMD(startDate) === formatDateYMD(stopDate);
     const times: string[] = [];
     const timestamps: number[] = [];
-    const current = new Date(startDate);
-    current.setHours(0, 0, 0, 0);
 
-    const endTarget = new Date(stopDate);
-    endTarget.setHours(23, 59, 59, 999);
+    if (isSingleDay) {
+      for (let h = 0; h < 24; h++) {
+        const label = `${String(h).padStart(2, '0')}:00`;
+        const dt = new Date(startDate);
+        dt.setHours(h, 0, 0, 0);
+        times.push(label);
+        timestamps.push(Math.floor(dt.getTime() / 1000));
+      }
+    } else {
+      const dayMs = 86400000;
+      const current = new Date(startDate);
+      current.setHours(0, 0, 0, 0);
+      const endTarget = new Date(stopDate);
+      endTarget.setHours(23, 59, 59, 999);
 
-    while (current <= endTarget) {
-      const ymd = formatDateYMD(current);
-      times.push(ymd);
-      timestamps.push(Math.floor(current.getTime() / 1000));
-      current.setTime(current.getTime() + dayMs);
+      while (current <= endTarget) {
+        times.push(formatDateYMD(current));
+        timestamps.push(Math.floor(current.getTime() / 1000));
+        current.setTime(current.getTime() + dayMs);
+      }
+
+      if (!times.length) {
+        times.push(formatDateYMD(startDate));
+        timestamps.push(Math.floor(startDate.getTime() / 1000));
+      }
     }
 
-    if (!times.length) {
-      const ymd = formatDateYMD(startDate);
-      times.push(ymd);
-      timestamps.push(Math.floor(startDate.getTime() / 1000));
+    if (filter?.staffIds && filter.staffIds.length === 0) {
+      for (const e of events) {
+        plots[e] = times.map(() => 0);
+      }
+      return { times, timestamps, events, plots, totals };
     }
 
-    // Fetch raw thread events grouped by date and event_id
-    const rows: Array<{ event_id: bigint | number; day: string; count: bigint | number }> = await this.prisma.$queryRawUnsafe(`
-      SELECT 
-        event_id,
-        TO_CHAR(timestamp, 'YYYY-MM-DD') AS day,
-        COUNT(DISTINCT id) AS count
-      FROM ost_thread_event
-      WHERE timestamp BETWEEN $1 AND $2
-        AND annulled = 0
-        AND thread_type = 'T'
-        AND event_id = ANY($3::bigint[])
-      GROUP BY event_id, TO_CHAR(timestamp, 'YYYY-MM-DD')
-      ORDER BY day ASC;
-    `, startDate, stopDate, PLOT_EVENT_IDS);
+    const params: any[] = [startDate, stopDate, PLOT_EVENT_IDS];
+    let extraClause = '';
+    if (filter?.staffIds && filter.staffIds.length > 0) {
+      params.push(filter.staffIds.map((id) => BigInt(id)));
+      extraClause += ` AND staff_id = ANY($${params.length}::bigint[])`;
+    }
+    if (filter?.deptId) {
+      params.push(BigInt(filter.deptId));
+      extraClause += ` AND dept_id = $${params.length}::bigint`;
+    }
+
+    const bucketExpr = isSingleDay
+      ? `LPAD(EXTRACT(HOUR FROM timestamp)::int::text, 2, '0') || ':00'`
+      : `TO_CHAR(timestamp, 'YYYY-MM-DD')`;
+
+    const rows: Array<{ event_id: bigint | number; bucket: string; count: bigint | number }> =
+      await this.prisma.$queryRawUnsafe(
+        `
+        SELECT
+          event_id,
+          ${bucketExpr} AS bucket,
+          COUNT(DISTINCT id) AS count
+        FROM ost_thread_event
+        WHERE timestamp BETWEEN $1 AND $2
+          AND annulled = 0
+          AND thread_type = 'T'
+          AND event_id = ANY($3::bigint[])
+          ${extraClause}
+        GROUP BY event_id, ${bucketExpr}
+        ORDER BY bucket ASC;
+        `,
+        ...params,
+      );
 
     const dataLookup = new Map<string, number>();
     for (const r of rows) {
       const eName = EVENT_NAMES[Number(r.event_id)];
       if (eName) {
-        dataLookup.set(`${r.day}:${eName}`, Number(r.count));
+        dataLookup.set(`${r.bucket}:${eName}`, Number(r.count));
       }
     }
 
@@ -230,15 +530,29 @@ export class DashboardService {
     return { times, timestamps, events, plots, totals };
   }
 
-  async getTabularData(group: 'dept' | 'topic' | 'staff', startDate: Date, stopDate: Date): Promise<TabularReport> {
+  async getTabularData(
+    group: 'dept' | 'topic' | 'staff',
+    startDate: Date,
+    stopDate: Date,
+    scope?: { staffId?: number; deptId?: number },
+  ): Promise<TabularReport> {
     const dashHeaders = ['Opened', 'Assigned', 'Overdue', 'Closed', 'Reopened', 'Deleted', 'Service Time', 'Response Time'];
 
     if (group === 'dept') {
       const headers = ['Department', ...dashHeaders];
-      const departments = await this.prisma.department.findMany({ orderBy: { name: 'asc' } });
+      const departments = await this.prisma.department.findMany({
+        where: scope?.deptId ? { id: BigInt(scope.deptId) } : undefined,
+        orderBy: { name: 'asc' },
+      });
+
+      const deptParams: any[] = [startDate, stopDate];
+      const deptFilterEvent = scope?.deptId ? ` AND dept_id = $3::bigint` : '';
+      const deptFilterCEvent = scope?.deptId ? ` AND c.dept_id = $3::bigint` : '';
+      const deptFilterTicket = scope?.deptId ? ` AND t.dept_id = $3::bigint` : '';
+      if (scope?.deptId) deptParams.push(BigInt(scope.deptId));
 
       const stats: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           dept_id,
           COUNT(CASE WHEN event_id = 1 THEN 1 END)::int as opened,
           COUNT(CASE WHEN event_id = 4 THEN 1 END)::int as assigned,
@@ -250,42 +564,45 @@ export class DashboardService {
         WHERE timestamp BETWEEN $1 AND $2
           AND annulled = 0
           AND thread_type = 'T'
+          ${deptFilterEvent}
         GROUP BY dept_id;
-      `, startDate, stopDate);
+      `, ...deptParams);
 
       const serviceTimes: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           c.dept_id,
           AVG(EXTRACT(EPOCH FROM (c.timestamp - o.timestamp)) / 3600.0) as avg_service_hours
         FROM ost_thread_event c
         JOIN ost_thread_event o ON c.thread_id = o.thread_id AND o.event_id = 1 AND o.annulled = 0
-        WHERE c.event_id = 2 
+        WHERE c.event_id = 2
           AND c.annulled = 0
           AND c.thread_type = 'T'
           AND c.timestamp BETWEEN $1 AND $2
+          ${deptFilterCEvent}
         GROUP BY c.dept_id;
-      `, startDate, stopDate);
+      `, ...deptParams);
 
       const responseTimes: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           t.dept_id,
           AVG(EXTRACT(EPOCH FROM (r.created - m.created)) / 3600.0) as avg_response_hours
         FROM ost_thread_entry r
         JOIN ost_thread th ON th.id = r.thread_id AND th.object_type = 'T'
         JOIN ost_ticket t ON t.ticket_id = th.object_id
         CROSS JOIN LATERAL (
-          SELECT created 
-          FROM ost_thread_entry 
-          WHERE thread_id = r.thread_id 
-            AND type = 'M' 
+          SELECT created
+          FROM ost_thread_entry
+          WHERE thread_id = r.thread_id
+            AND type = 'M'
             AND created <= r.created
-          ORDER BY created DESC 
+          ORDER BY created DESC
           LIMIT 1
         ) m
         WHERE r.type = 'R'
           AND r.created BETWEEN $1 AND $2
+          ${deptFilterTicket}
         GROUP BY t.dept_id;
-      `, startDate, stopDate);
+      `, ...deptParams);
 
       const statsMap = new Map(stats.map((s) => [String(s.dept_id), s]));
       const serviceMap = new Map(serviceTimes.map((s) => [String(s.dept_id), Number(s.avg_service_hours)]));
@@ -321,8 +638,14 @@ export class DashboardService {
       const headers = ['Help Topic', ...dashHeaders];
       const topics = await this.prisma.helpTopic.findMany({ orderBy: { topic: 'asc' } });
 
+      const topicParams: any[] = [startDate, stopDate];
+      const deptFilterEvent = scope?.deptId ? ` AND dept_id = $3::bigint` : '';
+      const deptFilterCEvent = scope?.deptId ? ` AND c.dept_id = $3::bigint` : '';
+      const deptFilterTicket = scope?.deptId ? ` AND t.dept_id = $3::bigint` : '';
+      if (scope?.deptId) topicParams.push(BigInt(scope.deptId));
+
       const stats: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           topic_id,
           COUNT(CASE WHEN event_id = 1 THEN 1 END)::int as opened,
           COUNT(CASE WHEN event_id = 4 THEN 1 END)::int as assigned,
@@ -335,44 +658,47 @@ export class DashboardService {
           AND annulled = 0
           AND thread_type = 'T'
           AND topic_id > 0
+          ${deptFilterEvent}
         GROUP BY topic_id;
-      `, startDate, stopDate);
+      `, ...topicParams);
 
       const serviceTimes: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           c.topic_id,
           AVG(EXTRACT(EPOCH FROM (c.timestamp - o.timestamp)) / 3600.0) as avg_service_hours
         FROM ost_thread_event c
         JOIN ost_thread_event o ON c.thread_id = o.thread_id AND o.event_id = 1 AND o.annulled = 0
-        WHERE c.event_id = 2 
+        WHERE c.event_id = 2
           AND c.annulled = 0
           AND c.thread_type = 'T'
           AND c.topic_id > 0
           AND c.timestamp BETWEEN $1 AND $2
+          ${deptFilterCEvent}
         GROUP BY c.topic_id;
-      `, startDate, stopDate);
+      `, ...topicParams);
 
       const responseTimes: any[] = await this.prisma.$queryRawUnsafe(`
-        SELECT 
+        SELECT
           t.topic_id,
           AVG(EXTRACT(EPOCH FROM (r.created - m.created)) / 3600.0) as avg_response_hours
         FROM ost_thread_entry r
         JOIN ost_thread th ON th.id = r.thread_id AND th.object_type = 'T'
         JOIN ost_ticket t ON t.ticket_id = th.object_id
         CROSS JOIN LATERAL (
-          SELECT created 
-          FROM ost_thread_entry 
-          WHERE thread_id = r.thread_id 
-            AND type = 'M' 
+          SELECT created
+          FROM ost_thread_entry
+          WHERE thread_id = r.thread_id
+            AND type = 'M'
             AND created <= r.created
-          ORDER BY created DESC 
+          ORDER BY created DESC
           LIMIT 1
         ) m
         WHERE r.type = 'R'
           AND t.topic_id > 0
           AND r.created BETWEEN $1 AND $2
+          ${deptFilterTicket}
         GROUP BY t.topic_id;
-      `, startDate, stopDate);
+      `, ...topicParams);
 
       const statsMap = new Map(stats.map((s) => [String(s.topic_id), s]));
       const serviceMap = new Map(serviceTimes.map((s) => [String(s.topic_id), Number(s.avg_service_hours)]));
@@ -406,12 +732,36 @@ export class DashboardService {
 
     // Default to 'staff'
     const headers = ['Agent', ...dashHeaders];
+    const staffWhere: Record<string, any> = {};
+    if (scope?.staffId) {
+      staffWhere.staff_id = scope.staffId;
+    } else if (scope?.deptId) {
+      staffWhere.dept_id = scope.deptId;
+    }
+
     const staffList = await this.prisma.staff.findMany({
+      where: staffWhere,
       orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }],
     });
 
+    const staffParams: any[] = [startDate, stopDate];
+    let staffClause = '';
+    let cStaffClause = '';
+    let rStaffClause = '';
+    if (scope?.staffId) {
+      staffParams.push(BigInt(scope.staffId));
+      staffClause = ` AND staff_id = $3::bigint`;
+      cStaffClause = ` AND c.staff_id = $3::bigint`;
+      rStaffClause = ` AND r.staff_id = $3::bigint`;
+    } else if (scope?.deptId) {
+      staffParams.push(BigInt(scope.deptId));
+      staffClause = ` AND dept_id = $3::bigint`;
+      cStaffClause = ` AND c.dept_id = $3::bigint`;
+      rStaffClause = '';
+    }
+
     const stats: any[] = await this.prisma.$queryRawUnsafe(`
-      SELECT 
+      SELECT
         staff_id,
         COUNT(CASE WHEN event_id = 1 THEN 1 END)::int as opened,
         COUNT(CASE WHEN event_id = 4 THEN 1 END)::int as assigned,
@@ -424,42 +774,45 @@ export class DashboardService {
         AND annulled = 0
         AND thread_type = 'T'
         AND staff_id > 0
+        ${staffClause}
       GROUP BY staff_id;
-    `, startDate, stopDate);
+    `, ...staffParams);
 
     const serviceTimes: any[] = await this.prisma.$queryRawUnsafe(`
-      SELECT 
+      SELECT
         c.staff_id,
         AVG(EXTRACT(EPOCH FROM (c.timestamp - o.timestamp)) / 3600.0) as avg_service_hours
       FROM ost_thread_event c
       JOIN ost_thread_event o ON c.thread_id = o.thread_id AND o.event_id = 1 AND o.annulled = 0
-      WHERE c.event_id = 2 
+      WHERE c.event_id = 2
         AND c.annulled = 0
         AND c.thread_type = 'T'
         AND c.staff_id > 0
         AND c.timestamp BETWEEN $1 AND $2
+        ${cStaffClause}
       GROUP BY c.staff_id;
-    `, startDate, stopDate);
+    `, ...staffParams);
 
     const responseTimes: any[] = await this.prisma.$queryRawUnsafe(`
-      SELECT 
+      SELECT
         r.staff_id,
         AVG(EXTRACT(EPOCH FROM (r.created - m.created)) / 3600.0) as avg_response_hours
       FROM ost_thread_entry r
       CROSS JOIN LATERAL (
-        SELECT created 
-        FROM ost_thread_entry 
-        WHERE thread_id = r.thread_id 
-          AND type = 'M' 
+        SELECT created
+        FROM ost_thread_entry
+        WHERE thread_id = r.thread_id
+          AND type = 'M'
           AND created <= r.created
-        ORDER BY created DESC 
+        ORDER BY created DESC
         LIMIT 1
       ) m
       WHERE r.type = 'R'
         AND r.staff_id > 0
         AND r.created BETWEEN $1 AND $2
+        ${rStaffClause}
       GROUP BY r.staff_id;
-    `, startDate, stopDate);
+    `, ...(rStaffClause ? staffParams : [startDate, stopDate]));
 
     const statsMap = new Map(stats.map((s) => [String(s.staff_id), s]));
     const serviceMap = new Map(serviceTimes.map((s) => [String(s.staff_id), Number(s.avg_service_hours)]));
@@ -491,18 +844,47 @@ export class DashboardService {
     return { columns: headers, data: rows };
   }
 
-  async getOverview(startInput?: string, periodInput?: string): Promise<DashboardOverview> {
-    const { startDate, stopDate, timeframe } = this.parseTimeframe(startInput, periodInput);
+  async getOverview(
+    startInput?: string,
+    periodInput?: string,
+    actor?: DashboardActor,
+    endInput?: string,
+  ): Promise<DashboardOverview> {
+    const { startDate, stopDate, timeframe } = this.parseTimeframe(startInput, periodInput, endInput);
+
+    // Agents may strictly see ONLY their own current statistics and activity.
+    if (actor?.role === 'agent') {
+      const [workload, plots, staffTable] = await Promise.all([
+        this.getWorkload({ staffId: actor.staffId }),
+        this.getPlotData(startDate, stopDate, { staffIds: [actor.staffId] }),
+        this.getTabularData('staff', startDate, stopDate, { staffId: actor.staffId }),
+      ]);
+      return {
+        scope: 'agent',
+        timeframe,
+        workload,
+        plots,
+        tables: {
+          dept: { columns: ['Department'], data: [] },
+          topic: { columns: ['Help Topic'], data: [] },
+          staff: staffTable,
+        },
+      };
+    }
+
+    const deptId = actor?.role === 'admin' ? await this.resolveDeptScope(actor) : null;
+    const filter = deptId ? { deptId } : undefined;
 
     const [workload, plots, deptTable, topicTable, staffTable] = await Promise.all([
-      this.getWorkload(),
-      this.getPlotData(startDate, stopDate),
-      this.getTabularData('dept', startDate, stopDate),
-      this.getTabularData('topic', startDate, stopDate),
-      this.getTabularData('staff', startDate, stopDate),
+      this.getWorkload(filter),
+      this.getPlotData(startDate, stopDate, filter),
+      this.getTabularData('dept', startDate, stopDate, filter),
+      this.getTabularData('topic', startDate, stopDate, filter),
+      this.getTabularData('staff', startDate, stopDate, filter),
     ]);
 
     return {
+      scope: actor?.role === 'admin' ? 'admin' : 'superadmin',
       timeframe,
       workload,
       plots,
@@ -514,9 +896,26 @@ export class DashboardService {
     };
   }
 
-  async exportCsv(group: 'dept' | 'topic' | 'staff', startInput?: string, periodInput?: string) {
-    const { startDate, stopDate } = this.parseTimeframe(startInput, periodInput);
-    const table = await this.getTabularData(group, startDate, stopDate);
+  async exportCsv(
+    group: 'dept' | 'topic' | 'staff',
+    startInput?: string,
+    periodInput?: string,
+    actor?: DashboardActor,
+    endInput?: string,
+  ) {
+    if (actor?.role === 'agent' && group !== 'staff') {
+      throw new ForbiddenException('Agents can only export their own statistics.');
+    }
+
+    const { startDate, stopDate } = this.parseTimeframe(startInput, periodInput, endInput);
+    const scope =
+      actor?.role === 'agent'
+        ? { staffId: actor.staffId }
+        : actor?.role === 'admin'
+          ? { deptId: (await this.resolveDeptScope(actor)) || undefined }
+          : undefined;
+
+    const table = await this.getTabularData(group, startDate, stopDate, scope);
 
     const escapeCell = (v: string | number) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const lines = [
@@ -524,11 +923,395 @@ export class DashboardService {
       ...table.data.map((row) => row.map(escapeCell).join(',')),
     ];
 
-    // UTF-8 BOM + CSV content
     const csvContent = '\uFEFF' + lines.join('\r\n');
     const ts = formatDateYMD(new Date()).replace(/-/g, '');
     const filename = `stats-${group}-${ts}.csv`;
 
+    return { filename, csvContent };
+  }
+
+  private async computeStaffMetrics(
+    staffRows: any[],
+    deptMap: Map<number, string>,
+    startDate: Date,
+    stopDate: Date,
+  ): Promise<AgentReportPerson[]> {
+    if (!staffRows.length) return [];
+
+    const staffIds = staffRows.map((s) => Number(s.staff_id));
+    const staffBigIds = staffIds.map((id) => BigInt(id));
+
+    const [eventStats, ticketStats, serviceTimes, responseTimes] = await Promise.all([
+      this.prisma.$queryRawUnsafe<any[]>(
+        `
+        SELECT
+          staff_id,
+          COUNT(CASE WHEN event_id = 1 THEN 1 END)::int as opened,
+          COUNT(CASE WHEN event_id = 4 THEN 1 END)::int as assigned,
+          COUNT(CASE WHEN event_id = 8 THEN 1 END)::int as overdue,
+          COUNT(CASE WHEN event_id = 2 THEN 1 END)::int as closed,
+          COUNT(CASE WHEN event_id = 3 THEN 1 END)::int as reopened,
+          COUNT(CASE WHEN event_id = 14 THEN 1 END)::int as deleted
+        FROM ost_thread_event
+        WHERE timestamp BETWEEN $1 AND $2
+          AND annulled = 0
+          AND thread_type = 'T'
+          AND staff_id = ANY($3::bigint[])
+        GROUP BY staff_id;
+        `,
+        startDate,
+        stopDate,
+        staffBigIds,
+      ),
+      this.prisma.$queryRawUnsafe<any[]>(
+        `
+        SELECT
+          t.staff_id,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'open' AND t.created BETWEEN $1 AND $2 THEN 1 END)::int as open_in_period,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'pending' AND t.created BETWEEN $1 AND $2 THEN 1 END)::int as pending_in_period,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'open' THEN 1 END)::int as live_open,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'pending' THEN 1 END)::int as live_pending,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) IN ('open', 'pending') AND t.isoverdue = 1 THEN 1 END)::int as live_overdue
+        FROM ost_ticket t
+        LEFT JOIN ost_ticket_status s ON s.id = t.status_id
+        WHERE t.staff_id = ANY($3::bigint[])
+        GROUP BY t.staff_id;
+        `,
+        startDate,
+        stopDate,
+        staffBigIds,
+      ),
+      this.prisma.$queryRawUnsafe<any[]>(
+        `
+        SELECT
+          c.staff_id,
+          AVG(EXTRACT(EPOCH FROM (c.timestamp - o.timestamp)) / 3600.0) as avg_service_hours
+        FROM ost_thread_event c
+        JOIN ost_thread_event o ON c.thread_id = o.thread_id AND o.event_id = 1 AND o.annulled = 0
+        WHERE c.event_id = 2
+          AND c.annulled = 0
+          AND c.thread_type = 'T'
+          AND c.staff_id = ANY($3::bigint[])
+          AND c.timestamp BETWEEN $1 AND $2
+        GROUP BY c.staff_id;
+        `,
+        startDate,
+        stopDate,
+        staffBigIds,
+      ),
+      this.prisma.$queryRawUnsafe<any[]>(
+        `
+        SELECT
+          r.staff_id,
+          AVG(EXTRACT(EPOCH FROM (r.created - m.created)) / 3600.0) as avg_response_hours
+        FROM ost_thread_entry r
+        CROSS JOIN LATERAL (
+          SELECT created
+          FROM ost_thread_entry
+          WHERE thread_id = r.thread_id
+            AND type = 'M'
+            AND created <= r.created
+          ORDER BY created DESC
+          LIMIT 1
+        ) m
+        WHERE r.type = 'R'
+          AND r.staff_id = ANY($3::bigint[])
+          AND r.created BETWEEN $1 AND $2
+        GROUP BY r.staff_id;
+        `,
+        startDate,
+        stopDate,
+        staffBigIds,
+      ),
+    ]);
+
+    const evMap = new Map(eventStats.map((r) => [String(r.staff_id), r]));
+    const tkMap = new Map(ticketStats.map((r) => [String(r.staff_id), r]));
+    const svcMap = new Map(serviceTimes.map((r) => [String(r.staff_id), Number(r.avg_service_hours)]));
+    const respMap = new Map(responseTimes.map((r) => [String(r.staff_id), Number(r.avg_response_hours)]));
+
+    return staffRows.map((s) => {
+      const id = String(s.staff_id);
+      const extra = parseExtra(s.extra);
+      const ev = evMap.get(id);
+      const tk = tkMap.get(id);
+      const svc = svcMap.get(id);
+      const resp = respMap.get(id);
+      const role: 'agent' | 'admin' | 'superadmin' = Number(s.issuperadmin)
+        ? 'superadmin'
+        : Number(s.isadmin)
+          ? 'admin'
+          : 'agent';
+      const name = [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username;
+
+      return {
+        id,
+        name,
+        username: s.username || '',
+        email: s.email || '',
+        avatar: String(extra.avatar || ''),
+        role,
+        active: Boolean(Number(s.isactive)),
+        deptId: String(s.dept_id || ''),
+        deptName: deptMap.get(Number(s.dept_id)) || 'Unassigned',
+        openedInPeriod: Number(ev?.opened || 0),
+        openInPeriod: Number(tk?.open_in_period || 0),
+        pendingInPeriod: Number(tk?.pending_in_period || 0),
+        assignedInPeriod: Number(ev?.assigned || 0),
+        closedInPeriod: Number(ev?.closed || 0),
+        reopenedInPeriod: Number(ev?.reopened || 0),
+        overdueInPeriod: Number(ev?.overdue || 0),
+        deletedInPeriod: Number(ev?.deleted || 0),
+        liveOpen: Number(tk?.live_open || 0),
+        livePending: Number(tk?.live_pending || 0),
+        liveOverdue: Number(tk?.live_overdue || 0),
+        avgServiceHours: svc != null && Number.isFinite(svc) ? svc.toFixed(1) : '0.0',
+        avgResponseHours: resp != null && Number.isFinite(resp) ? resp.toFixed(1) : '0.0',
+      };
+    });
+  }
+
+  async getAgentReport(query: AgentReportQuery, actor: DashboardActor): Promise<AgentReportResponse> {
+    if (actor.role === 'agent') {
+      throw new ForbiddenException('Only administrators can access agent reports.');
+    }
+
+    const isSuperAdmin = actor.role === 'superadmin';
+    const tf = this.parseReportTimeframe(query.preset, query.start, query.end);
+
+    const [allDepartments, allStaff] = await Promise.all([
+      this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.staff.findMany({ orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] }),
+    ]);
+
+    const deptMap = new Map<number, string>(allDepartments.map((d) => [Number(d.id), d.name]));
+
+    // Count admins & agents per department
+    const deptAdminCounts = new Map<number, number>();
+    const deptAgentCounts = new Map<number, number>();
+    for (const s of allStaff) {
+      const did = Number(s.dept_id || 0);
+      if (Number(s.isadmin) || Number(s.issuperadmin)) {
+        deptAdminCounts.set(did, (deptAdminCounts.get(did) || 0) + 1);
+      } else {
+        deptAgentCounts.set(did, (deptAgentCounts.get(did) || 0) + 1);
+      }
+    }
+
+    const toDeptSummary = (d: any): AgentReportDepartment => ({
+      id: String(d.id),
+      name: d.name,
+      active: !(d.flags & 2) && Boolean(d.flags & 1),
+      adminCount: deptAdminCounts.get(Number(d.id)) || 0,
+      agentCount: deptAgentCounts.get(Number(d.id)) || 0,
+    });
+
+    // Resolve authorized department scope
+    let selectedDeptId: number | null = null;
+    if (isSuperAdmin) {
+      const parsedDept = query.deptId && /^\d+$/.test(String(query.deptId).trim())
+        ? Number(String(query.deptId).trim())
+        : null;
+      selectedDeptId = parsedDept && deptMap.has(parsedDept) ? parsedDept : null;
+    } else {
+      selectedDeptId = await this.resolveDeptScope(actor);
+    }
+
+    const visibleDepartments = isSuperAdmin
+      ? allDepartments.map(toDeptSummary)
+      : allDepartments.filter((d) => Number(d.id) === selectedDeptId).map(toDeptSummary);
+
+    const currentDept = selectedDeptId !== null
+      ? visibleDepartments.find((d) => Number(d.id) === selectedDeptId) || null
+      : null;
+
+    // Admins list for the selected department (superadmin uses this to see who the admins are)
+    const adminRows = isSuperAdmin
+      ? allStaff.filter((s) => {
+          const elevated = Boolean(Number(s.isadmin) || Number(s.issuperadmin));
+          if (!elevated) return false;
+          if (selectedDeptId !== null) return Number(s.dept_id) === selectedDeptId;
+          return true;
+        })
+      : [];
+
+    // Candidate staff rows subject to role/department scope
+    const roleFilter = isSuperAdmin
+      ? (query.role === 'admin' || query.role === 'agent' ? query.role : 'all')
+      : 'agent';
+
+    let candidateStaff = allStaff.filter((s) => {
+      const elevated = Boolean(Number(s.isadmin) || Number(s.issuperadmin));
+      if (!isSuperAdmin) {
+        // Admins see only agents within their own primary department
+        return !elevated && Number(s.dept_id) === selectedDeptId;
+      }
+      if (selectedDeptId !== null && Number(s.dept_id) !== selectedDeptId) return false;
+      if (roleFilter === 'admin') return elevated;
+      if (roleFilter === 'agent') return !elevated;
+      return true;
+    });
+
+    // Apply search query (name, username, email)
+    const search = String(query.q || '').trim().toLowerCase();
+    if (search) {
+      candidateStaff = candidateStaff.filter((s) => {
+        const fullName = [s.firstname, s.lastname].filter(Boolean).join(' ').toLowerCase();
+        const username = String(s.username || '').toLowerCase();
+        const email = String(s.email || '').toLowerCase();
+        return fullName.includes(search) || username.includes(search) || email.includes(search);
+      });
+    }
+
+    // Compute metrics in one batched pass for candidateStaff + adminRows (deduped)
+    const unionMap = new Map<number, any>();
+    for (const s of candidateStaff) unionMap.set(Number(s.staff_id), s);
+    for (const s of adminRows) unionMap.set(Number(s.staff_id), s);
+    const unionRows = Array.from(unionMap.values());
+
+    const computedAll = await this.computeStaffMetrics(unionRows, deptMap, tf.startDate, tf.stopDate);
+    const computedById = new Map(computedAll.map((p) => [p.id, p]));
+
+    const staff = candidateStaff
+      .map((s) => {
+        const item = computedById.get(String(s.staff_id));
+        return item ? { ...item } : null;
+      })
+      .filter((item): item is AgentReportPerson => item !== null);
+
+    const deptAdmins = adminRows
+      .map((s) => {
+        const item = computedById.get(String(s.staff_id));
+        return item ? { ...item } : null;
+      })
+      .filter((item): item is AgentReportPerson => item !== null);
+
+    // Optional single-person focus for chart
+    const requestedStaffId = query.staffId && /^\d+$/.test(String(query.staffId).trim())
+      ? String(query.staffId).trim()
+      : null;
+
+    let selectedStaffId: string | null = null;
+    if (requestedStaffId && unionMap.has(Number(requestedStaffId))) {
+      selectedStaffId = requestedStaffId;
+    }
+
+    const chartStaffIds = selectedStaffId
+      ? [Number(selectedStaffId)]
+      : staff.map((p) => Number(p.id));
+
+    const chart = await this.getPlotData(tf.startDate, tf.stopDate, {
+      staffIds: chartStaffIds,
+    });
+
+    const summary: AgentReportSummary = staff.reduce<AgentReportSummary>(
+      (acc, row) => ({
+        totalStaff: acc.totalStaff + 1,
+        openInPeriod: acc.openInPeriod + row.openInPeriod,
+        pendingInPeriod: acc.pendingInPeriod + row.pendingInPeriod,
+        openedInPeriod: acc.openedInPeriod + row.openedInPeriod,
+        assignedInPeriod: acc.assignedInPeriod + row.assignedInPeriod,
+        closedInPeriod: acc.closedInPeriod + row.closedInPeriod,
+        reopenedInPeriod: acc.reopenedInPeriod + row.reopenedInPeriod,
+        overdueInPeriod: acc.overdueInPeriod + row.overdueInPeriod,
+        deletedInPeriod: acc.deletedInPeriod + row.deletedInPeriod,
+        liveOpen: acc.liveOpen + row.liveOpen,
+        livePending: acc.livePending + row.livePending,
+        liveOverdue: acc.liveOverdue + row.liveOverdue,
+      }),
+      {
+        totalStaff: 0,
+        openInPeriod: 0,
+        pendingInPeriod: 0,
+        openedInPeriod: 0,
+        assignedInPeriod: 0,
+        closedInPeriod: 0,
+        reopenedInPeriod: 0,
+        overdueInPeriod: 0,
+        deletedInPeriod: 0,
+        liveOpen: 0,
+        livePending: 0,
+        liveOverdue: 0,
+      },
+    );
+
+    return {
+      scope: isSuperAdmin ? 'superadmin' : 'admin',
+      timeframe: {
+        preset: tf.preset,
+        start: tf.startDate.toISOString(),
+        stop: tf.stopDate.toISOString(),
+        startDateInput: tf.startDateInput,
+        endDateInput: tf.endDateInput,
+        displayRange: tf.displayRange,
+        granularity: tf.granularity,
+      },
+      currentDept,
+      departments: visibleDepartments,
+      deptAdmins,
+      staff,
+      summary,
+      chart,
+      selectedStaffId,
+    };
+  }
+
+  async exportAgentReportCsv(query: AgentReportQuery, actor: DashboardActor) {
+    const report = await this.getAgentReport(query, actor);
+    const headers = [
+      'Name',
+      'Username',
+      'Email',
+      'Role',
+      'Department',
+      'Status',
+      'Open (Timeline)',
+      'Pending (Timeline)',
+      'Opened (Events)',
+      'Assigned (Events)',
+      'Closed (Events)',
+      'Reopened (Events)',
+      'Overdue (Events)',
+      'Deleted (Events)',
+      'Live Open',
+      'Live Pending',
+      'Live Overdue',
+      'Avg Service Time (hrs)',
+      'Avg Response Time (hrs)',
+    ];
+
+    const escapeCell = (v: string | number) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [
+      headers.map(escapeCell).join(','),
+      ...report.staff.map((p) =>
+        [
+          p.name,
+          p.username,
+          p.email,
+          p.role,
+          p.deptName,
+          p.active ? 'Active' : 'Disabled',
+          p.openInPeriod,
+          p.pendingInPeriod,
+          p.openedInPeriod,
+          p.assignedInPeriod,
+          p.closedInPeriod,
+          p.reopenedInPeriod,
+          p.overdueInPeriod,
+          p.deletedInPeriod,
+          p.liveOpen,
+          p.livePending,
+          p.liveOverdue,
+          p.avgServiceHours,
+          p.avgResponseHours,
+        ]
+          .map(escapeCell)
+          .join(','),
+      ),
+    ];
+
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const filename = `agent-report-${report.timeframe.startDateInput}-to-${report.timeframe.endDateInput}.csv`;
     return { filename, csvContent };
   }
 }

@@ -12,6 +12,10 @@ import { isAdminRole } from '../../lib/roles'
 import { useDialogs } from '../../context/DialogContext'
 import {
   closeApiTask,
+  createApiCannedResponse,
+  deleteApiCannedResponse,
+  listApiCannedResponses,
+  updateApiCannedResponse,
   createApiFaqArticle,
   createApiTask,
   deleteApiFaqArticle,
@@ -48,13 +52,13 @@ import {
   accountSessionToken,
   clientRecordId,
   hydrateTasksFromApi,
-  removeCanned,
   removeFaq,
   removeRecord,
+  isCannedVisibleToUser,
+  replaceCanned,
   replaceFaqs,
   syncDirectoryUsersFromApi,
   updateProfile,
-  upsertCanned,
   upsertFaq,
   upsertRecord,
   upsertUser,
@@ -1019,53 +1023,135 @@ export function StaffKbManagePage() {
 export function StaffCannedPage() {
   const db = useDb()
   const { user } = useAuth()
+  const { confirm } = useDialogs()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<CannedResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    void listApiCannedResponses()
+      .then((res) => {
+        if (!active) return
+        replaceCanned(Array.isArray(res?.canned) ? res.canned : [])
+        setError('')
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : 'Could not load canned responses.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [user?.id, user?.role])
+
+  const isSuperAdminOwned = (canned: CannedResponse) =>
+    !canned.createdByStaffId || canned.createdByRole === 'superadmin'
+
+  const isShared = (canned: CannedResponse) =>
+    isSuperAdminOwned(canned) && canned.sharedWithAll !== false
 
   const canManage = (canned: CannedResponse) => {
-    if (user?.role === 'superadmin') return true
-    return !!canned.createdByStaffId && String(canned.createdByStaffId) === String(user?.id ?? '')
+    if (canned.createdByStaffId && String(canned.createdByStaffId) === String(user?.id ?? '')) return true
+    return user?.role === 'superadmin' && isSuperAdminOwned(canned)
   }
-  const visible = (db.canned as CannedResponse[]).filter((canned) => {
-    // Superadmin-created (or legacy/no owner) responses are available to all staff.
-    if (!canned.createdByStaffId || canned.createdByRole === 'superadmin') return true
-    // Agent/admin-created responses are only available to that creator.
-    return String(canned.createdByStaffId) === String(user?.id ?? '')
-  })
 
-  function onSave(e: FormEvent<HTMLFormElement>) {
+  const visible = (db.canned as CannedResponse[]).filter((canned) => isCannedVisibleToUser(canned, user))
+
+  async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    upsertCanned({
-      id: editing?.id,
-      title: String(form.get('title')),
-      body: String(form.get('body')),
-      deptId: String(form.get('deptId')) || undefined,
-      createdByStaffId: editing?.createdByStaffId ?? (user?.id ? String(user.id) : undefined),
-      createdByRole: editing?.createdByRole ?? user?.role,
-    })
-    setAdding(false)
-    setEditing(null)
+    const payload = {
+      title: String(form.get('title') || '').trim(),
+      body: String(form.get('body') || '').trim(),
+      deptId: String(form.get('deptId') || '') || undefined,
+      ...(user?.role === 'superadmin' ? { sharedWithAll: form.get('sharedWithAll') === 'on' } : {}),
+    }
+    setSaving(true)
+    setError('')
+    try {
+      if (editing) {
+        const res = await updateApiCannedResponse(editing.id, payload)
+        const updated = res.canned
+        replaceCanned((db.canned as CannedResponse[]).map((item) => (item.id === updated.id ? updated : item)))
+      } else {
+        const res = await createApiCannedResponse(payload)
+        replaceCanned([...(db.canned as CannedResponse[]), res.canned])
+      }
+      setAdding(false)
+      setEditing(null)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not save canned response.')
+    } finally {
+      setSaving(false)
+    }
   }
+
+  async function onDelete(canned: CannedResponse) {
+    const ok = await confirm({
+      title: 'Delete canned response',
+      description: `Delete "${canned.title}"? This action cannot be undone.`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteApiCannedResponse(canned.id)
+      replaceCanned((db.canned as CannedResponse[]).filter((item) => item.id !== canned.id))
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not delete canned response.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const scopeBadge = (canned: CannedResponse) =>
+    isShared(canned) ? (
+      <span className="inline-flex rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200">
+        Shared (All staff)
+      </span>
+    ) : isSuperAdminOwned(canned) ? (
+      <span className="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
+        Superadmin only
+      </span>
+    ) : (
+      <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-700/60 dark:text-slate-200">
+        Only me
+      </span>
+    )
+
   return (
     <div>
       <PageHeader
         title="Canned responses"
-        subtitle="Premade replies agents can insert on a ticket."
+        subtitle={
+          user?.role === 'superadmin'
+            ? 'Choose whether each response is shared with all admins and agents or kept superadmin-only.'
+            : 'Use shared responses from superadmins and create private responses available only to you.'
+        }
         actions={
-          <button type="button" className={btnPrimary} onClick={() => { setEditing(null); setAdding((v) => !v) }}>
+          <button type="button" className={btnPrimary} onClick={() => { setEditing(null); setError(''); setAdding((v) => !v) }}>
             New response
           </button>
         }
       />
+      {error ? (
+        <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+          {error}
+        </p>
+      ) : null}
       <FormModal
         open={Boolean(adding || editing)}
-        onOpenChange={(open) => { if (!open) { setAdding(false); setEditing(null) } }}
+        onOpenChange={(open) => { if (!open && !saving) { setAdding(false); setEditing(null) } }}
         title={editing ? 'Edit canned response' : 'New canned response'}
         size="lg"
       >
         {adding || editing ? (
-          <form key={editing?.id || 'new'} onSubmit={onSave} className="grid gap-4">
+          <form key={editing?.id || 'new'} onSubmit={(e) => void onSave(e)} className="grid gap-4">
             <Field label="Title">
               <input name="title" required defaultValue={editing?.title} className={inputClass} />
             </Field>
@@ -1082,78 +1168,112 @@ export function StaffCannedPage() {
             <Field label="Body">
               <textarea name="body" required rows={5} defaultValue={editing?.body} className={inputClass} />
             </Field>
+            {user?.role === 'superadmin' ? (
+              <label className="flex items-start gap-2.5 rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm text-ink-800 dark:bg-slate-900/40 dark:text-slate-200">
+                <input
+                  name="sharedWithAll"
+                  type="checkbox"
+                  defaultChecked={editing ? editing.sharedWithAll !== false : true}
+                  className="mt-0.5 h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block font-medium">Share with all admins and agents</span>
+                  <span className="block text-xs text-ink-500">
+                    If unchecked, this canned response will only be available to superadmins.
+                  </span>
+                </span>
+              </label>
+            ) : (
+              <p className="text-xs text-ink-500">
+                Visibility: private — available only to you.
+              </p>
+            )}
             <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
+              <button type="button" disabled={saving} className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
                 Cancel
               </button>
-              <button className={btnPrimary}>Save</button>
+              <button type="submit" disabled={saving} className={btnPrimary}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
             </div>
           </form>
         ) : null}
       </FormModal>
-      <DataTable
-        rows={visible as unknown as Record<string, unknown>[]}
-        rowKey={(row) => String((row as unknown as CannedResponse).id)}
-        empty="No canned responses available."
-        columns={[
-          {
-            key: 'title',
-            label: 'Title',
-            render: (row) => <span className="font-medium">{(row as unknown as CannedResponse).title}</span>,
-          },
-          {
-            key: 'department',
-            label: 'Department',
-            render: (row) => {
-              const canned = row as unknown as CannedResponse
-              return <span className="text-sm text-ink-600">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</span>
+      {loading && visible.length === 0 ? (
+        <p className="text-sm text-ink-500">Loading canned responses…</p>
+      ) : (
+        <DataTable
+          rows={visible as unknown as Record<string, unknown>[]}
+          rowKey={(row) => String((row as unknown as CannedResponse).id)}
+          empty="No canned responses available."
+          columns={[
+            {
+              key: 'title',
+              label: 'Title',
+              render: (row) => <span className="font-medium">{(row as unknown as CannedResponse).title}</span>,
             },
-          },
-          {
-            key: 'body',
-            label: 'Body',
-            render: (row) => <p className="line-clamp-2 text-sm text-ink-600">{(row as unknown as CannedResponse).body}</p>,
-          },
-          {
-            key: 'actions',
-            label: 'Actions',
-            render: (row) => {
-              const canned = row as unknown as CannedResponse
-              if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
-              return (
-                <div className="flex flex-wrap gap-3">
-                  <button type="button" className="text-sm text-brand-600 hover:text-brand-700" onClick={() => { setEditing(canned); setAdding(false) }}>
-                    Edit
-                  </button>
-                  <button type="button" className="text-sm text-rose-600 hover:text-rose-700" onClick={() => removeCanned(canned.id)}>
-                    Delete
-                  </button>
-                </div>
-              )
+            {
+              key: 'visibility',
+              label: 'Visibility',
+              render: (row) => scopeBadge(row as unknown as CannedResponse),
             },
-          },
-        ]}
-        renderCard={(row) => {
-          const canned = row as unknown as CannedResponse
-          return (
-            <Card>
-              <p className="font-medium">{canned.title}</p>
-              <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
-              <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
-              {canManage(canned) ? (
-                <div className="mt-2 flex gap-3">
-                  <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(canned); setAdding(false) }}>
-                    Edit
-                  </button>
-                  <button type="button" className="text-sm text-rose-600" onClick={() => removeCanned(canned.id)}>
-                    Delete
-                  </button>
+            {
+              key: 'department',
+              label: 'Department',
+              render: (row) => {
+                const canned = row as unknown as CannedResponse
+                return <span className="text-sm text-ink-600">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</span>
+              },
+            },
+            {
+              key: 'body',
+              label: 'Body',
+              render: (row) => <p className="line-clamp-2 text-sm text-ink-600">{(row as unknown as CannedResponse).body}</p>,
+            },
+            {
+              key: 'actions',
+              label: 'Actions',
+              render: (row) => {
+                const canned = row as unknown as CannedResponse
+                if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
+                return (
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" disabled={saving} className="text-sm text-brand-600 hover:text-brand-700 disabled:opacity-50" onClick={() => { setEditing(canned); setAdding(false); setError('') }}>
+                      Edit
+                    </button>
+                    <button type="button" disabled={saving} className="text-sm text-rose-600 hover:text-rose-700 disabled:opacity-50" onClick={() => void onDelete(canned)}>
+                      Delete
+                    </button>
+                  </div>
+                )
+              },
+            },
+          ]}
+          renderCard={(row) => {
+            const canned = row as unknown as CannedResponse
+            return (
+              <Card>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-medium">{canned.title}</p>
+                  {scopeBadge(canned)}
                 </div>
-              ) : null}
-            </Card>
-          )
-        }}
-      />
+                <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
+                <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
+                {canManage(canned) ? (
+                  <div className="mt-2 flex gap-3">
+                    <button type="button" disabled={saving} className="text-sm text-brand-600 disabled:opacity-50" onClick={() => { setEditing(canned); setAdding(false); setError('') }}>
+                      Edit
+                    </button>
+                    <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void onDelete(canned)}>
+                      Delete
+                    </button>
+                  </div>
+                ) : null}
+              </Card>
+            )
+          }}
+        />
+      )}
     </div>
   )
 }
