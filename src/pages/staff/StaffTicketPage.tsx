@@ -49,24 +49,33 @@ function toDateTimeLocal(value?: string) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function formatSlaCountdown(deadlineMs: number, nowMs: number) {
+function formatSlaCountdown(deadlineMs: number, nowMs: number, createdMs?: number) {
   const diffMs = deadlineMs - nowMs
   const overdue = diffMs < 0
   const totalMinutes = overdue
     ? Math.floor(Math.abs(diffMs) / 60000)
     : Math.ceil(diffMs / 60000)
-  const hours = Math.floor(totalMinutes / 60)
+  const days = Math.floor(totalMinutes / (60 * 24))
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60)
   const minutes = totalMinutes % 60
-  const formatted = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+  const parts: string[] = []
+  if (days > 0) parts.push(`${days}d`)
+  if (hours > 0) parts.push(`${hours}h`)
+  parts.push(`${String(minutes).padStart(2, '0')}m`)
+  const formatted = parts.join(' ')
+  const totalWindowMs = createdMs !== undefined && !Number.isNaN(createdMs) && deadlineMs > createdMs
+    ? deadlineMs - createdMs
+    : 0
   return {
     text: overdue && totalMinutes > 0 ? `-${formatted}` : formatted,
     overdue,
-    soon: !overdue && diffMs <= 60 * 60 * 1000,
+    soon: !overdue && (diffMs <= 60 * 60 * 1000 || (totalWindowMs > 0 && diffMs <= totalWindowMs * 0.25)),
   }
 }
 
-function SlaCountdown({ deadline, label }: { deadline: string; label: string }) {
+function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
   const deadlineMs = new Date(deadline).getTime()
+  const createdMs = createdAt ? new Date(createdAt).getTime() : undefined
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
@@ -78,7 +87,7 @@ function SlaCountdown({ deadline, label }: { deadline: string; label: string }) 
 
   if (Number.isNaN(deadlineMs)) return null
 
-  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs)
+  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
   const toneClass = overdue
     ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
     : soon
@@ -213,8 +222,10 @@ export function StaffTicketPage() {
   const gracePeriodDeadline = assignedSla && assignedSla.graceHours > 0 && !Number.isNaN(createdMs)
     ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
     : undefined
-  const effectiveSlaDeadline = gracePeriodDeadline || current.estDueAt
+  const underlyingSlaDeadline = gracePeriodDeadline || current.estDueAt
+  const effectiveSlaDeadline = current.duedate || underlyingSlaDeadline
   const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
+  const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
 
   async function onReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -327,6 +338,7 @@ export function StaffTicketPage() {
   }
 
   async function onDueChange(value: string) {
+    if (!canOverrideDeadline) return
     setDueSaving(true)
     try {
       const iso = value ? new Date(value).toISOString() : null
@@ -445,7 +457,7 @@ export function StaffTicketPage() {
         <button type="button" className={`${btnGhost} text-rose-600`} onClick={onDelete}>
           Delete
         </button>
-        {slaDeadline ? <SlaCountdown deadline={slaDeadline} label="SLA deadline" /> : null}
+        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={current.duedate ? 'Due date' : 'SLA deadline'} /> : null}
       </div>
       {showMerge ? (
         <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
@@ -657,16 +669,19 @@ export function StaffTicketPage() {
                 type="datetime-local"
                 className={inputClass + " mt-1"}
                 value={dueInput}
-                disabled={dueSaving}
+                disabled={dueSaving || !canOverrideDeadline}
                 onChange={(e) => {
                   const value = e.target.value
                   setDueInput(value)
                   if (!value || value.length >= 16) void onDueChange(value)
                 }}
               />
+              {!canOverrideDeadline ? (
+                <span className="mt-1 block text-xs text-ink-500">Only admins can override the SLA deadline.</span>
+              ) : null}
               {dueSaving ? <span className="mt-1 block text-xs text-ink-400">Saving due date…</span> : null}
-              {effectiveSlaDeadline ? (
-                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(effectiveSlaDeadline)}</span>
+              {underlyingSlaDeadline ? (
+                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(underlyingSlaDeadline)}</span>
               ) : null}
               {current.duedate ? (
                 <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>

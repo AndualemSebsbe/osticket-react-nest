@@ -1,4 +1,4 @@
-import { Inject, Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UploadedFiles, UseInterceptors, UnauthorizedException } from '@nestjs/common';
+import { Inject, Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UploadedFiles, UseInterceptors, UnauthorizedException } from '@nestjs/common';
 import { TicketsService } from './tickets.service';
 import { AdvancedSearchService } from './advanced-search.service';
 import { ApiSecurityService } from '../common/api-security.service';
@@ -77,6 +77,9 @@ export class TicketsController {
       throw new UnauthorizedException('Only registered clients in ost_user_account or staff in ost_staff can open tickets. Please sign in.');
     }
     if (isStaff) {
+      if (staff!.role === 'agent' && ((data.dueAt !== undefined && data.dueAt !== null && data.dueAt !== '') || (data.duedate !== undefined && data.duedate !== null && data.duedate !== ''))) {
+        throw new ForbiddenException('Agents cannot override the SLA deadline.');
+      }
       data.requesterEmail = data.requesterEmail || data.email || staff!.user.email;
       data.email = data.email || data.requesterEmail;
       data.name = data.name || data.requesterName || staff!.user.name;

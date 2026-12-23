@@ -445,7 +445,14 @@ export class NotificationsService {
 
   async notifyDeadlineChanged(
     ref: TicketNotificationRef,
-    info: { dueAt?: string | Date | null; slaName?: string | null; excludeStaffIds?: Array<number | bigint | string>; dedupeKey?: string | null },
+    info: {
+      dueAt?: string | Date | null;
+      slaName?: string | null;
+      explicitDue?: boolean;
+      audience?: 'all' | 'clients' | 'staff';
+      excludeStaffIds?: Array<number | bigint | string>;
+      dedupeKey?: string | null;
+    },
   ) {
     try {
       const number = clean(ref.number);
@@ -453,17 +460,21 @@ export class NotificationsService {
       const when = formatWhen(info.dueAt);
       const sla = clean(info.slaName);
       const body = when
-        ? `The deadline for "${subject}" is now ${when}${sla ? ` (${sla})` : ''}.`
+        ? info.explicitDue
+          ? `The explicit due date for "${subject}" has been updated to ${when} (overrides SLA${sla ? `: ${sla}` : ''}).`
+          : `The deadline for "${subject}" is now ${when}${sla ? ` (${sla})` : ''}.`
         : `The deadline for "${subject}" has been removed.`;
       await this.emitForTicket(
         ref,
         {
           type: 'ticket_deadline',
-          title: `Deadline updated for ticket #${number}`,
+          title: info.explicitDue && when
+            ? `Explicit due date updated for ticket #${number}`
+            : `Deadline updated for ticket #${number}`,
           body,
           dedupeKey: info.dedupeKey || null,
         },
-        { audience: 'all', excludeStaffIds: info.excludeStaffIds },
+        { audience: info.audience || 'all', excludeStaffIds: info.excludeStaffIds },
       );
     } catch (error) {
       console.warn('[notifications] ticket deadline failed', error);
