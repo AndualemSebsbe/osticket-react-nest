@@ -987,6 +987,9 @@ export class TicketsService {
     }
     let dueChanged = false;
     if (input.dueAt !== undefined || input.duedate !== undefined) {
+      if (scope && !scope.isAdmin) {
+        throw new ForbiddenException('Agents cannot override the SLA deadline.');
+      }
       const rawDue = input.dueAt !== undefined ? input.dueAt : input.duedate;
       const parsedDue = parseDueDate(rawDue);
       if (rawDue !== null && rawDue !== undefined && rawDue !== '' && !parsedDue) {
@@ -1100,10 +1103,13 @@ export class TicketsService {
         excludeStaffIds,
       });
     }
-    if ((slaIdChanged || dueChanged) && (updatedView.dueAt !== before.dueAt || String(updatedView.slaId) !== String(before.slaId))) {
+    if ((slaIdChanged || dueChanged) && (updatedView.dueAt !== before.dueAt || updatedView.duedate !== before.duedate || String(updatedView.slaId) !== String(before.slaId))) {
+      const explicitDueSet = Boolean(dueChanged && updatedView.duedate);
       await this.notifications.notifyDeadlineChanged(updatedView, {
-        dueAt: updatedView.dueAt || null,
+        dueAt: (explicitDueSet ? updatedView.duedate : updatedView.dueAt) || null,
         slaName: updatedView.slaName,
+        explicitDue: explicitDueSet,
+        audience: explicitDueSet ? 'staff' : 'all',
         excludeStaffIds,
         dedupeKey: `deadline:${row.ticket_id}:${stampKey}`,
       });
