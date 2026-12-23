@@ -1,5 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { SlaScheduleService } from '../tickets/sla-schedule.service';
 
 export type NotificationRecipientType = 'client' | 'staff';
 
@@ -69,7 +70,10 @@ function ticketIdOf(ref: TicketNotificationRef): bigint | null {
 
 @Injectable()
 export class NotificationsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => SlaScheduleService)) private readonly slaSchedule: SlaScheduleService,
+  ) {}
 
   private async emit(entries: NotificationEntry[]): Promise<number> {
     if (!entries.length) return 0;
@@ -143,6 +147,80 @@ export class NotificationsService {
       clients: [...clientIds].map((id) => BigInt(id)),
       staff: staffIds,
     };
+  }
+
+  private async slaNotificationStaffIds(row: {
+    staff_id?: bigint | number | null;
+    team_id?: bigint | number | null;
+  }): Promise<number[]> {
+    const ids = new Set<number>();
+    const assignedStaffId = Number(row.staff_id || 0);
+    const assignedTeamId = Number(row.team_id || 0);
+
+    if (assignedStaffId > 0) {
+      const [assigned, admins] = await Promise.all([
+        this.prisma.staff.findFirst({
+          where: { staff_id: assignedStaffId, isactive: 1 },
+          select: { staff_id: true },
+        }),
+        this.prisma.staff.findMany({
+          where: { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] },
+          select: { staff_id: true },
+        }),
+      ]);
+      if (assigned) ids.add(Number(assigned.staff_id));
+      for (const admin of admins) ids.add(Number(admin.staff_id));
+    } else if (assignedTeamId > 0) {
+      const [teamMembers, admins] = await Promise.all([
+        this.prisma.teamMember.findMany({
+          where: { team_id: BigInt(assignedTeamId) },
+          select: { staff_id: true },
+        }),
+        this.prisma.staff.findMany({
+          where: { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] },
+          select: { staff_id: true },
+        }),
+      ]);
+      const memberIds = teamMembers.map((member) => Number(member.staff_id)).filter((id) => id > 0);
+      if (memberIds.length) {
+        const activeMembers = await this.prisma.staff.findMany({
+          where: { staff_id: { in: memberIds }, isactive: 1 },
+          select: { staff_id: true },
+        });
+        for (const member of activeMembers) ids.add(Number(member.staff_id));
+      }
+      for (const admin of admins) ids.add(Number(admin.staff_id));
+    } else {
+      const active = await this.prisma.staff.findMany({
+        where: { isactive: 1 },
+        select: { staff_id: true },
+      });
+      for (const staff of active) ids.add(Number(staff.staff_id));
+    }
+
+    return [...ids];
+  }
+
+  private async resolveEffectiveDeadline(row: {
+    sla_id: bigint;
+    dept_id: bigint;
+    created: Date;
+    duedate: Date | null;
+    est_duedate: Date | null;
+  }) {
+    const sla = Number(row.sla_id) > 0
+      ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } })
+      : null;
+    const calculatedEstDue = sla && (Number(sla.flags) & 1) && Number(sla.grace_period || 0) > 0
+      ? await this.slaSchedule.estimateDueDate({
+          slaId: row.sla_id,
+          start: row.created,
+          departmentId: row.dept_id,
+        })
+      : null;
+    const estDueAt = calculatedEstDue ?? row.est_duedate ?? null;
+    const due = row.duedate || estDueAt || null;
+    return { due, estDueAt, calculatedEstDue, sla };
   }
 
   private clientLink(ticketId: bigint | null, ticketNumber?: string | null) {
@@ -394,22 +472,25 @@ export class NotificationsService {
     }
   }
 
-  async notifyTicketDueSoon(ticketId: bigint, due: Date) {
+  async notifyTicketDueSoon(ticketId: bigint, due: Date): Promise<number> {
     try {
-      if (!due || Number.isNaN(due.getTime())) return;
+      if (!due || Number.isNaN(due.getTime())) return 0;
       const dedupeKey = `due-soon:${ticketId}:${due.toISOString()}`;
       const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
-      if (existing > 0) return;
+      if (existing > 0) return 0;
       const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
-      if (!row) return;
+      if (!row) return 0;
       const status = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
-      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return;
-      const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
+      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return 0;
       const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
+      if (sla && (Number(sla.flags) & 4)) return 0;
+      const staffIds = await this.slaNotificationStaffIds(row);
+      if (!staffIds.length) return 0;
+      const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
       const number = clean(row.number) || String(ticketId);
       const subject = clean(data?.subject) || '(no subject)';
       const minutes = Math.max(1, Math.round((due.getTime() - Date.now()) / 60000));
-      await this.emitForTicket(
+      return await this.emitForTicket(
         { id: ticketId, number, subject, dueAt: due.toISOString(), slaName: sla?.name || '' },
         {
           type: 'ticket_due_soon',
@@ -417,40 +498,45 @@ export class NotificationsService {
           body: `"${subject}" is due in ${minutes} minute${minutes === 1 ? '' : 's'}${sla?.name ? ` (${sla.name})` : ''} — ${formatWhen(due)}.`,
           dedupeKey,
         },
-        { audience: 'all' },
+        { audience: 'staff', staffIds },
       );
     } catch (error) {
       console.warn('[notifications] due-soon sweep failed for ticket', ticketId, error);
+      return 0;
     }
   }
 
-  async notifyTicketOverdue(ticketId: bigint, dueOverride?: Date | null) {
+  async notifyTicketOverdue(ticketId: bigint, dueOverride?: Date | null): Promise<number> {
     try {
       const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
-      if (!row) return;
+      if (!row) return 0;
       const status = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
-      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return;
-      const due = dueOverride || row.duedate || row.est_duedate || null;
+      if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return 0;
+      const resolved = await this.resolveEffectiveDeadline(row);
+      const due = dueOverride || resolved.due || null;
+      if (resolved.sla && (Number(resolved.sla.flags) & 4)) return 0;
       const dedupeKey = `overdue:${ticketId}:${due ? due.toISOString() : 'none'}`;
       const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
-      if (existing > 0) return;
+      if (existing > 0) return 0;
+      const staffIds = await this.slaNotificationStaffIds(row);
+      if (!staffIds.length) return 0;
       const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
-      const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
       const number = clean(row.number) || String(ticketId);
       const subject = clean(data?.subject) || '(no subject)';
       const when = formatWhen(due);
-      await this.emitForTicket(
-        { id: ticketId, number, subject, dueAt: due?.toISOString(), slaName: sla?.name || '' },
+      return await this.emitForTicket(
+        { id: ticketId, number, subject, dueAt: due?.toISOString(), slaName: resolved.sla?.name || '' },
         {
           type: 'ticket_overdue',
           title: `Ticket #${number} is overdue`,
-          body: `"${subject}" has passed its deadline${when ? ` (${when}${sla?.name ? `, ${sla.name}` : ''})` : ''}.`,
+          body: `"${subject}" has passed its deadline${when ? ` (${when}${resolved.sla?.name ? `, ${resolved.sla.name}` : ''})` : ''}.`,
           dedupeKey,
         },
-        { audience: 'all' },
+        { audience: 'staff', staffIds },
       );
     } catch (error) {
       console.warn('[notifications] overdue notification failed for ticket', ticketId, error);
+      return 0;
     }
   }
 
@@ -598,17 +684,27 @@ export class NotificationsService {
       where: {
         status_id: { in: openStatusIds },
         isoverdue: 0,
-        OR: [{ duedate: { gt: now, lte: soon } }, { est_duedate: { gt: now, lte: soon } }],
+        OR: [{ duedate: { not: null } }, { est_duedate: { not: null } }, { sla_id: { gt: 0 } }],
       },
       orderBy: { ticket_id: 'asc' },
       take: 250,
     });
     let notified = 0;
     for (const row of rows) {
-      const due = row.duedate || row.est_duedate;
-      if (!due || due.getTime() <= now.getTime() || due.getTime() > soon.getTime()) continue;
-      await this.notifyTicketDueSoon(row.ticket_id, due);
-      notified += 1;
+      const { due, calculatedEstDue, sla } = await this.resolveEffectiveDeadline(row);
+      if (calculatedEstDue) {
+        const prevTime = row.est_duedate ? row.est_duedate.getTime() : null;
+        if (prevTime !== calculatedEstDue.getTime()) {
+          await this.prisma.ticket.update({
+            where: { ticket_id: row.ticket_id },
+            data: { est_duedate: calculatedEstDue, updated: now },
+          });
+        }
+      }
+      if (!due || (sla && (Number(sla.flags) & 4))) continue;
+      if (due.getTime() > now.getTime() && due.getTime() <= soon.getTime()) {
+        notified += await this.notifyTicketDueSoon(row.ticket_id, due);
+      }
     }
     return notified;
   }
