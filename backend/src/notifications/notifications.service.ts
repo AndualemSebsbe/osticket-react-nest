@@ -41,7 +41,7 @@ type TicketEmitOptions = {
   clientIds?: Array<number | bigint | string>;
 };
 
-const DUE_SOON_WINDOW_MS = 60 * 60 * 1000;
+export type SlaDueStage = 'half' | 'quarter';
 
 const bi = (value: unknown) => BigInt(String(value || 0));
 const biOrNull = (value: unknown): bigint | null => {
@@ -62,6 +62,16 @@ function formatWhen(value: Date | string | null | undefined) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
+
+function formatRemaining(ms: number) {
+  const totalMinutes = Math.max(1, Math.round(ms / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) return `${totalMinutes} minute${totalMinutes === 1 ? '' : 's'}`;
+  const hourPart = `${hours} hour${hours === 1 ? '' : 's'}`;
+  if (minutes <= 0) return hourPart;
+  return `${hourPart} ${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
 function ticketIdOf(ref: TicketNotificationRef): bigint | null {
@@ -149,22 +159,29 @@ export class NotificationsService {
     };
   }
 
-  private async slaNotificationStaffIds(row: {
-    staff_id?: bigint | number | null;
-    team_id?: bigint | number | null;
-  }): Promise<number[]> {
+  private async slaNotificationStaffIds(
+    row: {
+      staff_id?: bigint | number | null;
+      team_id?: bigint | number | null;
+    },
+    includeSuperAdmins: boolean,
+  ): Promise<number[]> {
     const ids = new Set<number>();
     const assignedStaffId = Number(row.staff_id || 0);
     const assignedTeamId = Number(row.team_id || 0);
+    const superAdminFilter = includeSuperAdmins ? {} : { issuperadmin: 0 };
+    const adminWhere = includeSuperAdmins
+      ? { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }
+      : { isactive: 1, isadmin: 1, issuperadmin: 0 };
 
     if (assignedStaffId > 0) {
       const [assigned, admins] = await Promise.all([
         this.prisma.staff.findFirst({
-          where: { staff_id: assignedStaffId, isactive: 1 },
+          where: { staff_id: assignedStaffId, isactive: 1, ...superAdminFilter },
           select: { staff_id: true },
         }),
         this.prisma.staff.findMany({
-          where: { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] },
+          where: adminWhere,
           select: { staff_id: true },
         }),
       ]);
@@ -177,14 +194,14 @@ export class NotificationsService {
           select: { staff_id: true },
         }),
         this.prisma.staff.findMany({
-          where: { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] },
+          where: adminWhere,
           select: { staff_id: true },
         }),
       ]);
       const memberIds = teamMembers.map((member) => Number(member.staff_id)).filter((id) => id > 0);
       if (memberIds.length) {
         const activeMembers = await this.prisma.staff.findMany({
-          where: { staff_id: { in: memberIds }, isactive: 1 },
+          where: { staff_id: { in: memberIds }, isactive: 1, ...superAdminFilter },
           select: { staff_id: true },
         });
         for (const member of activeMembers) ids.add(Number(member.staff_id));
@@ -192,7 +209,7 @@ export class NotificationsService {
       for (const admin of admins) ids.add(Number(admin.staff_id));
     } else {
       const active = await this.prisma.staff.findMany({
-        where: { isactive: 1 },
+        where: { isactive: 1, ...superAdminFilter },
         select: { staff_id: true },
       });
       for (const staff of active) ids.add(Number(staff.staff_id));
@@ -472,10 +489,10 @@ export class NotificationsService {
     }
   }
 
-  async notifyTicketDueSoon(ticketId: bigint, due: Date): Promise<number> {
+  async notifyTicketDueSoon(ticketId: bigint, due: Date, stage: SlaDueStage = 'half'): Promise<number> {
     try {
       if (!due || Number.isNaN(due.getTime())) return 0;
-      const dedupeKey = `due-soon:${ticketId}:${due.toISOString()}`;
+      const dedupeKey = `due-soon:${stage}:${ticketId}:${due.toISOString()}`;
       const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
       if (existing > 0) return 0;
       const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
@@ -484,18 +501,25 @@ export class NotificationsService {
       if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return 0;
       const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
       if (sla && (Number(sla.flags) & 4)) return 0;
-      const staffIds = await this.slaNotificationStaffIds(row);
+      const staffIds = await this.slaNotificationStaffIds(row, false);
       if (!staffIds.length) return 0;
       const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
       const number = clean(row.number) || String(ticketId);
       const subject = clean(data?.subject) || '(no subject)';
-      const minutes = Math.max(1, Math.round((due.getTime() - Date.now()) / 60000));
+      const remainingText = formatRemaining(due.getTime() - Date.now());
+      const slaLabel = sla?.name ? `, ${sla.name}` : '';
+      const title = stage === 'quarter'
+        ? `SLA urgent warning for ticket #${number}`
+        : `SLA halfway warning for ticket #${number}`;
+      const stagePhrase = stage === 'quarter'
+        ? 'a quarter of its SLA time left'
+        : 'half of its SLA time left';
       return await this.emitForTicket(
         { id: ticketId, number, subject, dueAt: due.toISOString(), slaName: sla?.name || '' },
         {
           type: 'ticket_due_soon',
-          title: `SLA deadline approaching for ticket #${number}`,
-          body: `"${subject}" is due in ${minutes} minute${minutes === 1 ? '' : 's'}${sla?.name ? ` (${sla.name})` : ''} — ${formatWhen(due)}.`,
+          title,
+          body: `"${subject}" has ${stagePhrase} (${remainingText} remaining${slaLabel}) — due ${formatWhen(due)}.`,
           dedupeKey,
         },
         { audience: 'staff', staffIds },
@@ -518,7 +542,7 @@ export class NotificationsService {
       const dedupeKey = `overdue:${ticketId}:${due ? due.toISOString() : 'none'}`;
       const existing = await this.prisma.notification.count({ where: { dedupe_key: dedupeKey } });
       if (existing > 0) return 0;
-      const staffIds = await this.slaNotificationStaffIds(row);
+      const staffIds = await this.slaNotificationStaffIds(row, true);
       if (!staffIds.length) return 0;
       const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
       const number = clean(row.number) || String(ticketId);
@@ -674,7 +698,6 @@ export class NotificationsService {
 
   async sweepDeadlines(): Promise<number> {
     const now = new Date();
-    const soon = new Date(now.getTime() + DUE_SOON_WINDOW_MS);
     const statuses = await this.prisma.ticketStatus.findMany({ select: { id: true, state: true, name: true } });
     const openStatusIds = statuses
       .filter((status) => String(status.state || status.name || '').toLowerCase() !== 'closed')
@@ -690,6 +713,7 @@ export class NotificationsService {
       take: 250,
     });
     let notified = 0;
+    const nowMs = now.getTime();
     for (const row of rows) {
       const { due, calculatedEstDue, sla } = await this.resolveEffectiveDeadline(row);
       if (calculatedEstDue) {
@@ -702,8 +726,15 @@ export class NotificationsService {
         }
       }
       if (!due || (sla && (Number(sla.flags) & 4))) continue;
-      if (due.getTime() > now.getTime() && due.getTime() <= soon.getTime()) {
-        notified += await this.notifyTicketDueSoon(row.ticket_id, due);
+      const dueMs = due.getTime();
+      const totalMs = dueMs - row.created.getTime();
+      const remainingMs = dueMs - nowMs;
+      if (totalMs <= 0 || remainingMs <= 0) continue;
+
+      if (remainingMs <= totalMs * 0.25) {
+        notified += await this.notifyTicketDueSoon(row.ticket_id, due, 'quarter');
+      } else if (remainingMs <= totalMs * 0.5) {
+        notified += await this.notifyTicketDueSoon(row.ticket_id, due, 'half');
       }
     }
     return notified;
