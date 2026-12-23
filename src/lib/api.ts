@@ -1032,10 +1032,10 @@ export interface ApiStaffTicketDetail {
   ticket: Record<string, any>;
   messages: ApiPersistedMessage[];
 }
-export async function getApiStaffTicket(number: string) {
+export async function getApiStaffTicket(number: string, options?: { refresh?: boolean }) {
   return request<ApiStaffTicketDetail>(
     "/tickets/" + encodeURIComponent(number) + "/staff",
-    { headers: currentSessionHeaders() },
+    { headers: { ...currentSessionHeaders(), ...(options?.refresh ? { "X-Ticket-Refresh": "1" } : {}) } },
   );
 }
 export async function mergeApiTicket(number: string, secondaryNumber: string) {

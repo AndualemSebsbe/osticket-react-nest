@@ -1,4 +1,5 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { SyslogLogTypeEnum } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieMaxAgeMs, sessionCookieOptions } from './session.constants';
@@ -153,7 +154,7 @@ export class ApiSecurityService {
     }
   }
 
-  async recordFailedLogin(scope: 'staff' | 'client', ip: string, identifier: string) {
+  async recordFailedLogin(scope: 'staff' | 'client', ip: string, identifier: string, details?: { reason?: string; userAgent?: string }) {
     const { maxLogins, lockMinutes } = await this.getLoginPolicy(scope);
     const key = this.loginBucketKey(scope, ip, identifier);
     const now = Date.now();
@@ -163,6 +164,43 @@ export class ApiSecurityService {
     const count = (expiredWindow ? 0 : current.count) + 1;
     const lockedUntil = count >= maxLogins ? now + lockMs : 0;
     this.loginFailures.set(key, { count, lockedUntil, updatedAt: now });
+
+    const normalizedIp = normalizeIp(ip) || 'unknown';
+    const who = this.clean(identifier, 254) || 'unknown user';
+    const isEmail = this.validEmail(who);
+    const locked = lockedUntil > 0;
+    const title = locked
+      ? `Excessive login attempts for ${who} (${scope})`
+      : `Invalid login attempt for ${who} (${scope})`;
+    const payload = {
+      message: locked
+        ? `${who} exceeded the allowed failed login attempts and was temporarily locked out (${lockMinutes}m).`
+        : `${who} tried to log in with incorrect credentials.`,
+      username: who,
+      ...(isEmail ? { email: who.toLowerCase() } : {}),
+      scope,
+      reason: details?.reason || 'Incorrect credentials',
+      attempts: count,
+      maxAttempts: maxLogins,
+      locked,
+      ip: normalizedIp,
+      ...(details?.userAgent ? { userAgent: this.clean(details.userAgent, 255) } : {}),
+    };
+    try {
+      await this.prisma.syslog.create({
+        data: {
+          log_type: SyslogLogTypeEnum.WARNING,
+          title: title.slice(0, 255),
+          log: JSON.stringify(payload),
+          logger: 'api.auth.login',
+          ip_address: normalizedIp.slice(0, 64),
+          created: new Date(),
+          updated: new Date(),
+        },
+      });
+    } catch (error) {
+      console.warn('[auth-audit] failed to record failed login warning', error instanceof Error ? error.message : error);
+    }
   }
 
   clearFailedLogins(scope: 'staff' | 'client', ip: string, identifier: string) {
