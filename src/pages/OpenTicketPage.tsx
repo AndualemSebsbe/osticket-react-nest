@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState, DragEvent } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState, DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -52,6 +52,7 @@ export function OpenTicketPage() {
   const [body, setBody] = useState("");
   const [customValues, setCustomValues] = useState<Record<string, Record<string, string>>>({});
   const [attachments, setAttachments] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -240,19 +241,19 @@ export function OpenTicketPage() {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const handleDragOver = (e: DragEvent<HTMLLabelElement>) => {
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
   };
 
-  const handleDragLeave = (e: DragEvent<HTMLLabelElement>) => {
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
   };
 
-  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
@@ -783,12 +784,12 @@ export function OpenTicketPage() {
           </div>
 
           {/* Drag and Drop Box */}
-          <label
-            htmlFor="client-ticket-attachments"
+          <div
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition focus-within:ring-2 focus-within:ring-brand-500 ${
+            onClick={() => fileInputRef.current?.click()}
+            className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition focus-within:ring-2 focus-within:ring-brand-500 ${
               isDragging
                 ? "border-brand-500 bg-brand-50/50 dark:bg-brand-950/20"
                 : "border-line bg-paper/50 dark:bg-slate-900/40 hover:bg-paper"
@@ -798,24 +799,33 @@ export function OpenTicketPage() {
             <span className="text-sm text-ink-600 dark:text-slate-300">
               Drag &amp; drop files here, or click to attach
             </span>
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                fileInputRef.current?.click();
+              }}
+              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+            >
               <Paperclip className="h-4 w-4" /> Attach files
-            </span>
+            </button>
             <span className="mt-2 text-xs text-ink-400 dark:text-slate-500">
               PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each
             </span>
             <input
+              ref={fileInputRef}
               id="client-ticket-attachments"
               type="file"
               multiple
               accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 if (e.target.files) handleFilesAdded(e.target.files);
                 e.target.value = "";
               }}
-              className="sr-only"
+              className="hidden"
             />
-          </label>
+          </div>
 
           {/* List of chosen files */}
           {attachments.length > 0 && (

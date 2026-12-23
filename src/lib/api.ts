@@ -1623,7 +1623,7 @@ export function saveApiStaff(
 export type MirrorTicketResult = {
   accessToken?: string;
   duplicate?: boolean;
-  ticket?: { number?: string };
+  ticket?: { id?: string; number?: string };
   thankYouPage?: { id: string; name: string; body: string } | null;
 };
 

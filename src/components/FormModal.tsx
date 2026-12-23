@@ -48,7 +48,9 @@ export function FormModal({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
           data-slot="form-modal-overlay"
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 backdrop-blur-[1px] sm:p-4 data-[state=open]:animate-dialog-overlay-in data-[state=closed]:animate-dialog-overlay-out"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => event.preventDefault()}
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-4 data-[state=open]:animate-dialog-overlay-in data-[state=closed]:animate-dialog-overlay-out"
         >
           <DialogPrimitive.Content
             data-slot="form-modal-content"

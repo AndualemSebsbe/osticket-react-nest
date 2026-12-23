@@ -12,7 +12,7 @@ import { addReply, canAccessTicket, getDb, getTicket, messagesFor, reopenTicket,
 export function TicketViewPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
-  const { user } = useAuth()
+  const { user, ready } = useAuth()
   const { alert } = useDialogs()
   const [, setTick] = useState(0)
   useEffect(() => subscribe(() => setTick((n) => n + 1)), [])
@@ -20,7 +20,11 @@ export function TicketViewPage() {
   const db = getDb()
   const guestEmail = params.get('email') ?? ''
   const isGuest = params.get('guest') === '1' && Boolean(guestEmail)
-  let ticket = id ? getTicket(id) : undefined
+  let ticket = id ? (getTicket(id) ?? db.tickets.find((t) => t.number === id)) : undefined
+
+  if (!ready && !isGuest) {
+    return <div className="py-12 text-center text-sm text-ink-500">Checking your session…</div>
+  }
 
   if (ticket && !canAccessTicket(ticket.id, user, isGuest ? guestEmail : undefined)) {
     ticket = undefined
