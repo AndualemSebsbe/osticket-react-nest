@@ -147,7 +147,7 @@ export function StaffTicketPage() {
     const prepare = async () => {
       if (/^\d+$/.test(id)) {
         try {
-          await hydrateTicketDetailFromApi(id)
+          await hydrateTicketDetailFromApi(id, { isOpen: true })
         } catch (error) {
           if (active) setToast(error instanceof Error ? error.message : 'Could not refresh the ticket.')
         }

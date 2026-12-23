@@ -14,7 +14,7 @@ export class UsersController {
     await this.security.checkLoginLockout('client', meta.ip || '', email);
     const result = await this.auth.loginClient(email, String(body.password || ''));
     if (!result.found || !result.authenticated) {
-      await this.security.recordFailedLogin('client', meta.ip || '', email);
+      await this.security.recordFailedLogin('client', meta.ip || '', email, { reason: !result.found ? 'Account not found' : 'Incorrect password', userAgent: meta.userAgent });
       throw new UnauthorizedException('Invalid email or password.');
     }
     this.security.clearFailedLogins('client', meta.ip || '', email);
@@ -102,7 +102,7 @@ export class StaffController {
     await this.security.checkLoginLockout('staff', meta.ip || '', identity);
     const result = await this.auth.loginStaff(identity, String(body.password || ''));
     if (!result.found || !result.authenticated) {
-      await this.security.recordFailedLogin('staff', meta.ip || '', identity);
+      await this.security.recordFailedLogin('staff', meta.ip || '', identity, { reason: !result.found ? 'Account not found' : (result.error || 'Incorrect password'), userAgent: meta.userAgent });
       throw new UnauthorizedException(result.error || 'Invalid username or password.');
     }
     this.security.clearFailedLogins('staff', meta.ip || '', identity);

@@ -1279,8 +1279,8 @@ export async function hydrateTicketsFromApi(token: string) {
   replaceTicketSnapshot(result.tickets, result.messages)
 }
 
-export async function hydrateTicketDetailFromApi(ticketId: string) {
-  const detail = await getApiStaffTicket(ticketId)
+export async function hydrateTicketDetailFromApi(ticketId: string, options?: { isOpen?: boolean }) {
+  const detail = await getApiStaffTicket(ticketId, { refresh: !options?.isOpen })
   const ticket = detail.ticket as unknown as ApiPersistedTicket
   const messages = (detail.messages || []).map((message) => ({ ...message, ticketNumber: ticket.number, kind: (message.kind as string) === 'note' ? 'system' : message.kind }))
   return hydrateSingleApiTicket(ticket, messages as ApiPersistedMessage[])

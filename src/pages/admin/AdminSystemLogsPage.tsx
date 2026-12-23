@@ -70,39 +70,161 @@ function humanValue(value: unknown): string {
   try { return JSON.stringify(value) } catch { return String(value) }
 }
 
+function parseAuditBody(path: string, rawBody: any): any {
+  if (!rawBody || typeof rawBody !== 'object') return rawBody
+  const p = (path || '').toLowerCase()
+  if (/tickets\/[^/]+\/replies?$/.test(p) && typeof rawBody.reply === 'string') {
+    try {
+      const parsed = JSON.parse(rawBody.reply)
+      if (parsed && typeof parsed === 'object') return parsed
+    } catch { /* keep raw body */ }
+  }
+  if (/^\/?tickets$/.test(p) && typeof rawBody.ticket === 'string') {
+    try {
+      const parsed = JSON.parse(rawBody.ticket)
+      if (parsed && typeof parsed === 'object') return parsed
+    } catch { /* keep raw body */ }
+  }
+  return rawBody
+}
+
 function actionFromMethodPath(method: string, path: string, body: any) {
   const m = (method || '').toUpperCase()
-  const p = (path || '').toLowerCase()
-  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== ''
+  const p = (path || '').toLowerCase().replace(/^\/+/, '')
+  const b = parseAuditBody(p, body)
+  const has = (k: string) => b && typeof b === 'object' && b[k] != null && b[k] !== ''
   if (p.includes('/login')) return { what: 'Signed in / tried to sign in', reason: 'A user submitted the sign-in form.' }
   if (p.includes('/logout')) return { what: 'Signed out', reason: 'The user chose to sign out.' }
   if (p.includes('/password')) return { what: 'Changed a password', reason: 'A password change was requested.' }
-  if (m === 'POST' && /tickets\/queues\/.+\/tickets/.test(p)) return { what: 'Viewed a ticket queue', reason: 'A staff member opened a ticket list/queue to review tickets.' }
-  if (m === 'POST' && p.endsWith('/tickets') && !p.includes('/queues/')) return { what: 'Created a ticket', reason: 'A new support ticket was submitted/created.' }
+
+  // Ticket reads & actions
+  if (m === 'GET' && /^tickets\/[^/]+\/staff$/.test(p)) return { what: 'Viewed ticket', reason: 'A staff member viewed this ticket (no edits made by this action). Any edits appear as separate entries.' }
+  if (m === 'GET' && /^tickets\/[^/]+$/.test(p) && !/^tickets\/queues$/.test(p)) return { what: 'Viewed ticket', reason: 'A user viewed this ticket (no edits made by this action).' }
+  if (m === 'POST' && /^tickets\/queues\/[^/]+\/tickets$/.test(p)) return { what: 'Viewed a ticket queue', reason: 'A staff member opened a ticket list/queue to review tickets.' }
+  if (m === 'POST' && (p === 'tickets/search' || p === 'tickets/advanced-search')) return { what: 'Searched tickets', reason: 'A staff member ran a ticket search.' }
+  if (m === 'POST' && p === 'tickets/search/saved') return { what: 'Saved a ticket search', reason: 'A staff member saved a ticket search filter.' }
+  if ((m === 'PUT' || m === 'PATCH') && /^tickets\/search\/saved\/[^/]+$/.test(p)) return { what: 'Updated a saved ticket search', reason: 'A staff member edited a saved ticket search.' }
+  if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return { what: 'Deleted a saved ticket search', reason: 'A staff member removed a saved ticket search.' }
+  if ((m === 'PUT' || m === 'PATCH') && p === 'tickets/search/settings') return { what: 'Updated ticket search settings', reason: 'A staff member changed ticket search preferences.' }
+  if (m === 'POST' && p === 'tickets') return { what: 'Created a ticket', reason: 'A new support ticket was submitted/created.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return { what: 'Viewed ticket', reason: 'A staff member opened this ticket to view it (no edits made by this action). Any edits appear as separate entries.' }
+  if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return { what: 'Left ticket', reason: 'A staff member left this ticket page (no edits made by this action).' }
+  if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
+    const isNote = b?.internal === true || b?.kind === 'note' || b?.type === 'note' || b?.isNote === true
+    if (isNote) return { what: 'Added an internal note', reason: 'A staff member added an internal note to a ticket.' }
+    return { what: 'Replied to a ticket', reason: 'A staff member or user posted a reply on a ticket.' }
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return { what: 'Added an internal note', reason: 'A staff member added an internal note to a ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/merge$/.test(p)) return { what: 'Merged a ticket', reason: 'A staff member merged another ticket into this ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return { what: 'Banned requester email', reason: 'A staff member banned the email address on a ticket.' }
+  if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return { what: 'Updated ticket collaborators', reason: 'A staff member changed the collaborators on a ticket.' }
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) return { what: 'Updated ticket branch', reason: 'A staff member changed the branch assigned to a ticket.' }
   if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p) && p.includes('/assign')) return { what: 'Assigned a ticket', reason: 'A staff member assigned the ticket to an agent/team.' }
-  if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p)) {
-    if (has('status') || has('statusId')) return { what: 'Updated a ticket status', reason: 'A staff member changed the ticket status.' }
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
+    if (has('status') || has('statusId')) return { what: 'Updated ticket status', reason: 'A staff member changed the ticket status.' }
     if (has('assigneeId') || has('staffId') || has('teamId')) return { what: 'Assigned/updated a ticket', reason: 'A staff member changed who the ticket is assigned to.' }
+    if (has('deptId')) return { what: 'Transferred a ticket', reason: 'A staff member transferred the ticket to another department.' }
+    if (has('priority')) return { what: 'Updated ticket priority', reason: 'A staff member changed the ticket priority.' }
+    if (has('slaId')) return { what: 'Updated ticket SLA plan', reason: 'A staff member changed the SLA plan on a ticket.' }
+    if (has('dueAt') || has('duedate')) return { what: 'Updated ticket due date', reason: 'A staff member changed the due date on a ticket.' }
+    if (has('topicId')) return { what: 'Updated ticket help topic', reason: 'A staff member changed the help topic on a ticket.' }
     return { what: 'Updated a ticket', reason: 'A staff member edited ticket details.' }
   }
-  if (m === 'POST' && /tickets\/.+\/reply/.test(p)) return { what: 'Replied to a ticket', reason: 'A staff member or user posted a reply on a ticket.' }
-  if (m === 'POST' && /tickets\/.+\/note/.test(p)) return { what: 'Added an internal note', reason: 'A staff member added an internal note to a ticket.' }
-  if (m === 'DELETE' && /tickets\//.test(p)) return { what: 'Deleted a ticket', reason: 'A staff member deleted a ticket.' }
-  if (m === 'POST' && p.includes('/admin/organizations')) return { what: 'Created an organization', reason: 'A staff member added a new organization.' }
-  if ((m === 'PUT' || m === 'PATCH') && p.includes('/admin/organizations')) return { what: 'Updated an organization', reason: 'A staff member edited organization details.' }
-  if (m === 'DELETE' && p.includes('/admin/organizations')) return { what: 'Deleted an organization', reason: 'A staff member removed an organization.' }
-  if (m === 'POST' && p.includes('/admin/agents')) return { what: 'Created an agent account', reason: 'An administrator created a new agent/staff account.' }
-  if ((m === 'PUT' || m === 'PATCH') && p.includes('/admin/agents')) return { what: 'Updated an agent account', reason: 'An administrator changed an agent/staff account.' }
-  if (m === 'DELETE' && p.includes('/admin/agents')) return { what: 'Deleted an agent account', reason: 'An administrator removed an agent/staff account.' }
-  if (p.includes('/tasks')) {
-    if (m === 'POST') return { what: 'Created/updated a task', reason: 'A staff member created or acted on a task.' }
+  if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return { what: 'Deleted a ticket', reason: 'A staff member deleted a ticket.' }
+
+  // Admin routes
+  if (p.includes('admin/organizations')) {
+    if (m === 'POST') return { what: 'Created an organization', reason: 'A staff member added a new organization.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated an organization', reason: 'A staff member edited organization details.' }
+    if (m === 'DELETE') return { what: 'Deleted an organization', reason: 'A staff member removed an organization.' }
+  }
+  if (p.includes('admin/agents')) {
+    if (p.includes('/set-password')) return { what: 'Reset an agent password', reason: 'An administrator changed an agent account password.' }
+    if (p.includes('/mass-action')) return { what: 'Ran bulk action on agents', reason: 'An administrator updated multiple agent accounts at once.' }
+    if (m === 'POST') return { what: 'Created an agent account', reason: 'An administrator created a new agent/staff account.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated an agent account', reason: 'An administrator changed an agent/staff account.' }
+    if (m === 'DELETE') return { what: 'Deleted an agent account', reason: 'An administrator removed an agent/staff account.' }
+  }
+  if (p.includes('admin/departments')) {
+    if (m === 'POST') return { what: 'Created a department', reason: 'An administrator added a new department.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a department', reason: 'An administrator edited department settings.' }
+    if (m === 'DELETE') return { what: 'Deleted a department', reason: 'An administrator removed a department.' }
+  }
+  if (p.includes('admin/sla-plans')) {
+    if (m === 'POST') return { what: 'Created an SLA plan', reason: 'An administrator added a new SLA plan.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated an SLA plan', reason: 'An administrator edited an SLA plan.' }
+    if (m === 'DELETE') return { what: 'Deleted an SLA plan', reason: 'An administrator removed an SLA plan.' }
+  }
+  if (p.includes('admin/schedules')) {
+    if (p.includes('/clone')) return { what: 'Cloned a schedule', reason: 'An administrator duplicated a business schedule.' }
+    if (p.includes('/default/')) return { what: 'Changed default schedule', reason: 'An administrator changed the default schedule.' }
+    if (m === 'POST') return { what: 'Created a schedule', reason: 'An administrator added a new business schedule.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a schedule', reason: 'An administrator edited a business schedule.' }
+    if (m === 'DELETE') return { what: 'Deleted a schedule', reason: 'An administrator removed a business schedule.' }
+  }
+  if (p.includes('admin/directory-users')) {
+    if (p.includes('/mass-action')) return { what: 'Ran bulk action on users', reason: 'An administrator updated multiple client accounts.' }
+    if (m === 'POST') return { what: 'Created a user account', reason: 'An administrator created a new user account.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a user account', reason: 'An administrator edited a user account.' }
+    if (m === 'DELETE') return { what: 'Deleted a user account', reason: 'An administrator removed a user account.' }
+  }
+  if (p.includes('admin/users/verification')) return { what: 'Updated user verification status', reason: 'An administrator approved or rejected a user registration.' }
+  if (p.includes('admin/roles')) {
+    if (m === 'POST') return { what: 'Created/updated a role', reason: 'An administrator modified roles.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a role', reason: 'An administrator edited a role.' }
+    if (m === 'DELETE') return { what: 'Deleted a role', reason: 'An administrator removed a role.' }
+  }
+  if (p.includes('admin/teams')) {
+    if (m === 'POST') return { what: 'Created/updated a team', reason: 'An administrator modified teams.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a team', reason: 'An administrator edited a team.' }
+    if (m === 'DELETE') return { what: 'Deleted a team', reason: 'An administrator removed a team.' }
+  }
+  if (p.includes('admin/ticket-statuses')) {
+    if (m === 'POST') return { what: 'Created a ticket status', reason: 'An administrator modified ticket statuses.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a ticket status', reason: 'An administrator edited a ticket status.' }
+    if (m === 'DELETE') return { what: 'Deleted a ticket status', reason: 'An administrator removed a ticket status.' }
+  }
+  if (p.includes('admin/filters')) {
+    if (m === 'POST') return { what: 'Created a ticket filter', reason: 'An administrator modified ticket filters.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a ticket filter', reason: 'An administrator edited a ticket filter.' }
+    if (m === 'DELETE') return { what: 'Deleted a ticket filter', reason: 'An administrator removed a ticket filter.' }
+  }
+  if (p.includes('admin/forms')) {
+    if (m === 'POST') return { what: 'Created a custom form', reason: 'An administrator modified custom forms.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a custom form', reason: 'An administrator edited a custom form.' }
+    if (m === 'DELETE') return { what: 'Deleted a custom form', reason: 'An administrator removed a custom form.' }
+  }
+  if (p.includes('admin/lists')) {
+    if (m === 'POST') return { what: 'Updated a custom list', reason: 'An administrator added or modified list items.' }
+    if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a custom list', reason: 'An administrator edited a custom list.' }
+    if (m === 'DELETE') return { what: 'Deleted a custom list item', reason: 'An administrator removed a custom list or item.' }
+  }
+  if (p.includes('admin/faq-categories') || p.includes('admin/faq-articles')) {
+    const item = p.includes('categories') ? 'an FAQ category' : 'an FAQ article'
+    if (m === 'POST') return { what: `Created ${item}`, reason: `A staff member added ${item}.` }
+    if (m === 'PUT' || m === 'PATCH') return { what: `Updated ${item}`, reason: `A staff member edited ${item}.` }
+    if (m === 'DELETE') return { what: `Deleted ${item}`, reason: `A staff member removed ${item}.` }
+  }
+  if (p.includes('admin/system-settings') || p.includes('admin/ticket-settings') || p.includes('admin/company') || p === 'app-state') {
+    return { what: 'Updated system settings', reason: 'An administrator changed help desk configuration.' }
+  }
+  if (p.includes('admin/mail-test')) return { what: 'Sent a test email', reason: 'An administrator triggered an SMTP test email.' }
+
+  // Task routes
+  if (p.startsWith('tasks')) {
+    if (p.endsWith('/close')) return { what: 'Closed a task', reason: 'A staff member marked a task as closed.' }
+    if (p.endsWith('/reopen')) return { what: 'Reopened a task', reason: 'A staff member reopened a task.' }
+    if (p.endsWith('/messages')) return { what: 'Posted a task update/note', reason: 'A staff member added a message or note to a task.' }
+    if (p.endsWith('/collaborators')) return { what: 'Updated task collaborators', reason: 'A staff member changed collaborators on a task.' }
+    if (m === 'POST') return { what: 'Created a task', reason: 'A staff member created a new task.' }
     if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a task', reason: 'A staff member changed task details.' }
     if (m === 'DELETE') return { what: 'Deleted a task', reason: 'A staff member deleted a task.' }
   }
+
   if (m === 'GET') return { what: 'Viewed information', reason: 'A staff member opened/viewed this page or record.' }
-  if (m === 'POST') return { what: 'Created/submitted something', reason: 'A staff member submitted a new item or action.' }
-  if (m === 'PUT' || m === 'PATCH') return { what: 'Updated something', reason: 'A staff member changed existing information.' }
-  if (m === 'DELETE') return { what: 'Deleted something', reason: 'A staff member removed an item.' }
+  if (m === 'POST') return { what: 'Submitted an action', reason: 'A staff member submitted a new item or action.' }
+  if (m === 'PUT' || m === 'PATCH') return { what: 'Updated a record', reason: 'A staff member changed existing information.' }
+  if (m === 'DELETE') return { what: 'Deleted a record', reason: 'A staff member removed an item.' }
   return { what: 'System activity', reason: 'An action was recorded by the system.' }
 }
 
@@ -112,35 +234,95 @@ function friendlyTitle(log: ApiSystemLog) {
   const title = log.title || ''
   const method = String(details.method || '')
   const path = String(details.path || '')
-  const body: any = details.body as any
+  const body: any = parseAuditBody(path, details.body)
+  const params = (details.params && typeof details.params === 'object') ? (details.params as Record<string, any>) : {}
+  const p = path.toLowerCase().replace(/^\/+/, '')
 
   if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
     const who = (details.username as string) || (details.email as string) || 'a user'
     return `Too many failed sign-in attempts for ${who}`
   }
-  if (/invalid login|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
+  if (/invalid login|failed login|incorrect credentials|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
     const who = (details.username as string) || (details.email as string) || 'a user'
-    return `Sign-in failed for ${who}`
+    return `Failed sign-in attempt for ${who} (incorrect credentials)`
   }
   if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + path)) {
     const who = (details.username as string) || (details.email as string) || 'a user'
-    return `Sign-in failed for ${who}`
+    return `Failed sign-in attempt for ${who} (account not found)`
   }
 
   if (log.logger === 'audit.admin.action' || method || path) {
     const actor = (details.staff as string) || (details.actor as string) || (details.username as string) || ''
     const a = actionFromMethodPath(method, path, body)
+    const ticketNum = (details.ticketNumber as string) || (params.number as string) || ''
+    const isQueuePath = /^tickets\/queues\//.test(p)
+    const isTaskPath = /^tasks(\/|$)/.test(p)
+    const secondary = body?.secondaryNumber || body?.mergeNumber || ''
     // Add a useful target hint
-    const target =
-      (typeof details.params === 'object' && details.params && (details.params as any).number && `ticket #${(details.params as any).number}`) ||
-      (typeof details.params === 'object' && details.params && (details.params as any).id && /tickets/.test(path) && `ticket/queue ${(details.params as any).id}`) ||
-      (typeof body === 'object' && body && (body as any).name && String((body as any).name)) ||
-      ''
+    let target = ''
+    if (isQueuePath && params.id) {
+      target = `queue "${params.id}"`
+    } else if (/^tickets\/[^/]+\/merge$/.test(p) && ticketNum && secondary) {
+      target = `ticket #${secondary} → ticket #${ticketNum}`
+    } else if (ticketNum) {
+      target = `ticket #${ticketNum}`
+    } else if (params.id && isTaskPath) {
+      target = `task #${params.id}`
+    } else if (params.id && /^tickets\//.test(p)) {
+      target = `ticket #${params.id}`
+    } else if (body && typeof body === 'object' && body.name) {
+      target = String(body.name)
+    }
     const who = actor ? actor.replace(/\s*\([^)]*\)\s*$/, '') : ''
     return target ? `${who ? who + ' — ' : ''}${a.what} (${target})` : `${who ? who + ' — ' : ''}${a.what}`
   }
 
   return title || 'System event'
+}
+
+function summarizeTicketChanges(body: any): string {
+  if (!body || typeof body !== 'object') return ''
+  const fieldLabels: Record<string, string> = {
+    status: 'status',
+    statusId: 'status ID',
+    assigneeId: 'assignee',
+    staffId: 'staff',
+    teamId: 'team',
+    deptId: 'department',
+    priority: 'priority',
+    slaId: 'SLA plan',
+    dueAt: 'due date',
+    duedate: 'due date',
+    topicId: 'help topic',
+    branchId: 'branch',
+    subject: 'subject',
+    overdue: 'overdue',
+  }
+  const changes: string[] = []
+  for (const [key, label] of Object.entries(fieldLabels)) {
+    if (key in body && body[key] !== undefined) {
+      const value = body[key] === null || body[key] === '' ? 'cleared' : humanValue(body[key])
+      changes.push(`${label} → ${value}`)
+    }
+  }
+  return changes.length ? `Changes: ${changes.join(', ')}.` : ''
+}
+
+function ticketActivityKind(log: ApiSystemLog): 'view' | 'edit' | null {
+  const details = parseLogDetails(log.log) || {}
+  const m = String(details.method || '').toUpperCase()
+  const p = String(details.path || '').toLowerCase().replace(/^\/+/, '').replace(/\/+$/, '')
+  if ((m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) || (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p))) {
+    return 'view'
+  }
+  if (
+    ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+(\/(branch|collaborators|assign))?$/.test(p)) ||
+    (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?|merge|ban-email)$/.test(p)) ||
+    (m === 'DELETE' && /^tickets\/[^/]+$/.test(p))
+  ) {
+    return 'edit'
+  }
+  return null
 }
 
 function reasonForLog(log: ApiSystemLog) {
@@ -149,27 +331,60 @@ function reasonForLog(log: ApiSystemLog) {
   const title = log.title || ''
   const method = String(details.method || '')
   const path = String(details.path || '')
-  const body: any = details.body as any
+  const body: any = parseAuditBody(path, details.body)
+  const params = (details.params && typeof details.params === 'object') ? (details.params as Record<string, any>) : {}
+  const ticketNum = String(details.ticketNumber || params.number || '').trim()
+  const ticketSubject = typeof details.ticketSubject === 'string' ? details.ticketSubject.trim() : ''
+  const ticketLabel = ticketNum
+    ? ticketSubject ? `ticket #${ticketNum} ("${ticketSubject}")` : `ticket #${ticketNum}`
+    : 'a ticket'
 
   if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
-    return 'The system blocked/recorded this because the same account tried to sign in with the wrong password too many times.'
+    return 'A user exceeded the allowed number of failed sign-in attempts with incorrect credentials and was temporarily locked out.'
   }
-  if (/invalid login|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
-    return 'Someone tried to sign in but the password was incorrect.'
+  if (/invalid login|failed login|incorrect credentials|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
+    const detailReason = typeof details.reason === 'string' && details.reason ? ` (${details.reason})` : ''
+    return `A user tried to log in with incorrect credentials${detailReason}.`
   }
   if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + String(details.path || ''))) {
-    return 'Someone tried to sign in but the email/username does not match an account.'
+    return 'Someone tried to sign in, but the email/username does not match an account.'
   }
   if (log.logger === 'audit.admin.action' || method || path) {
     const a = actionFromMethodPath(method, path, body)
-    // Make ticket-specific reasons more explicit
-    const p = path.toLowerCase()
-    if (/tickets\/.+\/reply/.test(p)) return 'This happened because a reply/message was posted on a ticket.'
-    if (/tickets\/.+\/note/.test(p)) return 'This happened because a staff member added an internal note to a ticket.'
-    if ((method === 'PATCH' || method === 'PUT') && /tickets\//.test(p) && ((body as any)?.assigneeId || (body as any)?.staffId || (body as any)?.teamId)) return 'This happened because a ticket was assigned or reassigned to someone.'
-    if ((method === 'PATCH' || method === 'PUT') && /tickets\//.test(p) && ((body as any)?.status || (body as any)?.statusId)) return 'This happened because the ticket status was changed.'
-    if (method === 'POST' && p.endsWith('/tickets') && !p.includes('/queues/')) return 'This happened because someone created/submitted a new ticket.'
-    if (method === 'POST' && /tickets\/queues\/.+\/tickets/.test(p)) return 'This happened because a staff member opened a ticket queue/list to view tickets.'
+    const m = method.toUpperCase()
+    const p = path.toLowerCase().replace(/^\/+/, '')
+    if (m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) return `A staff member viewed ${ticketLabel} (no edits made by this action). Any edits appear as separate entries.`
+    if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
+      const isNote = body?.internal === true || body?.kind === 'note' || body?.type === 'note' || body?.isNote === true
+      return isNote
+        ? `A staff member added an internal note to ${ticketLabel}.`
+        : `A reply/message was posted on ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return `A staff member added an internal note to ${ticketLabel}.`
+    if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `A staff member opened ${ticketLabel} to view it (no edits made by this action). Any edits appear as separate entries.`
+    if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `A staff member left ${ticketLabel} (no edits made by this action).`
+    if (m === 'POST' && /^tickets\/[^/]+\/merge$/.test(p)) {
+      const secondary = body?.secondaryNumber || body?.mergeNumber || ''
+      return secondary
+        ? `A staff member merged ticket #${secondary} into ${ticketLabel}.`
+        : `A staff member merged another ticket into ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `A staff member banned the requester email address on ${ticketLabel}.`
+    if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return `A staff member edited collaborators on ${ticketLabel}.`
+    if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) {
+      const changeText = summarizeTicketChanges(body)
+      return changeText ? `A staff member edited the branch on ${ticketLabel}. ${changeText}` : `A staff member edited the branch on ${ticketLabel}.`
+    }
+    if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
+      const changeText = summarizeTicketChanges(body)
+      if (body?.assigneeId || body?.staffId || body?.teamId) return changeText ? `${ticketLabel} was assigned or reassigned. ${changeText}` : `${ticketLabel} was assigned or reassigned to someone.`
+      if (body?.status || body?.statusId) return changeText ? `The status of ${ticketLabel} was changed. ${changeText}` : `The status of ${ticketLabel} was changed.`
+      if (body?.deptId) return changeText ? `${ticketLabel} was transferred to another department. ${changeText}` : `${ticketLabel} was transferred to another department.`
+      return changeText ? `Details of ${ticketLabel} were edited. ${changeText}` : `Details of ${ticketLabel} were edited.`
+    }
+    if (m === 'POST' && p === 'tickets') return `A new ticket (${ticketLabel}) was created/submitted.`
+    if (m === 'POST' && /^tickets\/queues\/[^/]+\/tickets$/.test(p)) return `A staff member opened the "${params.id || 'ticket'}" queue/list to view tickets.`
+    if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return `A staff member deleted ${ticketLabel}.`
     return a.reason
   }
   if (msg) return msg
@@ -178,7 +393,7 @@ function reasonForLog(log: ApiSystemLog) {
 
 function describeDetails(details: Record<string, unknown>) {
   const skip = new Set(['summary'])
-  const preferred = ['staff', 'staff_id', 'role', 'reason', 'message', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'attempts', 'userAgent', 'result']
+  const preferred = ['staff', 'staff_id', 'role', 'ticketNumber', 'ticketSubject', 'reason', 'message', 'scope', 'attempts', 'maxAttempts', 'locked', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'userAgent', 'result']
   const entries = Object.entries(details).filter(([k, v]) => !skip.has(k) && v != null && v !== '')
   entries.sort((a, b) => {
     const ai = preferred.indexOf(a[0]); const bi = preferred.indexOf(b[0])
@@ -190,6 +405,8 @@ function describeDetails(details: Record<string, unknown>) {
 function labelForKey(key: string) {
   const map: Record<string, string> = {
     actor: 'Who', staff: 'Who', staff_id: 'Staff ID', username: 'Username/email entered', email: 'Email', role: 'Role',
+    ticketNumber: 'Ticket number', ticketSubject: 'Ticket subject', scope: 'Account type', locked: 'Temporarily locked',
+    maxAttempts: 'Max attempts allowed',
     method: 'Action type', path: 'Page / action', params: 'Which item', query: 'Filters', body: 'Details submitted',
     status: 'Status', ip: 'IP address', ip_address: 'IP address', target: 'Target', reason: 'Reason',
     attempts: 'Attempts', userAgent: 'Device / browser', summary: 'Summary', message: 'System message', result: 'Result',
@@ -625,6 +842,24 @@ export function AdminSystemLogsPage() {
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
                         {reasonForLog(log)}
                       </p>
+                      {(() => {
+                        const kind = ticketActivityKind(log)
+                        if (kind === 'view') {
+                          return (
+                            <span className="mt-1 mr-1 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+                              View only
+                            </span>
+                          )
+                        }
+                        if (kind === 'edit') {
+                          return (
+                            <span className="mt-1 mr-1 inline-flex items-center rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              Edited
+                            </span>
+                          )
+                        }
+                        return null
+                      })()}
                       {log.immutable ? (
                         <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300" title="Protected audit record">
                           Protected audit record

@@ -5,6 +5,20 @@ import { AuthService } from '../auth/auth.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { isImmutableSystemLog } from '../common/audit-log.constants';
 
+function isHiddenQueueViewLog(row: { logger?: string | null; title?: string | null; log?: string | null }) {
+  if (String(row.logger || '') !== 'audit.admin.action') return false;
+  const title = String(row.title || '');
+  const log = String(row.log || '');
+  if (/tickets\s*\/\s*queues\s*\/[^/]+\s*\/\s*tickets/i.test(title)) return true;
+  if (/"method"\s*:\s*"POST"/i.test(log) && /"path"\s*:\s*"\/?tickets\/queues\/[^"]+\/tickets\/?"/i.test(log)) return true;
+  // Ticket search queries are read-only noise and should not appear in System Logs.
+  if (/tickets\s*\/\s*(advanced-)?search(\s|$)/i.test(title) && !/saved|settings/i.test(title)) return true;
+  if (/"method"\s*:\s*"POST"/i.test(log) && /"path"\s*:\s*"\/?tickets\/(advanced-)?search\/?"/i.test(log)) return true;
+  // Auto-unlock on leaving a ticket page is neither a view nor an edit.
+  if (/"method"\s*:\s*"DELETE"/i.test(log) && /"path"\s*:\s*"\/?tickets\/[^"]+\/lock\/?"/i.test(log)) return true;
+  return false;
+}
+
 const CORE = 'core';
 
 export interface SystemLogsFilterParams {
@@ -166,7 +180,7 @@ export class SystemLogsService {
 
     const rows = await this.prisma.syslog.findMany({ where, orderBy });
     const scope = await this.resolveLogScope(token);
-    const scopedRows = await this.filterLogsByScope(rows, scope);
+    const scopedRows = (await this.filterLogsByScope(rows, scope)).filter((row) => !isHiddenQueueViewLog(row));
     const total = scopedRows.length;
     const configRows = await this.prisma.config.findMany({
       where: {
@@ -282,7 +296,7 @@ export class SystemLogsService {
     const row = await this.prisma.syslog.findUnique({
       where: { log_id: logId },
     });
-    if (!row) {
+    if (!row || isHiddenQueueViewLog(row)) {
       throw new NotFoundException(`System log entry #${id} not found.`);
     }
     const scope = await this.resolveLogScope(token);

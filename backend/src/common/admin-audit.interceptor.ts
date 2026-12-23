@@ -61,13 +61,122 @@ const ACTION_VERBS: Record<string, string> = {
   DELETE: 'deleted',
 };
 
+const TICKET_OPEN_DEDUP_MS = 10_000;
+
+function parseMaybeJson(value: unknown): any {
+  if (typeof value === 'string') {
+    try { return JSON.parse(value); } catch { return value; }
+  }
+  return value;
+}
+
+function normalizeAuditBody(path: string, body: any): any {
+  if (!body || typeof body !== 'object') return body;
+  const p = path.toLowerCase();
+  if (/^tickets\/[^/]+\/replies?$/.test(p) && typeof body.reply === 'string') {
+    const parsed = parseMaybeJson(body.reply);
+    if (parsed && typeof parsed === 'object') return parsed;
+  }
+  if (p === 'tickets' && typeof body.ticket === 'string') {
+    const parsed = parseMaybeJson(body.ticket);
+    if (parsed && typeof parsed === 'object') return parsed;
+  }
+  return body;
+}
+
+function isTicketQueueOrSearchRead(method: string, path: string) {
+  if (method !== 'POST') return false;
+  const p = path.toLowerCase().replace(/^\/+/, '').replace(/\/+$/, '');
+  return (
+    /^tickets\/queues\/[^/]+\/tickets$/.test(p) ||
+    p === 'tickets/search' ||
+    p === 'tickets/advanced-search'
+  );
+}
+
+function isAutoTicketLockAction(method: string, path: string) {
+  const p = path.toLowerCase();
+  return (method === 'POST' || method === 'DELETE') && /^tickets\/[^/]+\/lock$/.test(p);
+}
+
+function isStaffTicketOpen(method: string, path: string) {
+  return method === 'GET' && /^tickets\/[^/]+\/staff$/.test(path.toLowerCase());
+}
+
+function formatActionLabel(method: string, path: string, params: any, body: any, result: any): string {
+  const m = method.toUpperCase();
+  const p = path.toLowerCase();
+  const ticketNum = params?.number || result?.ticket?.number || result?.number || '';
+  const ticketRef = ticketNum ? `ticket #${ticketNum}` : 'a ticket';
+  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
+
+  if (isStaffTicketOpen(m, p)) return `viewed ${ticketRef}`;
+  if (m === 'POST' && p === 'tickets') return `created ${ticketRef}`;
+  if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
+    const isNote = body?.internal === true || body?.kind === 'note' || body?.type === 'note' || body?.isNote === true;
+    return isNote ? `added an internal note to ${ticketRef}` : `replied to ${ticketRef}`;
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return `added an internal note to ${ticketRef}`;
+  if (m === 'POST' && /^tickets\/[^/]+\/merge$/.test(p)) {
+    const secondary = body?.secondaryNumber || body?.mergeNumber || result?.merged?.number || '';
+    return secondary ? `merged ticket #${secondary} into ${ticketRef}` : `merged ${ticketRef}`;
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `banned requester email on ${ticketRef}`;
+  if (m === 'PUT' && /^tickets\/[^/]+\/collaborators$/.test(p)) return `updated collaborators on ${ticketRef}`;
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) return `updated branch on ${ticketRef}`;
+  if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `locked ${ticketRef}`;
+  if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `unlocked ${ticketRef}`;
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
+    if (has('status') || has('statusId')) return `updated status on ${ticketRef}`;
+    if (has('assigneeId') || has('staffId') || has('teamId')) return `assigned ${ticketRef}`;
+    if (has('deptId')) return `transferred ${ticketRef} to another department`;
+    if (has('priority')) return `updated priority on ${ticketRef}`;
+    if (has('slaId')) return `updated SLA plan on ${ticketRef}`;
+    if (has('dueAt') || has('duedate')) return `updated due date on ${ticketRef}`;
+    if (has('topicId')) return `updated help topic on ${ticketRef}`;
+    return `updated ${ticketRef}`;
+  }
+  if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return `deleted ${ticketRef}`;
+  if (m === 'POST' && p === 'tickets/search/saved') return 'saved a ticket search';
+  if (m === 'PUT' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'updated a saved ticket search';
+  if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'deleted a saved ticket search';
+  if (m === 'PUT' && p === 'tickets/search/settings') return 'updated ticket search settings';
+
+  const label = path
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => {
+      if (segment.startsWith(':')) {
+        const paramKey = segment.slice(1);
+        return params?.[paramKey] != null ? String(params[paramKey]) : segment;
+      }
+      return segment;
+    })
+    .join(' / ');
+  return `${ACTION_VERBS[m] || m} ${label}`;
+}
+
 @Injectable()
 export class AdminAuditInterceptor implements NestInterceptor {
+  private readonly recentTicketOpens = new Map<string, number>();
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuthService) private readonly auth: AuthService,
     @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
   ) {}
+
+  private shouldRecordTicketOpen(staffId: string, ticketNumber: string): boolean {
+    const now = Date.now();
+    for (const [key, ts] of this.recentTicketOpens) {
+      if (now - ts > TICKET_OPEN_DEDUP_MS) this.recentTicketOpens.delete(key);
+    }
+    const dedupKey = `${staffId}:${ticketNumber}`;
+    const prev = this.recentTicketOpens.get(dedupKey);
+    if (prev && now - prev < TICKET_OPEN_DEDUP_MS) return false;
+    this.recentTicketOpens.set(dedupKey, now);
+    return true;
+  }
 
   /** Ticket and task controllers are not behind AdminGuard, so resolve the actor here. */
   private async staffActor(req: any): Promise<AuditActor | undefined> {
@@ -94,34 +203,80 @@ export class AdminAuditInterceptor implements NestInterceptor {
     const method = String(req.method || 'GET').toUpperCase();
     const path = String(req.route?.path || req.path || '')
       .replace(/^\/?api\/v\d+(?=\/|$)/, '')
-      .replace(/^\/+/, '');
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '');
+    const rawPath = String(req.path || '')
+      .replace(/^\/?api\/v\d+(?=\/|$)/, '')
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '');
+
+    const isTicketOpen = isStaffTicketOpen(method, path);
+    const isRefresh = req.headers?.['x-ticket-refresh'] === '1' || String(req.query?.refresh || '') === '1';
+    if (isTicketOpen && isRefresh) return next.handle();
 
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     const isAdminRoute = path.startsWith('admin/') || path.startsWith('app-state');
     const isStaffActionRoute = matchesPath(path, 'tickets', 'tasks');
     const actor = req[AUDIT_ACTOR_KEY] as AuditActor | undefined;
-    if (!isMutation || (!isAdminRoute && !isStaffActionRoute) || path.startsWith('admin/logs')) return next.handle();
+
+    if (
+      isTicketQueueOrSearchRead(method, path) ||
+      isTicketQueueOrSearchRead(method, rawPath) ||
+      isAutoTicketLockAction(method, path) ||
+      isAutoTicketLockAction(method, rawPath)
+    ) {
+      return next.handle();
+    }
+    if ((!isMutation && !isTicketOpen) || (!isAdminRoute && !isStaffActionRoute) || path.startsWith('admin/logs')) {
+      return next.handle();
+    }
 
     return next.handle().pipe(
       mergeMap(async (body) => {
         const auditActor = actor || (isStaffActionRoute ? await this.staffActor(req) : undefined);
         if (!auditActor) return body;
         try {
-          const details = json({
-            method,
-            path,
-            params: req.params,
-            query: req.query,
-            body: req.body,
-            result: body && typeof body === 'object' ? json(body) : null,
-          });
-          const label = path.split('/').filter(Boolean).join(' / ');
+          const parsedBody = isTicketOpen ? undefined : normalizeAuditBody(path, req.body);
+          const ticketNumber = String(body?.ticket?.number || req.params?.number || body?.number || '').trim();
+          const ticketSubject = typeof body?.ticket?.subject === 'string' ? body.ticket.subject.trim() : '';
+
+          if (isTicketOpen) {
+            const dedupId = ticketNumber || String(req.params?.number || '');
+            if (!dedupId || !this.shouldRecordTicketOpen(auditActor.id || auditActor.email, dedupId)) {
+              return body;
+            }
+          }
+
+          const resolvedParams = {
+            ...(req.params && typeof req.params === 'object' ? req.params : {}),
+            ...(ticketNumber && /^tickets(\/|$)/i.test(path) && !isTicketQueueOrSearchRead(method, path) ? { number: ticketNumber } : {}),
+          };
+
+          const details = isTicketOpen
+            ? json({
+                method,
+                path,
+                params: resolvedParams,
+                ticketNumber: ticketNumber || undefined,
+                ticketSubject: ticketSubject || undefined,
+              })
+            : json({
+                method,
+                path,
+                params: resolvedParams,
+                query: req.query,
+                body: parsedBody,
+                ...(ticketNumber && /^tickets(\/|$)/i.test(path) ? { ticketNumber } : {}),
+                ...(ticketSubject && /^tickets(\/|$)/i.test(path) ? { ticketSubject } : {}),
+              });
+
           const kind = isStaffActionRoute && !actor ? 'Staff action' : 'Admin action';
-          const title = `${kind}: ${auditActor.name || auditActor.email || 'Unknown staff'} ${ACTION_VERBS[method] || method} ${label}`;
+          const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body);
+          const title = `${kind}: ${auditActor.name || auditActor.email || 'Unknown staff'} ${actionText}`;
           await this.prisma.syslog.create({
             data: {
               log_type: SyslogLogTypeEnum.DEBUG,
-              title,
+              title: title.slice(0, 255),
               log: `Staff: ${auditActor.name || '(unknown)'} (${auditActor.email || 'no email'})\nStaff ID: ${auditActor.id || '0'}\nRole: ${auditActor.role}\nIP: ${auditActor.ip || 'unknown'}\n\n${details}`,
               logger: ADMIN_ACTION_LOGGER,
               ip_address: auditActor.ip || 'unknown',
