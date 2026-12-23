@@ -1,6 +1,7 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SlaScheduleService } from './sla-schedule.service';
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 
@@ -17,6 +18,7 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(SlaScheduleService) private readonly slaSchedule: SlaScheduleService,
   ) {}
 
   onModuleInit() {
@@ -45,7 +47,7 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
         where: {
           status_id: { in: openStatusIds },
           isoverdue: 0,
-          OR: [{ duedate: { lte: now } }, { est_duedate: { lte: now } }],
+          OR: [{ duedate: { not: null } }, { est_duedate: { not: null } }, { sla_id: { gt: 0 } }],
         },
         orderBy: { ticket_id: 'asc' },
         take: 250,
@@ -53,11 +55,32 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
 
       let updated = 0;
       for (const row of rows) {
-        const due = row.duedate || row.est_duedate;
-        if (!due || due.getTime() > now.getTime()) continue;
+        const calculatedEstDue = Number(row.sla_id) > 0
+          ? await this.slaSchedule.estimateDueDate({
+              slaId: row.sla_id,
+              start: row.created,
+              departmentId: row.dept_id,
+            })
+          : null;
+        const estDueChanged = calculatedEstDue
+          && (!row.est_duedate || row.est_duedate.getTime() !== calculatedEstDue.getTime());
+        const due = row.duedate || calculatedEstDue || row.est_duedate;
+        if (!due || due.getTime() > now.getTime()) {
+          if (estDueChanged) {
+            await this.prisma.ticket.update({
+              where: { ticket_id: row.ticket_id },
+              data: { est_duedate: calculatedEstDue, updated: now },
+            });
+          }
+          continue;
+        }
         await this.prisma.ticket.update({
           where: { ticket_id: row.ticket_id },
-          data: { isoverdue: 1, updated: now },
+          data: {
+            isoverdue: 1,
+            ...(estDueChanged ? { est_duedate: calculatedEstDue } : {}),
+            updated: now,
+          },
         });
         await this.logOverdueEvent(row.ticket_id, now);
         await this.notifications.notifyTicketOverdue(row.ticket_id, due);

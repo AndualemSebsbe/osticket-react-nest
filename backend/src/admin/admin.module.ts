@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { AgentsService } from './agents.service';
@@ -30,7 +30,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [MailModule, AuthModule, PrismaModule, NotificationsModule],
+  imports: [MailModule, forwardRef(() => AuthModule), PrismaModule, forwardRef(() => NotificationsModule)],
   controllers: [
     AdminController,
     CompanyController,
