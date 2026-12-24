@@ -142,6 +142,10 @@ function formatActionLabel(method: string, path: string, params: any, body: any,
   if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'deleted a saved ticket search';
   if (m === 'PUT' && p === 'tickets/search/settings') return 'updated ticket search settings';
 
+  if (m === 'POST' && /^admin\/sla-plans$/.test(p)) return `created SLA plan${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
+  if ((m === 'PUT' || m === 'PATCH') && /^admin\/sla-plans\/[^/]+$/.test(p)) return `updated SLA plan${params?.id ? ` #${params.id}` : ''}${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
+  if (m === 'DELETE' && /^admin\/sla-plans\/[^/]+$/.test(p)) return `deleted SLA plan${params?.id ? ` #${params.id}` : ''}`;
+
   const label = path
     .split('/')
     .filter(Boolean)
