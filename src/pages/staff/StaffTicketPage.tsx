@@ -74,7 +74,6 @@ function formatSlaCountdown(deadlineMs: number, nowMs: number, createdMs?: numbe
 }
 
 function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
-function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
   const deadlineMs = new Date(deadline).getTime()
   const createdMs = createdAt ? new Date(createdAt).getTime() : undefined
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -88,7 +87,6 @@ function SlaCountdown({ deadline, createdAt, label }: { deadline: string; create
 
   if (Number.isNaN(deadlineMs)) return null
 
-  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
   const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
   const toneClass = overdue
     ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
