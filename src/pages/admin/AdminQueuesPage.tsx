@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
@@ -55,13 +56,27 @@ export function AdminQueuesPage() {
       return c.field + ': ' + (val || '')
     }).join(' · ')
   }
-  function queueActions(q: TicketQueue, card = false) {
-    const buttonClass = card ? btnGhost : 'text-sm text-brand-600 hover:text-brand-700'
-    const deleteClass = card ? btnGhost : 'text-sm text-rose-600 hover:text-rose-700'
+  function queueActions(q: TicketQueue) {
     return (
-      <div className="flex gap-2">
-        <button type="button" className={buttonClass} onClick={() => setEditing(q)}>Edit</button>
-        <button type="button" className={deleteClass} onClick={() => void removeQueue(q.id)}>Delete</button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          title="Edit queue"
+          aria-label={`Edit queue ${q.title}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+          onClick={() => setEditing(q)}
+        >
+          <Pencil className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="Delete queue"
+          aria-label={`Delete queue ${q.title}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+          onClick={() => void removeQueue(q.id)}
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
     )
   }
@@ -143,7 +158,7 @@ export function AdminQueuesPage() {
               <p className="mt-1 text-sm text-ink-600">{criteriaSummary(q)} · {sortLabels[q.sortBy] || q.sortBy}</p>
               {q.notes?<p className="mt-1 text-sm text-ink-500">{q.notes}</p>:null}
             </div>
-            {queueActions(q, true)}
+            {queueActions(q)}
           </Card>
         )
       }}

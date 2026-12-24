@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FileText,
   Filter,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -1222,10 +1223,11 @@ export function AdminFiltersPage() {
                 <button
                   type="button"
                   onClick={() => void handleDeleteSingle(editing)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100"
+                  title="Delete filter"
+                  aria-label="Delete filter"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="h-4 w-4" />
-                  Delete Filter
                 </button>
               ) : null}
             </div>
@@ -1327,9 +1329,11 @@ export function AdminFiltersPage() {
               <button
                 type="button"
                 onClick={() => void handleMassAction('delete')}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 hover:bg-rose-100 sm:min-h-0"
+                title="Delete selected filters"
+                aria-label="Delete selected filters"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
               >
-                Delete
+                <Trash2 className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -1410,20 +1414,24 @@ export function AdminFiltersPage() {
                   ) : null}
                   <div className="flex items-center justify-between border-t border-line pt-2 text-xs text-ink-500">
                     <span>Updated {formatDate(f.updated)}</span>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => openEditor(f)}
-                        className="font-medium text-brand-700 hover:underline"
+                        title="Edit filter"
+                        aria-label={`Edit filter ${f.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                       >
-                        Edit
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDeleteSingle(f)}
-                        className="font-medium text-rose-600 hover:underline"
+                        title="Delete filter"
+                        aria-label={`Delete filter ${f.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
                       >
-                        Delete
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -1566,6 +1574,7 @@ export function AdminFiltersPage() {
                         type="button"
                         onClick={() => void handleDeleteSingle(f)}
                         title={`Delete ${f.name}`}
+                        aria-label={`Delete filter ${f.name}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />

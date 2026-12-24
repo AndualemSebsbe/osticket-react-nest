@@ -91,7 +91,7 @@ export class TicketsController {
       data.collaborators = [];
       data.fromEmail = '';
     }
-    return this.tickets.create(data,req.ip,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size})));
+    return this.tickets.create(data,req.ip,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size})), { staffCreated: isStaff, staffId: isStaff ? staff!.staffId : undefined });
   }
   @Get('tickets/:number') async get(@Param('number') number:string, @Query('accessToken') token:string, @Query('email') email:string, @Headers('x-user-session') sessionToken:string) {
     const session = await this.security.readSession(sessionToken);

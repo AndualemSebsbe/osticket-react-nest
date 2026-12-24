@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Pencil } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
-import { useDialogs } from '../../context/DialogContext'
-import { accountSessionToken, removeRecord, upsertRecord } from '../../lib/store'
+import { accountSessionToken, upsertRecord } from '../../lib/store'
 import {
   createApiDepartment,
-  deleteApiDepartment,
   listApiDepartments,
   updateApiDepartment,
   type ApiDepartment,
@@ -94,7 +93,6 @@ function orderDepartments(items: ApiDepartment[]) {
 }
 
 export function AdminDepartmentsPage() {
-  const { confirm } = useDialogs()
   const [options, setOptions] = useState<ApiDepartmentOptions>(emptyOptions)
   const [editing, setEditing] = useState<ApiDepartment | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('settings')
@@ -228,30 +226,6 @@ export function AdminDepartmentsPage() {
     }
   }
 
-  async function remove(department: ApiDepartment) {
-    if (!token) {
-      setError('Administrator session expired. Sign in again.')
-      return
-    }
-    if (!(await confirm({
-      title: 'Delete department',
-      description: `Delete “${department.name}”? Departments with agents, child departments, tickets, or help topics cannot be deleted.`,
-      confirmLabel: 'Delete',
-    }))) return
-    setSaving(true)
-    setError('')
-    try {
-      await deleteApiDepartment(department.id, token)
-      removeRecord('departments', department.id)
-      await reload()
-      if (editing !== 'new' && editing?.id === department.id) setEditing(null)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete the department.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const initial = editing === 'new' ? undefined : editing
   const editingId = initial?.id || ''
   const isDefault = Boolean(initial?.isDefault)
@@ -301,13 +275,17 @@ export function AdminDepartmentsPage() {
   )
 
   const departmentActions = (department: ApiDepartment) => (
-    <div className="flex flex-wrap items-center gap-3">
-      <button type="button" disabled={saving} className="text-sm font-medium text-brand-700 disabled:opacity-50" onClick={() => open(department)}>Edit</button>
-      {department.isDefault ? (
-        <span className="text-xs text-ink-400">Default department</span>
-      ) : (
-        <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void remove(department)}>Delete</button>
-      )}
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        disabled={saving}
+        title="Edit department"
+        aria-label={`Edit department ${department.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
+        onClick={() => open(department)}
+      >
+        <Pencil className="h-4 w-4" />
+      </button>
     </div>
   )
 
