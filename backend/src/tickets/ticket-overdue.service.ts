@@ -64,7 +64,10 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
           : null;
         const estDueChanged = calculatedEstDue
           && (!row.est_duedate || row.est_duedate.getTime() !== calculatedEstDue.getTime());
-        const due = row.duedate || calculatedEstDue || row.est_duedate;
+        const estDue = calculatedEstDue || row.est_duedate;
+        const due = row.duedate && estDue
+          ? (row.duedate.getTime() > estDue.getTime() ? row.duedate : estDue)
+          : (row.duedate || estDue);
         if (!due || due.getTime() > now.getTime()) {
           if (estDueChanged) {
             await this.prisma.ticket.update({

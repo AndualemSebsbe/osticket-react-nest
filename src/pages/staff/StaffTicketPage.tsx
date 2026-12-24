@@ -74,6 +74,7 @@ function formatSlaCountdown(deadlineMs: number, nowMs: number, createdMs?: numbe
 }
 
 function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
+function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
   const deadlineMs = new Date(deadline).getTime()
   const createdMs = createdAt ? new Date(createdAt).getTime() : undefined
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -87,6 +88,7 @@ function SlaCountdown({ deadline, createdAt, label }: { deadline: string; create
 
   if (Number.isNaN(deadlineMs)) return null
 
+  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
   const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
   const toneClass = overdue
     ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
@@ -223,7 +225,14 @@ export function StaffTicketPage() {
     ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
     : undefined
   const underlyingSlaDeadline = gracePeriodDeadline || current.estDueAt
-  const effectiveSlaDeadline = current.duedate || underlyingSlaDeadline
+  const underlyingMs = underlyingSlaDeadline ? new Date(underlyingSlaDeadline).getTime() : NaN
+  const explicitMs = current.duedate ? new Date(current.duedate).getTime() : NaN
+  const usingExplicitDue = !Number.isNaN(explicitMs) && (Number.isNaN(underlyingMs) || explicitMs > underlyingMs)
+  const effectiveSlaDeadline = usingExplicitDue
+    ? current.duedate
+    : !Number.isNaN(underlyingMs)
+      ? underlyingSlaDeadline
+      : current.duedate
   const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
   const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
 
@@ -457,7 +466,7 @@ export function StaffTicketPage() {
         <button type="button" className={`${btnGhost} text-rose-600`} onClick={onDelete}>
           Delete
         </button>
-        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={current.duedate ? 'Due date' : 'SLA deadline'} /> : null}
+        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={usingExplicitDue ? 'Due date' : 'SLA deadline'} /> : null}
       </div>
       {showMerge ? (
         <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
