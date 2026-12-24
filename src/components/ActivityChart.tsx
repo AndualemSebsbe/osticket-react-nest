@@ -2,6 +2,7 @@ import { useRef, useState, type MouseEvent } from 'react'
 import type { DashboardPlotData } from '../lib/api'
 
 export const EVENT_COLORS: Record<string, string> = {
+  Open: '#2563eb', // blue
   Created: '#2563eb', // blue
   Closed: '#16a34a', // green
   Reopened: '#d97706', // amber

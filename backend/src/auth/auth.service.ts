@@ -44,7 +44,45 @@ export class AuthService {
     return rows.map(row => ({ id: String(row.id), name: row.name }));
   }
 
+  /**
+   * Ensures the "Reopened" ticket status exists so it is selectable from the
+   * ticket page status dropdown for every ticket, including as superadmin.
+   */
+  async ensureReopenedStatus() {
+    const existing = await this.prisma.ticketStatus.findFirst({
+      where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+    });
+    if (existing) return existing;
+    const last = await this.prisma.ticketStatus.findFirst({
+      orderBy: [{ sort: 'desc' }, { id: 'desc' }],
+      select: { sort: true },
+    });
+    const now = new Date();
+    try {
+      return await this.prisma.ticketStatus.create({
+        data: {
+          name: 'Reopened',
+          state: 'open',
+          mode: 3,
+          flags: 0,
+          sort: BigInt(Number(last?.sort || 0) + 1),
+          properties: JSON.stringify({
+            reopenable: true,
+            description: 'Reopened tickets.',
+          }),
+          created: now,
+          updated: now,
+        },
+      });
+    } catch {
+      return this.prisma.ticketStatus.findFirst({
+        where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+      });
+    }
+  }
+
   async ticketOptions() {
+    await this.ensureReopenedStatus();
     const [departments, topics, statuses, priorities, slas] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.helpTopic.findMany({ where: { ispublic: 1 }, orderBy: { topic: 'asc' } }),
