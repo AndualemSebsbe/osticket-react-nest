@@ -1,5 +1,6 @@
-import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleInit, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export type CivilDate = { year: number; month: number; day: number };
 type Zone = { kind: 'iana'; name: string } | { kind: 'offset'; minutes: number };
@@ -263,7 +264,10 @@ export function scheduleDateSlug(value: Date | string | null | undefined) {
 
 @Injectable()
 export class SlaScheduleService implements OnModuleInit {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => NotificationsService)) private readonly notifications: NotificationsService,
+  ) {}
 
   onModuleInit() {
     // Older tickets predate the SLA engine and have an SLA but no deadline.
@@ -418,13 +422,14 @@ export class SlaScheduleService implements OnModuleInit {
       .map((status) => status.id);
     if (!openStatusIds.length) return 0;
 
+    const sla = await this.getSla(id);
     const rows = await this.prisma.ticket.findMany({
       where: {
         sla_id: BigInt(id),
         status_id: { in: openStatusIds },
         closed: null,
       },
-      select: { ticket_id: true, dept_id: true, created: true, duedate: true, est_duedate: true, isoverdue: true },
+      select: { ticket_id: true, number: true, dept_id: true, created: true, duedate: true, est_duedate: true, isoverdue: true },
     });
 
     const now = new Date();
@@ -435,7 +440,9 @@ export class SlaScheduleService implements OnModuleInit {
         start: row.created,
         departmentId: row.dept_id,
       });
-      const effectiveDue = row.duedate || estimated;
+      const effectiveDue = row.duedate && estimated
+        ? (row.duedate.getTime() > estimated.getTime() ? row.duedate : estimated)
+        : (row.duedate || estimated);
       const nextOverdue = effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
       const prevTime = row.est_duedate ? row.est_duedate.getTime() : null;
       const nextTime = estimated ? estimated.getTime() : null;
@@ -444,6 +451,26 @@ export class SlaScheduleService implements OnModuleInit {
           where: { ticket_id: row.ticket_id },
           data: { est_duedate: estimated, isoverdue: nextOverdue, updated: now },
         });
+        if (prevTime !== nextTime) {
+          const data = await this.prisma.ticketCdata.findUnique({
+            where: { ticket_id: row.ticket_id },
+            select: { subject: true },
+          });
+          await this.notifications.notifyDeadlineChanged(
+            {
+              id: row.ticket_id,
+              number: row.number || String(row.ticket_id),
+              subject: data?.subject || '',
+            },
+            {
+              dueAt: effectiveDue,
+              slaName: sla?.name || '',
+              explicitDue: false,
+              audience: 'staff',
+              dedupeKey: `deadline:${row.ticket_id}:${now.getTime()}`,
+            },
+          );
+        }
         updated += 1;
       }
     }

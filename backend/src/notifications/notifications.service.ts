@@ -306,12 +306,65 @@ export class NotificationsService {
     return this.emit(entries);
   }
 
+  private async ticketCreatedStaffIds(ticketId: bigint | null): Promise<number[]> {
+    if (!ticketId) return [];
+    const row = await this.prisma.ticket.findUnique({
+      where: { ticket_id: ticketId },
+      select: { dept_id: true },
+    });
+    if (!row) return [];
+    const deptId = Number(row.dept_id || 0);
+    const ids = new Set<number>();
+
+    const [superAdmins, deptStaff, deptAccess] = await Promise.all([
+      this.prisma.staff.findMany({
+        where: { isactive: 1, issuperadmin: 1 },
+        select: { staff_id: true },
+      }),
+      deptId > 0
+        ? this.prisma.staff.findMany({
+            where: { isactive: 1, issuperadmin: 0, dept_id: deptId },
+            select: { staff_id: true },
+          })
+        : Promise.resolve([]),
+      deptId > 0
+        ? this.prisma.staffDeptAccess.findMany({
+            where: { dept_id: deptId },
+            select: { staff_id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    for (const staff of superAdmins) ids.add(Number(staff.staff_id));
+    for (const staff of deptStaff) ids.add(Number(staff.staff_id));
+
+    const accessStaffIds = deptAccess
+      .map((access) => Number(access.staff_id))
+      .filter((id) => id > 0 && !ids.has(id));
+    if (accessStaffIds.length) {
+      const activeDeptAgents = await this.prisma.staff.findMany({
+        where: {
+          staff_id: { in: accessStaffIds },
+          isactive: 1,
+          isadmin: 0,
+          issuperadmin: 0,
+        },
+        select: { staff_id: true },
+      });
+      for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+    }
+
+    return [...ids];
+  }
+
   async notifyTicketCreated(ref: TicketNotificationRef) {
     try {
+      const ticketId = ticketIdOf(ref);
+      const staffIds = await this.ticketCreatedStaffIds(ticketId);
       const number = clean(ref.number);
       const subject = clean(ref.subject) || '(no subject)';
       const requester = clean(ref.requesterName);
-      const key = ticketIdOf(ref) ? `ticket-created:${ticketIdOf(ref)}` : null;
+      const key = ticketId ? `ticket-created:${ticketId}` : null;
       await this.emitForTicket(
         ref,
         {
@@ -322,6 +375,7 @@ export class NotificationsService {
         },
         {
           audience: 'all',
+          staffIds,
           clientTitle: `Ticket #${number} received`,
           clientBody: `We received your request "${subject}". We will notify you as it progresses.`,
         },
@@ -445,6 +499,37 @@ export class NotificationsService {
     }
   }
 
+  private async deadlineUpdateStaffIds(ticketId: bigint | null): Promise<number[]> {
+    if (!ticketId) return [];
+    const row = await this.prisma.ticket.findUnique({
+      where: { ticket_id: ticketId },
+      select: { staff_id: true, dept_id: true },
+    });
+    if (!row) return [];
+    const ids = new Set<number>();
+    const assignedStaffId = Number(row.staff_id || 0);
+    const deptId = Number(row.dept_id || 0);
+
+    const [assigned, deptAdmins] = await Promise.all([
+      assignedStaffId > 0
+        ? this.prisma.staff.findFirst({
+            where: { staff_id: assignedStaffId, isactive: 1, issuperadmin: 0 },
+            select: { staff_id: true },
+          })
+        : Promise.resolve(null),
+      deptId > 0
+        ? this.prisma.staff.findMany({
+            where: { isactive: 1, isadmin: 1, issuperadmin: 0, dept_id: deptId },
+            select: { staff_id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    if (assigned) ids.add(Number(assigned.staff_id));
+    for (const admin of deptAdmins) ids.add(Number(admin.staff_id));
+    return [...ids];
+  }
+
   async notifyDeadlineChanged(
     ref: TicketNotificationRef,
     info: {
@@ -457,6 +542,9 @@ export class NotificationsService {
     },
   ) {
     try {
+      const ticketId = ticketIdOf(ref);
+      const staffIds = await this.deadlineUpdateStaffIds(ticketId);
+      if (!staffIds.length) return;
       const number = clean(ref.number);
       const subject = clean(ref.subject) || '(no subject)';
       const when = formatWhen(info.dueAt);
@@ -476,7 +564,7 @@ export class NotificationsService {
           body,
           dedupeKey: info.dedupeKey || null,
         },
-        { audience: info.audience || 'all', excludeStaffIds: info.excludeStaffIds },
+        { audience: 'staff', staffIds, excludeStaffIds: info.excludeStaffIds },
       );
     } catch (error) {
       console.warn('[notifications] ticket deadline failed', error);
