@@ -236,7 +236,9 @@ export class NotificationsService {
         })
       : null;
     const estDueAt = calculatedEstDue ?? row.est_duedate ?? null;
-    const due = row.duedate || estDueAt || null;
+    const due = row.duedate && estDueAt
+      ? (row.duedate.getTime() > estDueAt.getTime() ? row.duedate : estDueAt)
+      : (row.duedate || estDueAt || null);
     return { due, estDueAt, calculatedEstDue, sla };
   }
 

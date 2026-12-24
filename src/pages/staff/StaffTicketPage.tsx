@@ -223,7 +223,14 @@ export function StaffTicketPage() {
     ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
     : undefined
   const underlyingSlaDeadline = gracePeriodDeadline || current.estDueAt
-  const effectiveSlaDeadline = current.duedate || underlyingSlaDeadline
+  const underlyingMs = underlyingSlaDeadline ? new Date(underlyingSlaDeadline).getTime() : NaN
+  const explicitMs = current.duedate ? new Date(current.duedate).getTime() : NaN
+  const usingExplicitDue = !Number.isNaN(explicitMs) && (Number.isNaN(underlyingMs) || explicitMs > underlyingMs)
+  const effectiveSlaDeadline = usingExplicitDue
+    ? current.duedate
+    : !Number.isNaN(underlyingMs)
+      ? underlyingSlaDeadline
+      : current.duedate
   const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
   const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
 
@@ -457,7 +464,7 @@ export function StaffTicketPage() {
         <button type="button" className={`${btnGhost} text-rose-600`} onClick={onDelete}>
           Delete
         </button>
-        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={current.duedate ? 'Due date' : 'SLA deadline'} /> : null}
+        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={usingExplicitDue ? 'Due date' : 'SLA deadline'} /> : null}
       </div>
       {showMerge ? (
         <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
