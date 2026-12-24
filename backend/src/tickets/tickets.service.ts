@@ -116,7 +116,9 @@ export class TicketsService {
       ? await this.slaSchedule.estimateDueDate({ slaId: row.sla_id, start: row.created, departmentId: row.dept_id })
       : null;
     const estDueAt = calculatedEstDue ?? row.est_duedate ?? null;
-    const dueAt = row.duedate || estDueAt || null;
+    const dueAt = row.duedate && estDueAt
+      ? (row.duedate.getTime() > estDueAt.getTime() ? row.duedate : estDueAt)
+      : (row.duedate || estDueAt || null);
     const overdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(dueAt) && dueAt.getTime() <= Date.now());
     const accessHash = parse(thread?.extra).accessHash;
     let lockInfo: any = null;
@@ -986,6 +988,7 @@ export class TicketsService {
       slaIdChanged = true;
     }
     let dueChanged = false;
+    let explicitDueChanged = false;
     if (input.dueAt !== undefined || input.duedate !== undefined) {
       if (scope && !scope.isAdmin) {
         throw new ForbiddenException('Agents cannot override the SLA deadline.');
@@ -997,6 +1000,7 @@ export class TicketsService {
       }
       ticketUpdate.duedate = parsedDue;
       dueChanged = true;
+      explicitDueChanged = true;
     }
 
     // osTicket transient SLA rules: on transfer or help topic change, a
@@ -1041,7 +1045,9 @@ export class TicketsService {
 
     const explicitDue = ticketUpdate.duedate !== undefined ? ticketUpdate.duedate : row.duedate;
     const estimatedDue = ticketUpdate.est_duedate !== undefined ? ticketUpdate.est_duedate : row.est_duedate;
-    const effectiveDue = explicitDue || estimatedDue;
+    const effectiveDue = explicitDue && estimatedDue
+      ? (explicitDue.getTime() > estimatedDue.getTime() ? explicitDue : estimatedDue)
+      : (explicitDue || estimatedDue);
     if (input.overdue === undefined && (slaIdChanged || dueChanged || ticketUpdate.status_id !== undefined)) {
       const resultingStatus = ticketUpdate.status_id !== undefined
         ? await this.prisma.ticketStatus.findUnique({ where: { id: ticketUpdate.status_id } })
@@ -1104,12 +1110,12 @@ export class TicketsService {
       });
     }
     if ((slaIdChanged || dueChanged) && (updatedView.dueAt !== before.dueAt || updatedView.duedate !== before.duedate || String(updatedView.slaId) !== String(before.slaId))) {
-      const explicitDueSet = Boolean(dueChanged && updatedView.duedate);
+      const explicitDueSet = Boolean(explicitDueChanged && updatedView.duedate);
       await this.notifications.notifyDeadlineChanged(updatedView, {
-        dueAt: (explicitDueSet ? updatedView.duedate : updatedView.dueAt) || null,
+        dueAt: updatedView.dueAt || null,
         slaName: updatedView.slaName,
         explicitDue: explicitDueSet,
-        audience: explicitDueSet ? 'staff' : 'all',
+        audience: 'staff',
         excludeStaffIds,
         dedupeKey: `deadline:${row.ticket_id}:${stampKey}`,
       });
