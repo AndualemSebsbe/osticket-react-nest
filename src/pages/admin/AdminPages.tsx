@@ -13,11 +13,9 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useDb } from "../../hooks/useDb";
-import { adminGroupsForRole } from "../../layouts/staffNav";
 import {
   isAdminRole,
   isStaffRole,
-  isSuperAdminOnlyPath,
   isSuperAdminRole,
 } from "../../lib/roles";
 import {
@@ -124,168 +122,13 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
 }
 
 export function AdminDashboardPage() {
-  const db = useDb();
-  const { user } = useAuth();
-  const modules = [
-    {
-      to: "/scp/admin/users",
-      title: "User verification",
-      body: `${db.users.filter((u) => u.role === "client" && u.verificationStatus === "pending").length} accounts awaiting approval.`,
-    },
-    {
-      to: "/scp/admin/settings",
-      title: "Settings",
-      body: "Company, system, tickets, tasks, agents, users, and knowledgebase options.",
-    },
-    {
-      to: "/scp/admin/topics",
-      title: "Help topics",
-      body: `${db.topics.length} topics route new tickets to departments.`,
-    },
-    {
-      to: "/scp/admin/filters",
-      title: "Ticket filters",
-      body: `${db.filters.length} inbound matching rules.`,
-    },
-    {
-      to: "/scp/admin/slas",
-      title: "SLA plans",
-      body: `${db.slas.length} grace-period plans.`,
-    },
-    {
-      to: "/scp/admin/schedules",
-      title: "Schedules",
-      body: `${db.schedules.length} business-hour calendars.`,
-    },
-    {
-      to: "/scp/admin/apikeys",
-      title: "API keys",
-      body: `${db.apiKeys.length} HTTP API credentials.`,
-    },
-    {
-      to: "/scp/admin/pages",
-      title: "Site pages",
-      body: `${db.pages.length} landing and offline pages.`,
-    },
-    {
-      to: "/scp/admin/forms",
-      title: "Custom forms",
-      body: `${db.forms.length} dynamic field sets.`,
-    },
-    {
-      to: "/scp/admin/lists",
-      title: "Custom lists",
-      body: `${db.lists.length} reusable option lists.`,
-    },
-    {
-      to: "/scp/admin/categories",
-      title: "FAQ categories",
-      body: `${db.categories.length} knowledgebase folders.`,
-    },
-    {
-      to: "/scp/admin/plugins",
-      title: "Plugins",
-      body: `${db.plugins.filter((p) => p.enabled).length} enabled add-ons.`,
-    },
-    {
-      to: "/scp/admin/emails",
-      title: "Emails",
-      body: `${db.emails.length} mailboxes.`,
-    },
-    {
-      to: "/scp/admin/email-settings",
-      title: "Email settings",
-      body: "Inbound and outbound defaults.",
-    },
-    {
-      to: "/scp/admin/banlist",
-      title: "Banlist",
-      body: `${db.banlist.length} blocked addresses.`,
-    },
-    {
-      to: "/scp/admin/templates",
-      title: "Templates",
-      body: `${db.templates.length} notice packs.`,
-    },
-    {
-      to: "/scp/admin/diagnostic",
-      title: "Email diagnostic",
-      body: "Send a demo test message.",
-    },
-    {
-      to: "/scp/admin/staff",
-      title: "Agents",
-      body: `${db.users.filter((u) => u.role !== "client").length} staff accounts.`,
-    },
-    {
-      to: "/scp/admin/teams",
-      title: "Teams",
-      body: `${db.teams.length} assignment groups.`,
-    },
-    {
-      to: "/scp/admin/roles",
-      title: "Roles",
-      body: "Role-based permissions for agents.",
-    },
-    {
-      to: "/scp/admin/departments",
-      title: "Departments",
-      body: `${db.departments.length} routing groups.`,
-    },
-    {
-      to: "/scp/admin/logs",
-      title: "System logs",
-      body: `${db.logs.length} recorded events.`,
-    },
-    {
-      to: "/scp/admin/audits",
-      title: "Audit logs",
-      body: `${db.audits.length} staff actions.`,
-    },
-    {
-      to: "/scp/admin/info",
-      title: "Information",
-      body: "Live server and database metadata, schema signature, and storage usage.",
-    },
-  ].filter(
-    (module) =>
-      !isSuperAdminOnlyPath(module.to) || isSuperAdminRole(user?.role),
-  );
-  const byPath = Object.fromEntries(modules.map((m) => [m.to, m]));
   return (
     <div className="min-w-0 space-y-8">
       <PageHeader
         title="Dashboard"
-        subtitle="Review department and agent ticket reports by timeline, and manage system modules below."
+        subtitle="Review department and agent ticket reports by timeline."
       />
       <AgentReportsPanel />
-      {adminGroupsForRole(user?.role).map((group) => {
-        const items = group.items.filter((item) => item.to !== "/scp/admin");
-        if (items.length === 0) return null;
-        return (
-          <section key={group.id}>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-400">
-              {group.label}
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {items.map((item) => {
-                const m = byPath[item.to] ?? {
-                  title: item.label,
-                  body: `Open ${item.label}.`,
-                };
-                return (
-                  <Link key={item.to} to={item.to} className="block min-w-0">
-                    <Card className="h-full transition hover:border-brand-500">
-                      <p className="font-semibold">{m.title}</p>
-                      <p className="mt-1 text-sm text-ink-600">{m.body}</p>
-                    </Card>
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
     </div>
   );
 }

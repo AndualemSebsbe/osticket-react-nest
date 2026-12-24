@@ -209,6 +209,7 @@ export function StaffTicketPage() {
     ?? statusChoices.find((status) => status.name.toLowerCase() === (current.statusName || '').toLowerCase())
     ?? statusChoices.find((status) => status.state.toLowerCase() === current.status)
   const currentStatusValue = selectedStatus?.id ?? current.statusId ?? current.status
+  const reopenedStatusOption = statusChoices.find((status) => status.name.trim().toLowerCase() === 'reopened')
   const owner = db.users.find((u) => u.id === current.userId)
   const collaboratorEntries = current.collaborators || (current.collaboratorIds || []).map((cid) => db.users.find((u) => u.id === cid)).filter((person) => Boolean(person)).map((person) => ({ userId: person!.id, name: person!.name, email: person!.email, active: true }))
   const thread = messagesFor(current.id, true)
@@ -448,7 +449,10 @@ export function StaffTicketPage() {
           </button>
         ) : null}
         {current.status === 'closed' ? (
-          <button type="button" className={btnGhost} onClick={() => { void runAction(() => reopenTicket(current.id, actor), 'Could not reopen the ticket.') }}>
+          <button type="button" className={btnGhost} onClick={() => {
+            if (reopenedStatusOption) void onStatusChange(reopenedStatusOption.id)
+            else void runAction(() => reopenTicket(current.id, actor), 'Could not reopen the ticket.')
+          }}>
             Reopen
           </button>
         ) : null}

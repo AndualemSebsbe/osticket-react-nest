@@ -332,17 +332,51 @@ export class TicketsService {
     return this.prisma.thread.upsert({ where: { object_id_object_type: { object_id: ticketId, object_type: 'T' } }, create: { object_id: ticketId, object_type: 'T', created: new Date() }, update: {} });
   }
 
+  private async ensureReopenedStatus() {
+    const existing = await this.prisma.ticketStatus.findFirst({
+      where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+    });
+    if (existing) return existing;
+    const last = await this.prisma.ticketStatus.findFirst({
+      orderBy: [{ sort: 'desc' }, { id: 'desc' }],
+      select: { sort: true },
+    });
+    const now = new Date();
+    try {
+      return await this.prisma.ticketStatus.create({
+        data: {
+          name: 'Reopened',
+          state: 'open',
+          mode: 3,
+          flags: 0,
+          sort: BigInt(Number(last?.sort || 0) + 1),
+          properties: JSON.stringify({ reopenable: true, description: 'Reopened tickets.' }),
+          created: now,
+          updated: now,
+        },
+      });
+    } catch {
+      return this.prisma.ticketStatus.findFirst({
+        where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+      });
+    }
+  }
+
   private async resolveStatus(statusId: unknown, statusValue: unknown) {
     const rawId = statusId !== undefined && statusId !== null ? String(statusId) : '';
+    const value = String(statusValue ?? '').trim();
     if (rawId && /^\d+$/.test(rawId)) {
       const status = await this.prisma.ticketStatus.findUnique({ where: { id: BigInt(rawId) } });
       if (!status) throw new BadRequestException('Choose a valid ticket status.');
       return status;
     }
-    const value = String(statusValue ?? '').trim();
     if (!value) throw new BadRequestException('Choose a valid ticket status.');
     const byName = await this.prisma.ticketStatus.findFirst({ where: { name: { equals: value, mode: 'insensitive' } } });
     if (byName) return byName;
+    if (value.toLowerCase() === 'reopened' || value.toLowerCase() === 'reopen') {
+      const reopened = await this.ensureReopenedStatus();
+      if (reopened) return reopened;
+    }
     const byState = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: value, mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
     if (!byState) throw new BadRequestException('Choose a valid ticket status.');
     return byState;
@@ -903,6 +937,7 @@ export class TicketsService {
       const status = await this.resolveStatus(input.statusId, input.status);
       ticketUpdate.status_id = status.id;
       const nextState = String(status.state || status.name || '').toLowerCase();
+      const isReopenedStatus = String(status.name || '').trim().toLowerCase() === 'reopened';
       const currentStatusRow = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
       const currentState = String(currentStatusRow?.state || currentStatusRow?.name || 'open').toLowerCase();
       if (status.id !== row.status_id) {
@@ -911,7 +946,15 @@ export class TicketsService {
           to: status.name || status.state || 'Updated',
         };
       }
-      if (nextState === 'closed' && currentState !== 'closed') {
+      if (isReopenedStatus) {
+        // Explicitly marking a ticket as Reopened records a reopen event even
+        // when it was not in a closed status, and clears any closed timestamp.
+        if (status.id !== row.status_id) {
+          ticketUpdate.reopened = now;
+          ticketUpdate.closed = null;
+          eventsToCreate.push({ event_id: 3n });
+        }
+      } else if (nextState === 'closed' && currentState !== 'closed') {
         ticketUpdate.closed = now;
         ticketUpdate.isoverdue = 0;
         eventsToCreate.push({ event_id: 2n });
