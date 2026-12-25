@@ -3177,6 +3177,13 @@ export function massApiTicketStatusAction(action: string, ids: string[], token?:
 }
 
 // ========== IN-APP NOTIFICATIONS ==========
+export interface ApiNotificationStatusSummary {
+  open: number
+  pending: number
+  closed: number
+  total: number
+}
+
 export interface ApiNotificationItem {
   id: string
   type: string
@@ -3184,6 +3191,8 @@ export interface ApiNotificationItem {
   body: string
   link: string
   ticketNumber: string
+  ticketStatus?: string
+  ticketStatusState?: 'open' | 'pending' | 'closed' | ''
   read: boolean
   createdAt: string
 }
@@ -3191,6 +3200,7 @@ export interface ApiNotificationItem {
 export interface ApiNotificationList {
   notifications: ApiNotificationItem[]
   unreadCount: number
+  ticketStatusSummary?: ApiNotificationStatusSummary
 }
 
 export function listApiNotifications() {

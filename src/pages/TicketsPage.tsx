@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState } from "../components/TicketThread";
 import { PriorityBadge, StatusBadge } from "../components/Badges";
 import { useAuth } from "../context/AuthContext";
@@ -11,8 +11,20 @@ import { inputClass } from "../components/ui"
 export function TicketsPage() {
   const { user } = useAuth();
   const [, setTick] = useState(0);
-  const [status, setStatus] = useState<TicketStatus | "all">("open");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusParam = searchParams.get("status");
+  const initialStatus: TicketStatus | "all" =
+    statusParam === "open" || statusParam === "pending" || statusParam === "closed" || statusParam === "all"
+      ? statusParam
+      : "open";
+  const [status, setStatus] = useState<TicketStatus | "all">(initialStatus);
   const [q, setQ] = useState("");
+
+  useEffect(() => {
+    if (statusParam === "open" || statusParam === "pending" || statusParam === "closed" || statusParam === "all") {
+      setStatus(statusParam);
+    }
+  }, [statusParam]);
 
   useEffect(() => subscribe(() => setTick((n) => n + 1)), []);
 
@@ -76,7 +88,12 @@ export function TicketsPage() {
             <button
               key={s}
               type="button"
-              onClick={() => setStatus(s)}
+              onClick={() => {
+                setStatus(s);
+                const next = new URLSearchParams(searchParams);
+                next.set("status", s);
+                setSearchParams(next, { replace: true });
+              }}
               className={`rounded-full px-3 py-1.5 text-sm capitalize transition ${status === s ? "bg-brand-600 text-white font-medium" : "bg-surface text-ink-700 ring-1 ring-line hover:bg-paper"}`}
             >
               {s}

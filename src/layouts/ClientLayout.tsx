@@ -65,17 +65,6 @@ export function ClientLayout({ children }: { children: ReactNode }) {
             </span>
             </NavLink>
           </div>
-          <button
-            type="button"
-            className="min-h-11 rounded-lg p-2 md:hidden"
-            aria-expanded={open}
-            aria-label="Toggle navigation"
-            onClick={() => setOpen((v) => !v)}
-          >
-            <span className="block h-0.5 w-5 bg-white" />
-            <span className="mt-1 block h-0.5 w-5 bg-white" />
-            <span className="mt-1 block h-0.5 w-5 bg-white" />
-          </button>
           <nav className="hidden items-center gap-1 md:flex">
             <NavLink to="/" className={linkClass} end>
               Home
@@ -101,9 +90,23 @@ export function ClientLayout({ children }: { children: ReactNode }) {
               </NavLink>
             ) : null}
           </nav>
-          <div className="hidden items-center gap-3 text-sm md:flex">
-            <ThemeToggle variant="header" />
+          <div className="flex items-center gap-1 text-sm md:gap-3">
+            <div className="hidden md:block">
+              <ThemeToggle variant="header" />
+            </div>
             {isClient ? <NotificationBell variant="client" /> : null}
+            <button
+              type="button"
+              className="min-h-11 rounded-lg p-2 md:hidden"
+              aria-expanded={open}
+              aria-label="Toggle navigation"
+              onClick={() => setOpen((v) => !v)}
+            >
+              <span className="block h-0.5 w-5 bg-white" />
+              <span className="mt-1 block h-0.5 w-5 bg-white" />
+              <span className="mt-1 block h-0.5 w-5 bg-white" />
+            </button>
+            <div className="hidden items-center gap-3 md:flex">
             {isClient ? (
               <div className="relative">
                 <button
@@ -162,6 +165,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
                 </NavLink>
               </>
             )}
+            </div>
           </div>
         </div>
         {open ? (
