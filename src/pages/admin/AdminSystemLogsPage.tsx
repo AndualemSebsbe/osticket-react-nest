@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Card } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
@@ -436,14 +436,20 @@ export function AdminSystemLogsPage() {
 
   const [activeLog, setActiveLog] = useState<ApiSystemLog | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const hasVerifiedAuthRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
     async function verifyAuth() {
       try {
-        setAuthChecking(true)
+        // Only show the full-page "Verifying..." state on the initial check.
+        // Background re-checks (e.g. session refresh) must not blank the page.
+        if (!hasVerifiedAuthRef.current) setAuthChecking(true)
         const res = await checkApiSystemLogsAuth()
-        if (!cancelled) setAuthData(res)
+        if (!cancelled) {
+          setAuthData(res)
+          hasVerifiedAuthRef.current = true
+        }
       } catch (err) {
         if (!cancelled) {
           setAuthData({
@@ -459,6 +465,7 @@ export function AdminSystemLogsPage() {
             canConfigure: false,
             reason: err instanceof Error ? err.message : 'Staff authorization required.',
           })
+          hasVerifiedAuthRef.current = true
         }
       } finally {
         if (!cancelled) setAuthChecking(false)
@@ -467,7 +474,10 @@ export function AdminSystemLogsPage() {
 
     void verifyAuth()
     return () => { cancelled = true }
-  }, [user])
+    // Depend on stable identity fields, not the whole user object reference.
+    // AuthContext recreates the user object on session refresh/store updates,
+    // which would otherwise re-trigger this effect and make the page flicker.
+  }, [user?.id, user?.role])
 
   async function fetchLogs() {
     try {
