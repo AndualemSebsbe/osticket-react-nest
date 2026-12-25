@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { DialogProvider } from './context/DialogContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { hydratePublicAppStateFromApi, hydratePublicBrandingFromApi } from './lib/store'
-import { isAdminRole, isAdminWorkspacePath, isStaffRole } from './lib/roles'
+import { isAdminRole, isAdminWorkspacePath, isSharedStaffPath, isStaffRole } from './lib/roles'
 import { ClientLayout } from './layouts/ClientLayout'
 import { StaffLayout } from './layouts/StaffLayout'
 import { CheckStatusPage } from './pages/CheckStatusPage'
@@ -95,7 +95,7 @@ function StaffShell() {
   // may open (read-only, scoped to their own activity by the backend).
   const path = location.pathname
   const inAdminPanel = path === '/scp/admin' || path.startsWith('/scp/admin/')
-  const sharedStaffPath = path === '/scp/profile' || path.startsWith('/scp/profile/')
+  const sharedStaffPath = isSharedStaffPath(path)
   const adminTicketTaskPath = isAdminWorkspacePath(path)
   const agentAllowedAdminPath = path === '/scp/admin/logs' || path.startsWith('/scp/admin/logs/')
   if (inAdminPanel && !isAdminRole(role) && !agentAllowedAdminPath) {

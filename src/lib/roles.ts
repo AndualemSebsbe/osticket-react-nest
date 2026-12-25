@@ -46,6 +46,12 @@ export function isAdminWorkspacePath(to: string): boolean {
   )
 }
 
+/** Shared staff pages (profile) are usable by agents and admins alike. */
+export function isSharedStaffPath(to: string): boolean {
+  const base = to.split('?')[0]
+  return base === '/scp/profile' || base.startsWith('/scp/profile/')
+}
+
 export function roleLabel(role?: UserRole | null): string {
   if (role === 'superadmin') return 'Super administrator'
   if (role === 'admin') return 'Administrator'
