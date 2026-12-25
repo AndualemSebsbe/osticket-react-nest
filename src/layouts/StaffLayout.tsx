@@ -24,7 +24,7 @@ import {
   agentGroupsForRole,
   type NavItem,
 } from './staffNav'
-import { isAdminRole, isAdminWorkspacePath, isSuperAdminRole, roleLabel } from '../lib/roles'
+import { isAdminRole, isAdminWorkspacePath, isSharedStaffPath, isSuperAdminRole, roleLabel } from '../lib/roles'
 import { useLogo } from '../hooks/useLogo'
 import { useDb } from '../hooks/useDb'
 
@@ -152,13 +152,16 @@ export function StaffLayout() {
   const [navQ, setNavQ] = useState('')
   const isAdmin = isAdminRole(user?.role)
   const isSuperAdmin = isSuperAdminRole(user?.role)
-  const inAdmin = isAdmin && (location.pathname.startsWith('/scp/admin') || isAdminWorkspacePath(location.pathname))
+  const inAdmin =
+    isAdmin &&
+    (location.pathname.startsWith('/scp/admin') ||
+      isAdminWorkspacePath(location.pathname) ||
+      isSharedStaffPath(location.pathname))
   const staffLogoUrl = useLogo('staff')
   const helpdeskName = db.settings.helpdeskName || 'IT Ticket Management System'
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => ({
-    [adminGroupForPath(location.pathname).id]: true,
-    [agentGroupForPath(location.pathname).id]: true,
-  }))
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(() =>
+    inAdmin ? adminGroupForPath(location.pathname).id : agentGroupForPath(location.pathname).id,
+  )
 
   const toggleSidebar = () => {
     setSidebarVisible((prev) => {
@@ -220,6 +223,11 @@ export function StaffLayout() {
 
   const groups = inAdmin ? filteredAdmin : filteredAgent
   const activeGroupId = inAdmin ? activeAdminGroup.id : activeAgentGroup.id
+
+  // Keep only the group for the current page open when navigating.
+  useEffect(() => {
+    setExpandedGroupId(activeGroupId)
+  }, [activeGroupId, inAdmin, location.pathname])
   const navLabel = inAdmin
     ? isSuperAdmin ? 'Superadmin navigation' : 'Admin navigation'
     : 'Agent navigation'
@@ -306,7 +314,7 @@ export function StaffLayout() {
           <SectionLabel>{navLabel}</SectionLabel>
           {groups.map((group) => {
             const isCurrentGroup = group.id === activeGroupId
-            const isGroupExpanded = query ? true : expanded[group.id] ?? isCurrentGroup
+            const isGroupExpanded = query ? true : expandedGroupId === group.id
             const GroupIcon = group.icon
             return (
               <div key={group.id}>
@@ -318,7 +326,10 @@ export function StaffLayout() {
                       ? 'text-ink-900 dark:text-white'
                       : 'text-ink-500 hover:bg-paper hover:text-ink-800 dark:text-slate-400 dark:hover:bg-slate-900/60 dark:hover:text-slate-200'
                   }`}
-                  onClick={() => setExpanded((e) => ({ ...e, [group.id]: !isGroupExpanded }))}
+                  onClick={() => {
+                    if (query) return
+                    setExpandedGroupId((current) => (current === group.id ? null : group.id))
+                  }}
                 >
                   <GroupIcon
                     className={`h-4 w-4 shrink-0 ${
