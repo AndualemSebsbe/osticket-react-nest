@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
@@ -475,10 +476,12 @@ export function AdminTeamsPage() {
                 <button
                   type="button"
                   disabled={saving}
-                  className="mr-auto text-sm font-medium text-rose-600 disabled:opacity-50"
+                  title="Delete team"
+                  aria-label={`Delete team ${selectedTeam.name}`}
+                  className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                   onClick={() => void remove(selectedTeam)}
                 >
-                  Delete team
+                  <Trash2 className="h-4 w-4" />
                 </button>
               ) : null}
               <button type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</button>
@@ -519,7 +522,16 @@ export function AdminTeamsPage() {
             <p className="text-sm font-medium text-brand-800">{selectedIds.length} selected</p>
             <button type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</button>
             <button type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</button>
-            <button type="button" disabled={saving} className="text-sm font-medium text-rose-600 disabled:opacity-50" onClick={() => void runMassAction('delete')}>Delete</button>
+            <button
+              type="button"
+              disabled={saving}
+              title="Delete selected teams"
+              aria-label="Delete selected teams"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+              onClick={() => void runMassAction('delete')}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
             <button type="button" className="ml-auto text-sm text-ink-500" onClick={() => setSelectedIds([])}>Clear selection</button>
           </div>
         ) : null}
@@ -594,9 +606,26 @@ export function AdminTeamsPage() {
                       <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.created)}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.updated)}</td>
                       <td className="whitespace-nowrap px-4 py-3">
-                        <div className="flex items-center justify-end gap-3">
-                          <button type="button" className="text-sm font-medium text-brand-700" onClick={() => open(team)}>Edit</button>
-                          <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void remove(team)}>Delete</button>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            title="Edit team"
+                            aria-label={`Edit team ${team.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                            onClick={() => open(team)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            title="Delete team"
+                            aria-label={`Delete team ${team.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            onClick={() => void remove(team)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -634,9 +663,26 @@ export function AdminTeamsPage() {
                       <p className="mt-1 text-xs text-ink-400">
                         Created {formatTimestamp(team.created)} · Updated {formatTimestamp(team.updated)}
                       </p>
-                      <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <button type="button" className="text-sm font-medium text-brand-700" onClick={() => open(team)}>Edit</button>
-                        <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void remove(team)}>Delete</button>
+                      <div className="mt-3 flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          title="Edit team"
+                          aria-label={`Edit team ${team.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                          onClick={() => open(team)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          title="Delete team"
+                          aria-label={`Delete team ${team.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          onClick={() => void remove(team)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                   </div>

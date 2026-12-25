@@ -1,5 +1,5 @@
 import { Inject, BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { MailService } from '../mail/mail.service';
@@ -21,6 +21,7 @@ type TicketDeleteActor = {
 const bi = (v: unknown) => BigInt(String(v || 0));
 const idOrZero = (v: unknown) => /^\d+$/.test(String(v ?? '')) ? BigInt(String(v)) : 0n;
 const parse = (s?: string | null) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
+function encodePassword(password: string) { const salt = randomBytes(16); return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(password, salt, 64).toString('base64url'); }
 const parseDueDate = (value: unknown) => {
   if (value === null || value === undefined || value === '') return null;
   const date = new Date(String(value));
@@ -501,7 +502,7 @@ export class TicketsService {
     throw new BadRequestException('Failed to generate a unique 6-digit ticket number.');
   }
 
-  async create(input: any, ip = '', uploads: Array<{originalname:string;mimetype:string;buffer:Buffer;size:number}> = []) {
+  async create(input: any, ip = '', uploads: Array<{originalname:string;mimetype:string;buffer:Buffer;size:number}> = [], opts: { staffCreated?: boolean; staffId?: number } = {}) {
     const data = typeof input.ticket === 'string' ? JSON.parse(input.ticket) : input;
     const email = this.security.email(data.email || data.requesterEmail), name = this.security.clean(data.name || data.requesterName, 128);
     const subject = this.security.clean(data.subject, 255), message = this.security.clean(data.message || data.body, 20000);
@@ -531,9 +532,18 @@ export class TicketsService {
     }
 
     if (!isStaff && !isRegisteredClient) {
-      throw new UnauthorizedException(
-        'Only registered clients in ost_user_account or active staff in ost_staff can open tickets. Please sign in.',
-      );
+      if (!opts.staffCreated) {
+        throw new UnauthorizedException(
+          'Only registered clients in ost_user_account or active staff in ost_staff can open tickets. Please sign in.',
+        );
+      }
+      await this.ensurePendingClientAccount({
+        name,
+        email,
+        phone: this.security.clean(data.phone, 64),
+        employeeId: this.security.clean(data.employeeId, 64),
+        branchId: this.security.clean(data.branchId, 32),
+      });
     }
     const banConfig = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_app_state', key: 'banlist' } } });
     const banlist = parse(banConfig?.value);
@@ -806,6 +816,55 @@ export class TicketsService {
       await tx.userCdata.create({ data: { user_id: u.id, name, email } });
       return u.id;
     });
+  }
+
+  private async ensurePendingClientAccount(input: { name: string; email: string; phone?: string; employeeId?: string; branchId?: string }) {
+    const email = input.email.toLowerCase();
+    const userId = await this.ensureUser(input.name || email, email);
+    const existing = await this.prisma.userAccount.findUnique({ where: { user_id: userId } });
+    if (existing) return userId;
+
+    const rawBranchId = String(input.branchId || '').trim();
+    const branch = rawBranchId && /^\d+$/.test(rawBranchId)
+      ? await this.prisma.branch.findFirst({ where: { id: BigInt(rawBranchId), active: 1 } })
+      : null;
+    const extra = JSON.stringify({
+      verificationStatus: 'pending',
+      role: 'client',
+      employeeId: input.employeeId || '',
+      branchId: branch ? String(branch.id) : '',
+      phone: input.phone || '',
+      createdByStaffTicket: true,
+    });
+
+    await this.prisma.$transaction([
+      this.prisma.userAccount.create({
+        data: {
+          user_id: userId,
+          status: 0n,
+          username: email,
+          passwd: encodePassword('12345678@A'),
+          backend: 'react',
+          extra,
+          registered: new Date(),
+        },
+      }),
+      this.prisma.config.upsert({
+        where: { namespace_key: { namespace: 'react_user_verification', key: email } },
+        create: { namespace: 'react_user_verification', key: email, value: 'pending' },
+        update: { value: 'pending', updated: new Date() },
+      }),
+      this.prisma.userCdata.upsert({
+        where: { user_id: userId },
+        create: { user_id: userId, email, name: input.name || email, phone: input.phone || undefined },
+        update: {
+          name: input.name || email,
+          email,
+          phone: input.phone || undefined,
+        },
+      }),
+    ]);
+    return userId;
   }
 
   private async saveAttachments(tx: any, entryId: bigint, uploads: Array<{ originalname: string; mimetype: string; buffer: Buffer; size: number }>, timestamp: Date) {

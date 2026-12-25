@@ -650,25 +650,7 @@ export class AdminService {
         break;
       }
       case 'departments': {
-        const id = key(rawId);
-        const defaultDeptId = await this.defaultDepartmentId();
-        if (Number(id) === defaultDeptId) throw new ConflictException('The system default department cannot be deleted.');
-        const [children, staff, tickets, topics] = await Promise.all([
-          this.prisma.department.count({ where: { pid: id } }),
-          this.prisma.staff.count({ where: { dept_id: Number(id) } }),
-          this.prisma.ticket.count({ where: { dept_id: id } }),
-          this.prisma.helpTopic.count({ where: { dept_id: id } }),
-        ]);
-        if (children || staff || tickets || topics) throw new ConflictException('This department is still used by child departments, agents, tickets, or help topics. Reassign those records before deleting it.');
-        await this.prisma.$transaction(async tx => {
-          await tx.staffDeptAccess.deleteMany({ where: { dept_id: Number(id) } });
-          // house cleaning: unlink email addresses and move tasks
-          // to the default department instead of leaving dangling references.
-          await tx.email.updateMany({ where: { dept_id: Number(id) }, data: { dept_id: defaultDeptId || 0 } });
-          await tx.task.updateMany({ where: { dept_id: id }, data: { dept_id: BigInt(defaultDeptId || 0) } });
-          await tx.department.delete({ where: { id } });
-        });
-        break;
+        throw new ConflictException('Departments cannot be deleted.');
       }
       case 'staff': {
         const old = await this.prisma.staff.findUnique({ where: { staff_id: Number(rawId) }, select: { staff_id: true, email: true } });

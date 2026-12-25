@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
@@ -454,7 +455,7 @@ export function StaffSearchPage() {
                     <span className="block truncate font-medium">{search.title}</span>
                     <span className="block text-xs text-ink-500">{search.owner ? 'Private' : 'Shared'}{search.config.criteria.length ? ` · ${search.config.criteria.length} criteria` : ''}</span>
                   </button>
-                  {search.editable ? <button type="button" className="px-1 text-xs text-rose-600" title="Delete saved search" onClick={() => void removeSaved(search)}>×</button> : null}
+                  {search.editable ? <button type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-600" title="Delete saved search" aria-label={`Delete saved search ${search.title}`} onClick={() => void removeSaved(search)}><Trash2 className="h-3.5 w-3.5" /></button> : null}
                 </div>
               ))}
               {savedSearches.length === 0 ? <p className="text-sm text-ink-500">No saved searches yet.</p> : null}
@@ -607,7 +608,7 @@ export function StaffSearchPage() {
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={btnPrimary} disabled={saving} onClick={() => void saveSearch()}>{saving ? 'Saving…' : activeSavedId ? 'Save changes' : 'Save search'}</button>
                   <button type="button" className={btnGhost} disabled={saving} onClick={() => void saveDefaults()}>Save as my defaults</button>
-                  {activeSavedId ? <button type="button" className={btnGhost} onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}>Delete saved search</button> : null}
+                  {activeSavedId ? <button type="button" title="Delete saved search" aria-label="Delete saved search" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50" onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}><Trash2 className="h-4 w-4" /></button> : null}
                 </div>
                 <p className="text-xs text-ink-500">Saving stores the keyword, criteria, columns, sorting, quick filter, page size, and export preference in the queue tables.</p>
               </div>

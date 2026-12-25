@@ -8,6 +8,7 @@ import {
   CheckSquare,
   Layers,
   Paperclip,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -566,10 +567,11 @@ export function AdminFormsPage() {
                     <button
                       type="button"
                       onClick={() => handleDelete(formDetail.id, formDetail.title)}
-                      className="mt-3 inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      title="Delete this custom form"
+                      aria-label="Delete this custom form"
+                      className="mt-3 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     >
                       <Trash2 className="size-3.5" />
-                      Delete This Custom Form
                     </button>
                   </div>
                 )}
@@ -920,10 +922,11 @@ export function AdminFormsPage() {
                 <button
                   type="button"
                   onClick={handleMassDelete}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  title="Delete selected forms"
+                  aria-label="Delete selected forms"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="size-3.5" />
-                  Delete Selected
                 </button>
               </div>
             )}
@@ -1003,9 +1006,11 @@ export function AdminFormsPage() {
                               <button
                                 type="button"
                                 onClick={() => openEditor(form.id)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-surface"
+                                title="Edit form"
+                                aria-label={`Edit form ${form.title}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-paper text-ink-600 hover:bg-surface hover:text-brand-700"
                               >
-                                Edit
+                                <Pencil className="size-3.5" />
                               </button>
                             </td>
                           </tr>
@@ -1118,15 +1123,18 @@ export function AdminFormsPage() {
                                     <button
                                       type="button"
                                       onClick={() => openEditor(form.id)}
-                                      className="rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-semibold text-ink-700 hover:bg-surface"
+                                      title="Edit form"
+                                      aria-label={`Edit form ${form.title}`}
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-paper text-ink-600 hover:bg-surface hover:text-brand-700"
                                     >
-                                      Edit
+                                      <Pencil className="size-3.5" />
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleDelete(form.id, form.title)}
-                                      className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700"
                                       title="Delete Form"
+                                      aria-label={`Delete form ${form.title}`}
                                     >
                                       <Trash2 className="size-3.5" />
                                     </button>

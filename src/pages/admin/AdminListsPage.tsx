@@ -1029,9 +1029,11 @@ export function AdminListsPage() {
                     <button
                       type="button"
                       onClick={() => handleMassItemAction('delete')}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                      title="Delete selected items"
+                      aria-label="Delete selected items"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     >
-                      Delete
+                      <Trash2 className="size-4" />
                     </button>
                   </div>
                 )}
@@ -1748,9 +1750,11 @@ export function AdminListsPage() {
                 <button
                   type="button"
                   onClick={handleMassListDelete}
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  title="Delete selected lists"
+                  aria-label="Delete selected lists"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
-                  Delete Selected
+                  <Trash2 className="size-4" />
                 </button>
               </div>
             )}
@@ -1964,9 +1968,11 @@ export function AdminListsPage() {
                 <button
                   type="button"
                   onClick={handleMassStatusDelete}
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  title="Delete selected statuses"
+                  aria-label="Delete selected statuses"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
-                  Delete Selected
+                  <Trash2 className="size-4" />
                 </button>
               </div>
             )}

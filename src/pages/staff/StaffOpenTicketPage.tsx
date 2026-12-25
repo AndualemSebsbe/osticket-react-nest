@@ -3,15 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { Paperclip, Upload, X } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Field, inputClass } from '../../components/ui'
-import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { RichTextEditor } from '../../components/RichTextEditor'
 import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
 import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
 import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField, type ApiPublicHelpTopic } from '../../lib/api'
+import { isAdminRole } from '../../lib/roles'
 import { accountSessionToken, createTicket, syncDirectoryUsersFromApi, upsertRecord } from '../../lib/store'
-import type { Priority, Source, User } from '../../types'
+import type { Priority, User } from '../../types'
 
 const ALLOWED_EXTENSIONS = new Set([
   'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
@@ -41,8 +41,6 @@ export function StaffOpenTicketPage() {
   const [clientsError, setClientsError] = useState('')
   const [slaId, setSlaId] = useState('')
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
-  const [showCollaborators, setShowCollaborators] = useState(false)
-  const [collaborators, setCollaborators] = useState<Array<{ name: string; email: string; active: boolean }>>([])
   const [ticketDetailsFields, setTicketDetailsFields] = useState<ApiHelpTopicFormField[]>([])
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -50,8 +48,57 @@ export function StaffOpenTicketPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [attachmentError, setAttachmentError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
+  const [selectedUserId, setSelectedUserId] = useState('')
+  const [userQuery, setUserQuery] = useState('')
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [contactName, setContactName] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [contactBranchId, setContactBranchId] = useState('')
+  const [contactEmployeeId, setContactEmployeeId] = useState('')
 
   const topic = useMemo(() => db.topics.find((t) => t.id === topicId), [db.topics, topicId])
+  const canAssignOthers = isAdminRole(user?.role)
+  const myselfOption = user ? { id: user.id, name: user.name, email: user.email || '', phone: user.phone || '', employeeId: user.employeeId || '', branchId: user.branchId || '' } : null
+  const selectableClients = useMemo(() => {
+    if (!myselfOption) return clients
+    return clients.filter((client) => client.id !== myselfOption.id)
+  }, [clients, myselfOption?.id])
+
+  const userOptions = useMemo(() => {
+    const options: Array<{ id: string; name: string; email: string; phone?: string; employeeId?: string; branchId?: string; branchName?: string; isMyself?: boolean }> = []
+    if (myselfOption) options.push({ ...myselfOption, isMyself: true })
+    for (const client of selectableClients) {
+      options.push({ id: client.id, name: client.name, email: client.email || '', phone: client.phone, employeeId: client.employeeId, branchId: client.branchId, branchName: client.branchName })
+    }
+    const q = userQuery.trim().toLowerCase()
+    if (!q) return options
+    return options.filter((option) => option.name.toLowerCase().includes(q) || option.email.toLowerCase().includes(q))
+  }, [myselfOption, selectableClients, userQuery])
+
+  const selectUserOption = (option: { id: string; name: string; email: string; phone?: string; employeeId?: string; branchId?: string }) => {
+    setSelectedUserId(option.id)
+    setUserQuery(option.name)
+    setContactName(option.name || '')
+    setContactEmail(option.email || '')
+    setContactPhone(option.phone || '')
+    setContactBranchId(option.branchId || '')
+    setContactEmployeeId(option.employeeId || '')
+    setUserMenuOpen(false)
+  }
+
+  const handleUserQueryChange = (value: string) => {
+    setUserQuery(value)
+    if (selectedUserId) {
+      setContactEmail('')
+      setContactPhone('')
+      setContactBranchId('')
+      setContactEmployeeId('')
+    }
+    setSelectedUserId('')
+    setContactName(value)
+    setUserMenuOpen(true)
+  }
 
   useEffect(() => {
     let active = true
@@ -167,26 +214,29 @@ export function StaffOpenTicketPage() {
     e.preventDefault()
     if (!user) return
     const form = new FormData(e.currentTarget)
+    const assigneeId = String(form.get('assigneeId') || '')
+    if (!canAssignOthers && assigneeId && assigneeId !== user.id) {
+      setError('Agents can only assign tickets to themselves.')
+      return
+    }
     setSaving(true)
     try {
       const { ticket } = await createTicket({
-        userId: String(form.get('userId')),
-        name: String(form.get('name')),
-        email: String(form.get('email')),
-        phone: String(form.get('phone')),
-        employeeId: String(form.get('employeeId') || ''),
-        branchId: String(form.get('branchId') || ''),
-        branchName: branches.find((branch) => branch.id === String(form.get('branchId') || ''))?.name || '',
+        userId: selectedUserId || String(form.get('userId') || ''),
+        name: contactName.trim(),
+        email: contactEmail.trim(),
+        phone: contactPhone.trim(),
+        employeeId: contactEmployeeId.trim(),
+        branchId: contactBranchId,
+        branchName: branches.find((branch) => branch.id === contactBranchId)?.name || '',
         topicId: String(form.get('topicId')),
         subject: subject.trim() || String(form.get('subject') || ''),
         body: body.trim() || String(form.get('body') || ''),
         priority: String(form.get('priority')) as Priority,
-        source: String(form.get('source')) as Source,
-        assigneeId: String(form.get('assigneeId')) || undefined,
+        source: 'phone',
+        assigneeId: assigneeId || undefined,
         slaId: slaId || undefined,
-        collaborators,
         fromEmail: String(form.get('fromEmail') || db.settings.defaultFromEmail),
-        collaboratorNotice: String(form.get('collaboratorNotice') || 'all') as 'all' | 'user' | 'none',
         attachments,
       })
       navigate(`/scp/tickets/${ticket.id}`)
@@ -215,40 +265,62 @@ export function StaffOpenTicketPage() {
         {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
         <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
           <Field label="User">
-            <select name="userId" required={clients.length > 0} className={inputClass} defaultValue="" disabled={clientsLoading}>
-              <option value="" disabled>
-                {clientsLoading ? 'Loading clients…' : clients.length ? 'Select client' : 'No clients — enter contact details below for a guest ticket'}
-              </option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} &lt;{c.email}&gt;
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <input type="hidden" name="userId" value={selectedUserId} />
+              <input
+                type="text"
+                className={inputClass}
+                value={userQuery}
+                onChange={(e) => handleUserQueryChange(e.target.value)}
+                onFocus={() => setUserMenuOpen(true)}
+                onBlur={() => { window.setTimeout(() => setUserMenuOpen(false), 120) }}
+                placeholder={clientsLoading && !myselfOption ? 'Loading clients…' : 'Select or type a user name'}
+                autoComplete="off"
+                disabled={clientsLoading && !myselfOption}
+                required
+              />
+              {userMenuOpen && !clientsLoading ? (
+                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-line bg-paper shadow-lg">
+                  {userOptions.length > 0 ? userOptions.map((option) => (
+                    <button
+                      key={`${option.isMyself ? 'myself' : 'client'}-${option.id}`}
+                      type="button"
+                      className="block w-full px-3 py-2 text-left text-sm text-ink-800 hover:bg-surface"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectUserOption(option)}
+                    >
+                      {option.isMyself ? `Myself (${option.name}${option.email ? ` <${option.email}>` : ''})` : `${option.name} <${option.email}>`}
+                    </button>
+                  )) : (
+                    <div className="px-3 py-2 text-sm text-ink-500">No matching user. You can keep typing to create a new client.</div>
+                  )}
+                </div>
+              ) : null}
+            </div>
             {clientsLoading ? <p className="mt-1 text-xs text-ink-500">Loading clients from PostgreSQL…</p> : null}
             {clientsError ? <p role="alert" className="mt-1 text-xs text-rose-600">{clientsError}</p> : null}
           </Field>
-          <Field label="Source">
-            <select name="source" className={inputClass} defaultValue="Phone">
-              {['Phone', 'Email', 'Other'].map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Contact name (if overriding client)">
-            <input name="name" className={inputClass} />
+          <Field label="Contact name">
+            <input name="name" className={inputClass} value={contactName} onChange={(e) => setContactName(e.target.value)} required />
           </Field>
           <Field label="Contact email">
-            <input name="email" type="email" className={inputClass} />
+            <input name="email" type="email" className={inputClass} value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} required />
           </Field>
           <Field label="Phone">
-            <input name="phone" className={inputClass} />
+            <input name="phone" className={inputClass} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
           </Field>
           <Field label="Branch (office)">
-            <select name="branchId" className={inputClass} defaultValue="">
+            <select name="branchId" className={inputClass} value={contactBranchId} onChange={(e) => setContactBranchId(e.target.value)}>
               <option value="">(No branch)</option>
+              {contactBranchId && !branches.some((branch) => branch.id === contactBranchId) ? (
+                <option value={contactBranchId}>
+                  {(() => {
+                    const selected = myselfOption?.id === selectedUserId ? myselfOption : selectableClients.find((client) => client.id === selectedUserId)
+                    const name = (selected as { branchName?: string } | undefined)?.branchName
+                    return name ? `${name} (current)` : `Branch ${contactBranchId} (current)`
+                  })()}
+                </option>
+              ) : null}
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -257,19 +329,7 @@ export function StaffOpenTicketPage() {
             </select>
           </Field>
           <Field label="Employee ID">
-            <input name="employeeId" className={inputClass} />
-          </Field>
-          <div className="flex items-end sm:col-span-2">
-            <button type="button" className={btnGhost} onClick={() => setShowCollaborators(true)}>
-              Manage collaborators ({collaborators.filter((c) => c.active).length})
-            </button>
-          </div>
-          <Field label="Collaborator notice" className="sm:col-span-2">
-            <select name="collaboratorNotice" className={inputClass} defaultValue="all">
-              <option value="all">Send notices to all collaborators</option>
-              <option value="user">Only notify ticket owner</option>
-              <option value="none">No email notices</option>
-            </select>
+            <input name="employeeId" className={inputClass} value={contactEmployeeId} onChange={(e) => setContactEmployeeId(e.target.value)} />
           </Field>
           <Field label="Help topic">
             <select name="topicId" required className={inputClass} value={topicId} onChange={(e) => setTopicId(e.target.value)}>
@@ -282,14 +342,23 @@ export function StaffOpenTicketPage() {
             </select>
           </Field>
           <Field label="Assign">
-            <select name="assigneeId" className={inputClass} defaultValue={user?.id}>
+            <select name="assigneeId" className={inputClass} defaultValue={user?.id || ''}>
               <option value="">Unassigned</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
+              {canAssignOthers
+                ? agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))
+                : user
+                  ? (
+                    <option value={user.id}>
+                      {user.name} (Myself)
+                    </option>
+                  )
+                  : null}
             </select>
+            {!canAssignOthers ? <p className="mt-1 text-xs text-ink-500">Agents can assign tickets only to themselves.</p> : null}
           </Field>
           <Field label="SLA plan">
             <select
@@ -425,7 +494,6 @@ export function StaffOpenTicketPage() {
           </div>
         </form>
       </FormModal>
-      <CollaboratorModal open={showCollaborators} value={collaborators} onClose={() => setShowCollaborators(false)} onSave={setCollaborators} />
     </>
   )
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from "react";
+import { Pencil } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useDb } from "../hooks/useDb";
@@ -1406,9 +1407,11 @@ export function HomePage() {
                     <button
                       disabled={submittingTicket}
                       onClick={() => setWizardStep(5)}
-                      className="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-ink-600 hover:bg-paper"
+                      title="Edit details"
+                      aria-label="Edit details"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line text-ink-600 transition-colors hover:bg-paper"
                     >
-                      &larr; Edit Details
+                      <Pencil className="h-4 w-4" />
                     </button>
                     <button
                       disabled={submittingTicket}

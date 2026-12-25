@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { FormModal } from "../../components/FormModal";
 import {
@@ -221,26 +222,30 @@ export function AdminBranchesPage() {
     active: branch.active !== false,
   }));
   const actions = (row: Record<string, unknown>) => (
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap items-center gap-1">
       <button
         type="button"
         disabled={saving}
-        className="text-brand-600 disabled:opacity-50"
+        title="Edit branch"
+        aria-label="Edit branch"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
         onClick={() =>
           setEditing(
             branches.find((branch) => branch.id === String(row.id)) || null,
           )
         }
       >
-        Edit
+        <Pencil className="h-4 w-4" />
       </button>
       <button
         type="button"
         disabled={saving}
-        className="text-rose-600 disabled:opacity-50"
+        title="Delete branch"
+        aria-label="Delete branch"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
         onClick={() => void deleteBranch(String(row.id))}
       >
-        Delete
+        <Trash2 className="h-4 w-4" />
       </button>
     </div>
   );
@@ -859,24 +864,28 @@ export function AdminSlasPage() {
     }
   }
   const actions = (row: Record<string, unknown>) => (
-    <div className="flex gap-3">
+    <div className="flex items-center gap-1">
       <button
         type="button"
         disabled={saving}
-        className="text-brand-600 disabled:opacity-50"
+        title="Edit SLA plan"
+        aria-label="Edit SLA plan"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
         onClick={() =>
           setEditing(slas.find((item) => item.id === String(row.id)) || null)
         }
       >
-        Edit
+        <Pencil className="h-4 w-4" />
       </button>
       <button
         type="button"
         disabled={saving}
-        className="text-rose-600 disabled:opacity-50"
+        title="Delete SLA plan"
+        aria-label="Delete SLA plan"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
         onClick={() => void remove(String(row.id))}
       >
-        Delete
+        <Trash2 className="h-4 w-4" />
       </button>
     </div>
   );
@@ -1507,17 +1516,19 @@ export function AdminSchedulesPage() {
                           {entrySummary(entry)}
                         </p>
                       </div>
-                      <div className="flex gap-3">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="text-brand-700"
+                          title="Edit schedule entry"
+                          aria-label="Edit schedule entry"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                           onClick={() => setEntryDraft({ ...entry })}
                         >
-                          Edit
+                          <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
-                          className="text-rose-600"
+                          className="px-2 text-sm text-rose-600"
                           onClick={() =>
                             setEntries((rows) =>
                               rows.filter((_, i) => i !== index),
@@ -1867,13 +1878,15 @@ export function AdminSchedulesPage() {
                 render: (row) => {
                   const s = row as unknown as ApiSchedule;
                   return (
-                    <div className="flex flex-wrap gap-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
                       <button
                         type="button"
-                        className="text-brand-700"
+                        title="Edit schedule"
+                        aria-label={`Edit schedule ${s.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                         onClick={() => openSchedule(s)}
                       >
-                        Edit
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
@@ -1894,10 +1907,12 @@ export function AdminSchedulesPage() {
                       <button
                         type="button"
                         disabled={saving}
-                        className="text-rose-600"
+                        title="Delete schedule"
+                        aria-label={`Delete schedule ${s.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                         onClick={() => void removeSchedule(s.id)}
                       >
-                        Delete
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   );
@@ -1939,13 +1954,15 @@ export function AdminSchedulesPage() {
                         {s.ticketCount}
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
                       <button
                         type="button"
-                        className="text-brand-700"
+                        title="Edit schedule"
+                        aria-label={`Edit schedule ${s.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                         onClick={() => openSchedule(s)}
                       >
-                        Edit
+                        <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
@@ -1966,10 +1983,12 @@ export function AdminSchedulesPage() {
                       <button
                         type="button"
                         disabled={saving}
-                        className="text-rose-600"
+                        title="Delete schedule"
+                        aria-label={`Delete schedule ${s.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
                         onClick={() => void removeSchedule(s.id)}
                       >
-                        Delete
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -2454,14 +2473,16 @@ function SuperAdminAccountPanel({
                     ) : (
                       <button
                         type="button"
-                        className="text-sm font-medium text-brand-700 hover:underline"
+                        title="Edit administrator"
+                        aria-label={`Edit administrator ${person.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                         onClick={() => {
                           setEditing(person);
                           setError("");
                           setSuccess("");
                         }}
                       >
-                        Edit
+                        <Pencil className="h-4 w-4" />
                       </button>
                     )}
                   </td>
@@ -3062,13 +3083,16 @@ export function AdminAgentsPage() {
                   </button>
                   <button
                     type="button"
+                    title="Delete selected agents"
+                    aria-label="Delete selected agents"
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50"
                     onClick={() => {
                       setMassAction("delete");
                       setShowMoreMenu(false);
                     }}
                   >
-                    🗑 Delete
+                    <Trash2 className="h-4 w-4" />
+                    <span className="sr-only">Delete selected agents</span>
                   </button>
                   <hr className="border-line" />
                   <button
@@ -3833,10 +3857,12 @@ export function AdminAgentsPage() {
               {currentAgent && (
                 <button
                   type="button"
-                  className="mr-auto text-sm text-rose-600 hover:text-rose-800"
+                  title="Delete agent"
+                  aria-label={`Delete agent ${currentAgent.name}`}
+                  className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-800"
                   onClick={() => void onDelete(currentAgent)}
                 >
-                  Delete Agent
+                  <Trash2 className="h-4 w-4" />
                 </button>
               )}
               <button

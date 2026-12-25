@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { Clock } from 'lucide-react'
+import { Clock, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { EmptyState, TicketThread } from '../../components/TicketThread'
@@ -465,8 +465,14 @@ export function StaffTicketPage() {
         <button type="button" className={btnGhost} onClick={() => { void banEmailFromTicket(current.id, actor).catch((error: unknown) => setToast(error instanceof Error ? error.message : 'Could not ban requester email.')) }}>
           Ban email
         </button>
-        <button type="button" className={`${btnGhost} text-rose-600`} onClick={onDelete}>
-          Delete
+        <button
+          type="button"
+          title="Delete ticket"
+          aria-label="Delete ticket"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50"
+          onClick={onDelete}
+        >
+          <Trash2 className="h-4 w-4" />
         </button>
         {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={usingExplicitDue ? 'Due date' : 'SLA deadline'} /> : null}
       </div>

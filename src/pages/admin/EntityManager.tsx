@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { useDialogs } from '../../context/DialogContext'
@@ -189,12 +190,24 @@ export function EntityManager<K extends keyof Database>({
             key: 'actions',
             label: 'Actions',
             render: (row: Record<string, unknown>) => (
-              <div className="flex flex-wrap gap-3">
-                <button type="button" className="text-brand-600" onClick={() => setEditing(String(row.id))}>
-                  Edit
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  title="Edit record"
+                  aria-label="Edit record"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                  onClick={() => setEditing(String(row.id))}
+                >
+                  <Pencil className="h-4 w-4" />
                 </button>
-                <button type="button" className="text-rose-600" onClick={() => void deleteRow(String(row.id))}>
-                  Delete
+                <button
+                  type="button"
+                  title="Delete record"
+                  aria-label="Delete record"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                  onClick={() => void deleteRow(String(row.id))}
+                >
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             ),
@@ -212,12 +225,24 @@ export function EntityManager<K extends keyof Database>({
                 )}
               </p>
             ))}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={btnGhost} onClick={() => setEditing(String(row.id))}>
-                Edit
+            <div className="mt-3 flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                title="Edit record"
+                aria-label="Edit record"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                onClick={() => setEditing(String(row.id))}
+              >
+                <Pencil className="h-4 w-4" />
               </button>
-              <button type="button" className={`${btnGhost} text-rose-600`} onClick={() => void deleteRow(String(row.id))}>
-                Delete
+              <button
+                type="button"
+                title="Delete record"
+                aria-label="Delete record"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                onClick={() => void deleteRow(String(row.id))}
+              >
+                <Trash2 className="h-4 w-4" />
               </button>
             </div>
           </Card>

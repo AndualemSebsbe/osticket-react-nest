@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
+import { Pencil } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../components/Badges'
 import { EmptyState, TicketThread } from '../components/TicketThread'
@@ -90,8 +91,13 @@ export function TicketViewPage() {
             Print
           </button>
           {canEdit ? (
-            <Link to={`/tickets/${ticket.id}/edit`} className={btnGhost}>
-              Edit ticket
+            <Link
+              to={`/tickets/${ticket.id}/edit`}
+              title="Edit ticket"
+              aria-label="Edit ticket"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-ink-800 transition-colors hover:bg-paper"
+            >
+              <Pencil className="h-4 w-4" />
             </Link>
           ) : null}
           {canReopen ? (

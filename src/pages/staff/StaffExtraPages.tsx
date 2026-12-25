@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
@@ -591,7 +592,15 @@ export function StaffUsersPage() {
             <button type="button" className={btnGhost} onClick={() => void massAction('register')}>Register</button>
             <button type="button" className={btnGhost} onClick={() => void massAction('lock')}>Lock</button>
             <button type="button" className={btnGhost} onClick={() => void massAction('unlock')}>Unlock</button>
-            <button type="button" className={btnGhost} onClick={() => void massAction('delete')}>Delete</button>
+            <button
+              type="button"
+              title="Delete selected users"
+              aria-label="Delete selected users"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50"
+              onClick={() => void massAction('delete')}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
           </div>
         </Card>
       ) : null}
@@ -769,8 +778,14 @@ export function StaffOrgsPage() {
               render: (row) => {
                 const org = row as unknown as ApiOrganization
                 return (
-                  <button type="button" className="text-sm text-rose-600 hover:text-rose-700" onClick={() => void onDelete(org)}>
-                    Delete
+                  <button
+                    type="button"
+                    title="Delete organization"
+                    aria-label={`Delete organization ${org.name}`}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                    onClick={() => void onDelete(org)}
+                  >
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 )
               },
@@ -789,8 +804,14 @@ export function StaffOrgsPage() {
                 {org.website ? <p className="mt-1 break-all text-sm text-ink-600">{org.website}</p> : null}
                 {org.notes ? <p className="mt-2 text-sm text-ink-500">{org.notes}</p> : null}
                 <p className="mt-2 text-xs text-ink-400">{count} {count === 1 ? 'user' : 'users'}</p>
-                <button type="button" className="mt-3 text-sm text-rose-600" onClick={() => void onDelete(org)}>
-                  Delete
+                <button
+                  type="button"
+                  title="Delete organization"
+                  aria-label={`Delete organization ${org.name}`}
+                  className="mt-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                  onClick={() => void onDelete(org)}
+                >
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </Card>
             )
@@ -978,12 +999,25 @@ export function StaffKbManagePage() {
               render: (row) => {
                 const faq = row as unknown as Faq
                 return (
-                  <div className="flex flex-wrap gap-3">
-                    <button type="button" className="text-sm text-brand-600 hover:text-brand-700" onClick={() => { setEditing(faq); setAdding(false) }}>
-                      Edit
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      title="Edit FAQ article"
+                      aria-label={`Edit FAQ article ${faq.question}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                      onClick={() => { setEditing(faq); setAdding(false) }}
+                    >
+                      <Pencil className="h-4 w-4" />
                     </button>
-                    <button type="button" disabled={saving} className="text-sm text-rose-600 hover:text-rose-700 disabled:opacity-50" onClick={() => void onDelete(faq.id)}>
-                      Delete
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Delete FAQ article"
+                      aria-label={`Delete FAQ article ${faq.question}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      onClick={() => void onDelete(faq.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 )
@@ -1002,12 +1036,25 @@ export function StaffKbManagePage() {
                       {categoryName(faq.categoryId)} · {statusLabel(faq)}
                     </p>
                   </div>
-                  <div className="flex shrink-0 gap-3">
-                    <button type="button" className="text-sm text-brand-600" onClick={() => { setEditing(faq); setAdding(false) }}>
-                      Edit
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      title="Edit FAQ article"
+                      aria-label={`Edit FAQ article ${faq.question}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                      onClick={() => { setEditing(faq); setAdding(false) }}
+                    >
+                      <Pencil className="h-4 w-4" />
                     </button>
-                    <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void onDelete(faq.id)}>
-                      Delete
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Delete FAQ article"
+                      aria-label={`Delete FAQ article ${faq.question}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      onClick={() => void onDelete(faq.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
@@ -1237,12 +1284,26 @@ export function StaffCannedPage() {
                 const canned = row as unknown as CannedResponse
                 if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
                 return (
-                  <div className="flex flex-wrap gap-3">
-                    <button type="button" disabled={saving} className="text-sm text-brand-600 hover:text-brand-700 disabled:opacity-50" onClick={() => { setEditing(canned); setAdding(false); setError('') }}>
-                      Edit
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Edit canned response"
+                      aria-label={`Edit canned response ${canned.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
+                      onClick={() => { setEditing(canned); setAdding(false); setError('') }}
+                    >
+                      <Pencil className="h-4 w-4" />
                     </button>
-                    <button type="button" disabled={saving} className="text-sm text-rose-600 hover:text-rose-700 disabled:opacity-50" onClick={() => void onDelete(canned)}>
-                      Delete
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Delete canned response"
+                      aria-label={`Delete canned response ${canned.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      onClick={() => void onDelete(canned)}
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 )
@@ -1260,12 +1321,26 @@ export function StaffCannedPage() {
                 <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
                 <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
                 {canManage(canned) ? (
-                  <div className="mt-2 flex gap-3">
-                    <button type="button" disabled={saving} className="text-sm text-brand-600 disabled:opacity-50" onClick={() => { setEditing(canned); setAdding(false); setError('') }}>
-                      Edit
+                  <div className="mt-2 flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Edit canned response"
+                      aria-label={`Edit canned response ${canned.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
+                      onClick={() => { setEditing(canned); setAdding(false); setError('') }}
+                    >
+                      <Pencil className="h-4 w-4" />
                     </button>
-                    <button type="button" disabled={saving} className="text-sm text-rose-600 disabled:opacity-50" onClick={() => void onDelete(canned)}>
-                      Delete
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Delete canned response"
+                      aria-label={`Delete canned response ${canned.title}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      onClick={() => void onDelete(canned)}
+                    >
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
                 ) : null}
@@ -2064,7 +2139,16 @@ export function StaffTaskPage() {
               </button>
             ) : null}
             {permissions.canDelete ? (
-              <button type="button" className={btnGhost + ' text-rose-700'} disabled={busy === 'delete'} onClick={() => void onDelete()}>Delete</button>
+              <button
+                type="button"
+                title="Delete task"
+                aria-label="Delete task"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-700 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                disabled={busy === 'delete'}
+                onClick={() => void onDelete()}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             ) : null}
           </div>
         }
@@ -2235,7 +2319,15 @@ export function StaffTaskPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-ink-800">Collaborators</h2>
               {permissions.canEdit ? (
-                <button type="button" className={btnGhost} onClick={() => setShowCollaborators(true)}>Edit</button>
+                <button
+                  type="button"
+                  title="Edit collaborators"
+                  aria-label="Edit collaborators"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                  onClick={() => setShowCollaborators(true)}
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
               ) : null}
             </div>
             {task.collaborators.length === 0 ? <p className="text-sm text-ink-600">No collaborators.</p> : null}
