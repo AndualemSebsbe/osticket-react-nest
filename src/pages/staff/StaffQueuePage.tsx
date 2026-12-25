@@ -76,6 +76,8 @@ export function StaffQueuePage() {
   const db = useDb()
   const { user } = useAuth()
   const agents = useAgents()
+  const canFilterDepartments = user?.role === 'superadmin'
+  const effectiveDept = canFilterDepartments ? dept : 'all'
 
   const [search, setSearch] = useState(qParam)
   const [catalog, setCatalog] = useState<QueueTab[]>(() => ticketQueues.map((queue, index) => ({ id: queue.id, title: queue.label, sort: index + 1 })))
@@ -113,7 +115,7 @@ export function StaffQueuePage() {
         })
         merged.sort((left, right) => left.sort - right.sort || left.title.localeCompare(right.title))
         const visible = user?.role === 'agent'
-          ? merged.filter((queue) => ['open', 'mine'].includes(queue.id))
+          ? merged.filter((queue) => ['open', 'answered', 'mine', 'overdue', 'closed', 'unassigned', 'pending', 'all'].includes(queue.id))
           : merged
         setCatalog(visible.length ? visible : merged)
       }
@@ -145,7 +147,7 @@ export function StaffQueuePage() {
     let active = true
     setLoading(true)
     setError('')
-    const criteria: ApiSearchCriterion[] = dept !== 'all' ? [{ field: 'department', operator: 'equals', value: dept }] : []
+    const criteria: ApiSearchCriterion[] = effectiveDept !== 'all' ? [{ field: 'department', operator: 'equals', value: effectiveDept }] : []
     const input: ApiQueueTicketsInput = { q: qParam, criteria, page, pageSize }
     if (sortParam) input.sort = { field: sortParam, direction: dirParam }
     listApiQueueTickets(queueId, input)
@@ -163,7 +165,7 @@ export function StaffQueuePage() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [queueId, dept, qParam, sortParam, dirParam, page, pageSize, refreshKey])
+  }, [queueId, effectiveDept, qParam, sortParam, dirParam, page, pageSize, refreshKey])
 
   const columns = useMemo(() => (result?.columns?.length ? result.columns : FALLBACK_COLUMNS), [result])
   const departments = options?.departments ?? db.departments.map((department) => ({ id: department.id, name: department.name }))
@@ -225,7 +227,7 @@ export function StaffQueuePage() {
     void (async () => {
       try {
         const exportColumns = result.columns?.length ? result.columns : FALLBACK_COLUMNS
-        const criteria: ApiSearchCriterion[] = dept !== 'all' ? [{ field: 'department', operator: 'equals', value: dept }] : []
+        const criteria: ApiSearchCriterion[] = effectiveDept !== 'all' ? [{ field: 'department', operator: 'equals', value: effectiveDept }] : []
         const sort = sortParam ? { field: sortParam, direction: dirParam } : result.sort
         let rows = result.tickets
         if (result.pages > 1) {
@@ -327,14 +329,16 @@ export function StaffQueuePage() {
           className={inputClass + ' flex-1'}
           aria-label="Search this queue"
         />
-        <select value={dept} onChange={(event) => patch('dept', event.target.value)} className={inputClass + ' lg:w-56'} aria-label="Filter by department">
-          <option value="all">All departments</option>
-          {departments.map((department) => (
-            <option key={department.id} value={department.id}>
-              {department.name}
-            </option>
-          ))}
-        </select>
+        {canFilterDepartments ? (
+          <select value={dept} onChange={(event) => patch('dept', event.target.value)} className={inputClass + ' lg:w-56'} aria-label="Filter by department">
+            <option value="all">All departments</option>
+            {departments.map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <select value={pageSize} onChange={(event) => patch('pageSize', event.target.value)} className={inputClass + ' lg:w-36'} aria-label="Tickets per page">
           {PAGE_SIZES.map((size) => (
             <option key={size} value={size}>
@@ -357,6 +361,7 @@ export function StaffQueuePage() {
           <button type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'open' })}>
             Reopen
           </button>
+          {isAdminRole(user.role) ? (
           <select
             className={inputClass + ' w-auto'}
             defaultValue=""
@@ -377,6 +382,7 @@ export function StaffQueuePage() {
               </option>
             ))}
           </select>
+          ) : null}
           <button type="button" className={btnGhost} disabled={busy} onClick={() => setSelected([])}>
             Clear selection
           </button>

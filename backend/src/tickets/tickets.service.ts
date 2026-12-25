@@ -365,6 +365,46 @@ export class TicketsService {
     }
   }
 
+  private async ensurePendingStatus() {
+    const existing = await this.prisma.ticketStatus.findFirst({
+      where: {
+        OR: [
+          { name: { equals: 'Pending', mode: 'insensitive' } },
+          { state: { equals: 'pending', mode: 'insensitive' } },
+        ],
+      },
+    });
+    if (existing) return existing;
+    const last = await this.prisma.ticketStatus.findFirst({
+      orderBy: [{ sort: 'desc' }, { id: 'desc' }],
+      select: { sort: true },
+    });
+    const now = new Date();
+    try {
+      return await this.prisma.ticketStatus.create({
+        data: {
+          name: 'Pending',
+          state: 'pending',
+          mode: 3,
+          flags: 0,
+          sort: BigInt(Number(last?.sort || 0) + 1),
+          properties: JSON.stringify({ description: 'Pending tickets.' }),
+          created: now,
+          updated: now,
+        },
+      });
+    } catch {
+      return this.prisma.ticketStatus.findFirst({
+        where: {
+          OR: [
+            { name: { equals: 'Pending', mode: 'insensitive' } },
+            { state: { equals: 'pending', mode: 'insensitive' } },
+          ],
+        },
+      });
+    }
+  }
+
   private async resolveStatus(statusId: unknown, statusValue: unknown) {
     const rawId = statusId !== undefined && statusId !== null ? String(statusId) : '';
     const value = String(statusValue ?? '').trim();
@@ -379,6 +419,10 @@ export class TicketsService {
     if (value.toLowerCase() === 'reopened' || value.toLowerCase() === 'reopen') {
       const reopened = await this.ensureReopenedStatus();
       if (reopened) return reopened;
+    }
+    if (value.toLowerCase() === 'pending') {
+      const pending = await this.ensurePendingStatus();
+      if (pending) return pending;
     }
     const byState = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: value, mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
     if (!byState) throw new BadRequestException('Choose a valid ticket status.');
@@ -507,6 +551,16 @@ export class TicketsService {
     const email = this.security.email(data.email || data.requesterEmail), name = this.security.clean(data.name || data.requesterName, 128);
     const subject = this.security.clean(data.subject, 255), message = this.security.clean(data.message || data.body, 20000);
     if (!name || !this.security.validEmail(email) || !subject || !message) throw new BadRequestException('Name, valid email, subject, and message are required.');
+    const creator = opts.staffCreated && opts.staffId
+      ? await this.prisma.staff.findUnique({ where: { staff_id: opts.staffId } })
+      : null;
+    if (creator) {
+      const otherStaff = await this.prisma.staff.findFirst({
+        where: { email: { equals: email, mode: 'insensitive' }, NOT: { staff_id: creator.staff_id } },
+        select: { staff_id: true },
+      });
+      if (otherStaff) throw new ForbiddenException('Tickets can only be created on behalf of clients or yourself.');
+    }
 
     // Verify that the creator is either a staff member in ost_staff OR a registered client in ost_user_account
     const isStaff = await this.prisma.staff.findFirst({
@@ -587,6 +641,16 @@ export class TicketsService {
     if (rawBranchId && rawBranchId !== '0' && !branch) throw new BadRequestException('Selected branch is unavailable.');
     const assigneeEmail=this.security.email(data.assigneeEmail); const assignee=assigneeEmail?await this.prisma.staff.findFirst({where:{email:{equals:assigneeEmail,mode:'insensitive'},isactive:1}}):null;
     if(assigneeEmail&&!assignee) throw new BadRequestException('Choose an active agent or administrator.');
+    if (assigneeEmail && creator) {
+      const creatorEmail = this.security.email(creator.email);
+      const creatorRole = Number(creator.issuperadmin) ? 'superadmin' : Number(creator.isadmin) ? 'admin' : 'agent';
+      if (creatorRole === 'agent' && assigneeEmail !== creatorEmail) {
+        throw new ForbiddenException('Agents can only assign tickets to themselves.');
+      }
+      if (creatorRole === 'admin' && assigneeEmail !== creatorEmail && Number(assignee?.dept_id || 0) !== Number(creator.dept_id || 0)) {
+        throw new ForbiddenException('Administrators can only assign tickets to themselves or agents in their department.');
+      }
+    }
     const topicStaff = helpTopic && Number(helpTopic.staff_id) > 0
       ? await this.prisma.staff.findFirst({ where: { staff_id: Number(helpTopic.staff_id), isactive: 1 } })
       : null;
@@ -910,6 +974,7 @@ export class TicketsService {
       return created;
     });
     const update: any = { updated: timestamp };
+    if (staff && !internal) update.isanswered = 1;
     let transitionEventId: bigint | null = null;
     let statusTransition: { from: string; to: string } | null = null;
     if (!staff && view.status === 'closed') {
@@ -979,6 +1044,12 @@ export class TicketsService {
   async update(number: string, input: any, actorStaffId?: number) {
     if (typeof actorStaffId === 'number') await this.assertStaffTicketAccess(number, actorStaffId);
     const scope = typeof actorStaffId === 'number' ? await this.ticketScope(actorStaffId) : null;
+    if (scope && !scope.isAdmin) {
+      const restricted = ['priority', 'subject', 'department', 'topic', 'slaId', 'dueAt', 'duedate'];
+      if (restricted.some((field) => input?.[field] !== undefined)) {
+        throw new ForbiddenException('Agents can only change the ticket status.');
+      }
+    }
     const { row, view: before } = await this.get(number);
     const now = new Date();
     const ticketUpdate: any = { updated: now };
@@ -1039,6 +1110,18 @@ export class TicketsService {
       }
       if (staff && scope && !scope.isSuperadmin && !scope.deptIds.has(Number(staff.dept_id))) {
         throw new ForbiddenException('That agent is outside your department jurisdiction.');
+      }
+      if (scope && !scope.isAdmin) {
+        if (staff) {
+          if (staff.staff_id !== scope.staffId) {
+            throw new ForbiddenException('Agents can only claim tickets for themselves.');
+          }
+          if (Number(row.staff_id) !== 0 && Number(row.staff_id) !== scope.staffId) {
+            throw new ForbiddenException('This ticket is already assigned to another agent.');
+          }
+        } else if (Number(row.staff_id) !== scope.staffId) {
+          throw new ForbiddenException('Agents cannot unassign tickets assigned to another agent.');
+        }
       }
       ticketUpdate.staff_id = BigInt(staff?.staff_id || 0);
       if (staff && BigInt(staff.staff_id) !== row.staff_id) {
@@ -1393,7 +1476,11 @@ export class TicketsService {
   }
 
   async setBranch(number: string, branchId: string, staffId?: number) {
-    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
+    if (typeof staffId === 'number') {
+      await this.assertStaffTicketAccess(number, staffId);
+      const scope = await this.ticketScope(staffId);
+      if (!scope.isAdmin) throw new ForbiddenException('Agents can only change the ticket status.');
+    }
     const { row } = await this.get(number);
     const branch = branchId ? await this.prisma.branch.findFirst({ where: { id: bi(branchId), active: 1 } }) : null;
     if (branchId && !branch) throw new BadRequestException('Selected branch is unavailable.');

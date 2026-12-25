@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react'
-import { Clock, Trash2 } from 'lucide-react'
+import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from 'react'
+import { Clock, Paperclip, Trash2, Upload, X } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { EmptyState, TicketThread } from '../../components/TicketThread'
@@ -40,6 +40,19 @@ import {
   tasksForTicket,
   updateTicket,
 } from '../../lib/store'
+
+const ALLOWED_EXTENSIONS = new Set([
+  'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
+])
+const ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip'
+const MAX_FILES = 5
+const MAX_FILE_SIZE = 8 * 1024 * 1024
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 function toDateTimeLocal(value?: string) {
   if (!value) return ''
@@ -118,6 +131,10 @@ export function StaffTicketPage() {
   const ticketOptions = useStaffTicketOptions()
   const ticket = id ? getTicket(id) : undefined
   const [body, setBody] = useState('')
+  const [attachments, setAttachments] = useState<File[]>([])
+  const [attachmentError, setAttachmentError] = useState('')
+  const [isDragging, setIsDragging] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const [isOverdue, setIsOverdue] = useState(Boolean(ticket?.overdue))
   const [mergeNumber, setMergeNumber] = useState('')
   const [showMerge, setShowMerge] = useState(false)
@@ -202,9 +219,21 @@ export function StaffTicketPage() {
   const selectedTopic = ticketOptions.topics.find((topic) =>
     topic.id === current.topicId || topic.name.toLowerCase() === currentTopicName?.toLowerCase(),
   )
-  const statusChoices = ticketOptions.statuses.length
+  const statusChoicesBase = ticketOptions.statuses.length
     ? ticketOptions.statuses
     : (['open', 'pending', 'closed'] as const).map((state) => ({ id: state, name: state[0].toUpperCase() + state.slice(1), state, sort: 0 }))
+  const allowedNames = current.status === 'closed' ? ['resolved', 'reopened'] : ['open', 'pending', 'resolved']
+  const statusChoices = allowedNames.map((wanted) => {
+    const fromBase = statusChoicesBase.find((status) => status.name.trim().toLowerCase() === wanted)
+      || statusChoicesBase.find((status) => String(status.state || '').trim().toLowerCase() === wanted)
+    if (fromBase) return { ...fromBase, name: fromBase.name || (wanted.charAt(0).toUpperCase() + wanted.slice(1)) }
+    return {
+      id: wanted,
+      name: wanted.charAt(0).toUpperCase() + wanted.slice(1),
+      state: wanted === 'resolved' ? 'closed' : wanted === 'reopened' ? 'open' : wanted,
+      sort: 0,
+    }
+  })
   const selectedStatus = statusChoices.find((status) => status.id === current.statusId)
     ?? statusChoices.find((status) => status.name.toLowerCase() === (current.statusName || '').toLowerCase())
     ?? statusChoices.find((status) => status.state.toLowerCase() === current.status)
@@ -219,6 +248,9 @@ export function StaffTicketPage() {
   const assignedSla = current.slaId && current.slaId !== '0'
     ? ticketOptions.slas.find((sla) => sla.id === current.slaId) ?? db.slas.find((sla) => sla.id === current.slaId)
     : undefined
+  const currentSlaName = current.slaId && current.slaId !== '0'
+    ? assignedSla?.name || current.slaName || `SLA #${current.slaId}`
+    : 'No SLA'
   const createdMs = new Date(current.createdAt).getTime()
   const gracePeriodDeadline = assignedSla && assignedSla.graceHours > 0 && !Number.isNaN(createdMs)
     ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
@@ -234,12 +266,68 @@ export function StaffTicketPage() {
       : current.duedate
   const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
   const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
+  const systemFromEmail = db.settings.defaultFromEmail
+  const fromEmailOptions = [
+    { email: systemFromEmail, label: `${systemFromEmail} (default)` },
+    ...(actor.email && actor.email.toLowerCase() !== systemFromEmail.toLowerCase()
+      ? [{ email: actor.email, label: `${actor.email} (your login)` }]
+      : []),
+  ]
+  const currentFromEmail = current.fromEmail?.toLowerCase()
+  const fromEmailDefault = fromEmailOptions.find((option) => option.email.toLowerCase() === currentFromEmail)?.email || systemFromEmail
+
+  function addAttachments(files: FileList | File[]) {
+    setAttachmentError('')
+    const incoming = Array.from(files)
+    if (!incoming.length) return
+    if (attachments.length + incoming.length > MAX_FILES) {
+      setAttachmentError(`You can attach up to ${MAX_FILES} files in total.`)
+      return
+    }
+    const accepted: File[] = []
+    for (const file of incoming) {
+      if (file.size > MAX_FILE_SIZE) {
+        setAttachmentError(`File "${file.name}" exceeds the maximum limit of 8 MB.`)
+        return
+      }
+      const ext = file.name.split('.').pop()?.toLowerCase() || ''
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        setAttachmentError(`File "${file.name}" has an unsupported extension.`)
+        return
+      }
+      accepted.push(file)
+    }
+    setAttachments((prev) => [...prev, ...accepted])
+  }
+
+  function handleAttachmentInput(event: ChangeEvent<HTMLInputElement>) {
+    if (event.target.files) addAttachments(event.target.files)
+    event.target.value = ''
+  }
+
+  function handleAttachmentDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(true)
+  }
+
+  function handleAttachmentDragLeave(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(false)
+  }
+
+  function handleAttachmentDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragging(false)
+    if (event.dataTransfer.files?.length) addAttachments(event.dataTransfer.files)
+  }
 
   async function onReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     const data = new FormData(form)
-    const files = data.getAll('files') as File[]
     try {
       await addReply({
         ticketId: current.id,
@@ -248,13 +336,15 @@ export function StaffTicketPage() {
         internal: data.get('internal') === 'on',
         close: data.get('action') === 'close',
         pending: data.get('action') === 'pending',
-        attachments: files.filter((f) => f.name).map((f) => f.name),
-        files: files.filter((f) => f.name),
+        attachments: attachments.map((file) => file.name),
+        files: attachments,
         recipients: data.getAll('toRecipients').map(String),
         fromEmail: String(data.get('fromEmail') || db.settings.defaultFromEmail),
       })
       form.reset()
       setBody('')
+      setAttachments([])
+      setAttachmentError('')
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Could not post the reply.')
     }
@@ -523,14 +613,75 @@ export function StaffTicketPage() {
               Reply / note
               <textarea required name="body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} className={inputClass + " mt-1"} />
             </label>
-            <label className="mt-3 block text-sm">
-              Attachments
-              <input name="files" type="file" multiple className="mt-1 block w-full text-sm" />
-            </label>
+            <div className="mt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Attachments</span>
+                <span className="text-xs text-ink-500">{attachments.length} / {MAX_FILES} files</span>
+              </div>
+              <div
+                onDragOver={handleAttachmentDragOver}
+                onDragLeave={handleAttachmentDragLeave}
+                onDrop={handleAttachmentDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`relative mt-1 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-4 text-center transition ${
+                  isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-line bg-paper/50 hover:bg-paper'
+                }`}
+              >
+                <Upload className="mb-1.5 h-5 w-5 text-ink-400" />
+                <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    fileInputRef.current?.click()
+                  }}
+                  className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+                >
+                  <Paperclip className="h-4 w-4" /> Attach files
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={ATTACHMENT_ACCEPT}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={handleAttachmentInput}
+                  className="hidden"
+                />
+                <p className="mt-2 text-xs text-ink-400">PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to {MAX_FILES} files, 8 MB each</p>
+              </div>
+              {attachmentError ? <p role="alert" className="mt-1 text-xs text-rose-600">{attachmentError}</p> : null}
+              {attachments.length > 0 ? (
+                <ul className="mt-2 space-y-2">
+                  {attachments.map((file, idx) => (
+                    <li
+                      key={`${file.name}-${idx}`}
+                      className="flex items-center justify-between rounded-xl border border-line bg-paper px-3 py-2 text-sm"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Paperclip className="h-4 w-4 shrink-0 text-brand-600" />
+                        <span className="truncate font-medium text-ink-800">{file.name}</span>
+                        <span className="shrink-0 text-xs text-ink-400">({formatFileSize(file.size)})</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                        className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        title="Remove file"
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
             <label className="mt-3 block text-sm font-medium">From email
-              <select name="fromEmail" className={inputClass + ' mt-1'} defaultValue={current.fromEmail || db.settings.defaultFromEmail}>
-                <option value={db.settings.defaultFromEmail}>{db.settings.defaultFromEmail} (default)</option>
-                {db.emails.filter((mail) => mail.active && mail.email !== db.settings.defaultFromEmail).map((mail) => <option key={mail.id} value={mail.email}>{mail.name} &lt;{mail.email}&gt;</option>)}
+              <select name="fromEmail" className={inputClass + ' mt-1'} defaultValue={fromEmailDefault}>
+                {fromEmailOptions.map((option) => (
+                  <option key={option.email} value={option.email}>{option.label}</option>
+                ))}
               </select>
             </label>
             <fieldset className="mt-3 rounded-xl border border-line p-3">
@@ -580,6 +731,7 @@ export function StaffTicketPage() {
                 <dd>{current.branchName || '—'}</dd>
               </div>
             </dl>
+            {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
               Ticket branch
               <select className={inputClass + ' mt-1'} value={current.branchId || ''} disabled={branchSaving} onChange={(event) => void onBranchChange(event.target.value)}>
@@ -589,9 +741,13 @@ export function StaffTicketPage() {
               </select>
               {branchSaving ? <span className="mt-1 block text-xs text-ink-400">Saving branch…</span> : null}
             </label>
-            <button type="button" className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" disabled={assigneeSaving} onClick={() => void onAssigneeChange(actor.id)}>
-              Claim ticket
-            </button>
+            ) : null}
+            {!current.assigneeId ? (
+              <button type="button" className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" disabled={assigneeSaving} onClick={() => void onAssigneeChange(actor.id)}>
+                Claim ticket
+              </button>
+            ) : null}
+            {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
               Assign
               <select
@@ -612,6 +768,13 @@ export function StaffTicketPage() {
               </select>
               {assigneeSaving ? <span className="mt-1 block text-xs text-ink-400">Saving assignee…</span> : null}
             </label>
+            ) : (
+              <div className="mt-4">
+                <span className="block text-sm font-medium text-ink-400">Assigned to</span>
+                <p className="mt-1 text-sm">{currentAssignee?.name || 'Unassigned'}</p>
+              </div>
+            )}
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Transfer to department
               <select
@@ -631,7 +794,8 @@ export function StaffTicketPage() {
               </select>
               {deptSaving ? <span className="mt-1 block text-xs text-ink-400">Saving department…</span> : null}
             </label>
-            <label className="mt-3 block text-sm font-medium">
+            ) : null}
+            <label className="mt-3 block text-sm font-medium text-ink-400">
               Status
               <select
                 className={inputClass + " mt-1"}
@@ -646,6 +810,7 @@ export function StaffTicketPage() {
               </select>
               {statusSaving ? <span className="mt-1 block text-xs text-ink-400">Saving status…</span> : null}
             </label>
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Help topic
               <select className={inputClass + " mt-1"} value={selectedTopic?.id || current.topicId || ''} onChange={(e) => {
@@ -660,6 +825,13 @@ export function StaffTicketPage() {
                 ))}
               </select>
             </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">Help topic</span>
+                <p className="mt-1 text-sm">{selectedTopic?.name || currentTopicName || '-'}</p>
+              </div>
+            )}
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               SLA plan
               <select
@@ -680,6 +852,13 @@ export function StaffTicketPage() {
               </select>
               {slaSaving ? <span className="mt-1 block text-xs text-ink-400">Saving SLA…</span> : null}
             </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">SLA plan</span>
+                <p className="mt-1 text-sm">{currentSlaName}</p>
+              </div>
+            )}
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Due date (overrides SLA)
               <input
@@ -704,6 +883,19 @@ export function StaffTicketPage() {
                 <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>
               ) : null}
             </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">Due date</span>
+                <p className="mt-1 text-sm">{effectiveSlaDeadline ? formatDate(effectiveSlaDeadline) : 'No due date'}</p>
+                {underlyingSlaDeadline ? (
+                  <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(underlyingSlaDeadline)}</span>
+                ) : null}
+                {current.duedate ? (
+                  <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>
+                ) : null}
+              </div>
+            )}
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Priority
               <select
@@ -721,6 +913,13 @@ export function StaffTicketPage() {
               </select>
               {prioritySaving ? <span className="mt-1 block text-xs text-ink-400">Saving priority…</span> : null}
             </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">Priority</span>
+                <p className="mt-1 text-sm capitalize">{current.priority}</p>
+              </div>
+            )}
+            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Subject
               <input
@@ -731,6 +930,12 @@ export function StaffTicketPage() {
                 }}
               />
             </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">Subject</span>
+                <p className="mt-1 text-sm">{current.subject}</p>
+              </div>
+            )}
             {isAdminRole(actor.role) ? <p className="mt-3 text-xs text-ink-500">Add collaborators when assigning a ticket to one of your agents.</p> : null}
             {isAdminRole(actor.role) ? <div className="mt-4"><button type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</button></div> : null}
             {owner ? (

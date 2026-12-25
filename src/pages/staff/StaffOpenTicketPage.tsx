@@ -9,7 +9,7 @@ import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
 import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
 import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField, type ApiPublicHelpTopic } from '../../lib/api'
-import { isAdminRole } from '../../lib/roles'
+import { isAdminRole, isStaffRole } from '../../lib/roles'
 import { accountSessionToken, createTicket, syncDirectoryUsersFromApi, upsertRecord } from '../../lib/store'
 import type { Priority, User } from '../../types'
 
@@ -51,6 +51,7 @@ export function StaffOpenTicketPage() {
   const [selectedUserId, setSelectedUserId] = useState('')
   const [userQuery, setUserQuery] = useState('')
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const userSearchRef = useRef<HTMLDivElement>(null)
   const [contactName, setContactName] = useState('')
   const [contactEmail, setContactEmail] = useState('')
   const [contactPhone, setContactPhone] = useState('')
@@ -121,6 +122,15 @@ export function StaffOpenTicketPage() {
       .finally(() => { if (active) setClientsLoading(false) })
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!userSearchRef.current?.contains(event.target as Node)) setUserMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [userMenuOpen])
 
   useEffect(() => {
     let active = true
@@ -213,6 +223,18 @@ export function StaffOpenTicketPage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!user) return
+    const contactEmailLower = contactEmail.trim().toLowerCase()
+    const targetIsOtherStaff = db.users.some((person) =>
+      isStaffRole(person.role) &&
+      Boolean(person.email) &&
+      person.email.trim().toLowerCase() === contactEmailLower &&
+      person.id !== user.id &&
+      person.email.trim().toLowerCase() !== user.email.trim().toLowerCase()
+    )
+    if (targetIsOtherStaff) {
+      setError('Tickets can only be created on behalf of clients or yourself.')
+      return
+    }
     const form = new FormData(e.currentTarget)
     const assigneeId = String(form.get('assigneeId') || '')
     if (!canAssignOthers && assigneeId && assigneeId !== user.id) {
@@ -265,7 +287,7 @@ export function StaffOpenTicketPage() {
         {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
         <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
           <Field label="User">
-            <div className="relative">
+            <div className="relative" ref={userSearchRef}>
               <input type="hidden" name="userId" value={selectedUserId} />
               <input
                 type="text"
@@ -273,14 +295,13 @@ export function StaffOpenTicketPage() {
                 value={userQuery}
                 onChange={(e) => handleUserQueryChange(e.target.value)}
                 onFocus={() => setUserMenuOpen(true)}
-                onBlur={() => { window.setTimeout(() => setUserMenuOpen(false), 120) }}
                 placeholder={clientsLoading && !myselfOption ? 'Loading clients…' : 'Select or type a user name'}
                 autoComplete="off"
                 disabled={clientsLoading && !myselfOption}
                 required
               />
               {userMenuOpen && !clientsLoading ? (
-                <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-line bg-paper shadow-lg">
+                <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-xl border border-line bg-paper shadow-lg" onWheel={(e) => e.stopPropagation()}>
                   {userOptions.length > 0 ? userOptions.map((option) => (
                     <button
                       key={`${option.isMyself ? 'myself' : 'client'}-${option.id}`}
@@ -344,19 +365,18 @@ export function StaffOpenTicketPage() {
           <Field label="Assign">
             <select name="assigneeId" className={inputClass} defaultValue={user?.id || ''}>
               <option value="">Unassigned</option>
+              {user ? (
+                <option value={user.id}>
+                  {user.name} (Myself)
+                </option>
+              ) : null}
               {canAssignOthers
-                ? agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
+                ? agents.filter((agent) => agent.id !== user?.id).map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.name}
                     </option>
                   ))
-                : user
-                  ? (
-                    <option value={user.id}>
-                      {user.name} (Myself)
-                    </option>
-                  )
-                  : null}
+                : null}
             </select>
             {!canAssignOthers ? <p className="mt-1 text-xs text-ink-500">Agents can assign tickets only to themselves.</p> : null}
           </Field>

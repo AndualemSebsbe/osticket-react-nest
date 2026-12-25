@@ -652,7 +652,7 @@ export function AdminSystemLogsPage() {
               </svg>
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-ink-900">System Logging Settings (ost_config)</h2>
+              <h2 className="text-sm font-semibold text-ink-900">System Logging Settings</h2>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-600">
                 <span>
                   Default Log Level:{' '}

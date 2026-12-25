@@ -65,6 +65,7 @@ type SearchBundle = {
   threadById: Map<string, any>;
   threadByTicket: Map<string, any>;
   entriesByThread: Map<string, any[]>;
+  staffReplyIdsByTicket: Map<string, Set<string>>;
   attachmentsByTicket: Map<string, number>;
   collaboratorsByThread: Map<string, number>;
   searchIndexByTicket: Map<string, string>;
@@ -318,7 +319,7 @@ export class AdvancedSearchService {
       threadIds.length
         ? this.prisma.threadEntry.findMany({
             where: { thread_id: { in: threadIds } },
-            select: { id: true, thread_id: true, type: true, title: true, created: true, ...(includeKeyword ? { body: true } : {}) },
+            select: { id: true, thread_id: true, type: true, title: true, created: true, staff_id: true, ...(includeKeyword ? { body: true } : {}) },
           })
         : Promise.resolve([] as any[]),
       threadIds.length
@@ -375,12 +376,21 @@ export class AdvancedSearchService {
 
     const entriesByThread = new Map<string, any[]>();
     const entryToTicket = new Map<string, string>();
+    const staffReplyIdsByTicket = new Map<string, Set<string>>();
     for (const entry of entries) {
       const threadId = toStr(entry.thread_id);
       if (!entriesByThread.has(threadId)) entriesByThread.set(threadId, []);
       entriesByThread.get(threadId)!.push(entry);
       const thread = threadById.get(threadId);
-      if (thread) entryToTicket.set(toStr(entry.id), toStr(thread.object_id));
+      if (thread) {
+        const ticketId = toStr(thread.object_id);
+        entryToTicket.set(toStr(entry.id), ticketId);
+        const staffId = Number(entry.staff_id || 0);
+        if (toStr(entry.type).toUpperCase() === 'R' && staffId > 0) {
+          if (!staffReplyIdsByTicket.has(ticketId)) staffReplyIdsByTicket.set(ticketId, new Set());
+          staffReplyIdsByTicket.get(ticketId)!.add(String(staffId));
+        }
+      }
     }
 
     const attachmentsByTicket = new Map<string, number>();
@@ -540,6 +550,7 @@ export class AdvancedSearchService {
       threadById,
       threadByTicket,
       entriesByThread,
+      staffReplyIdsByTicket,
       attachmentsByTicket,
       collaboratorsByThread,
       searchIndexByTicket,
@@ -606,14 +617,18 @@ export class AdvancedSearchService {
     const team = maps.teamById.get(toStr(row.team_id));
     const sla = maps.slaById.get(toStr(row.sla_id));
     const branch = maps.branchById.get(toStr(cdata.branch_id));
-    const effectiveDue = row.duedate || row.est_duedate || null;
+    const effectiveDue = row.duedate && row.est_duedate
+      ? (new Date(row.duedate).getTime() > new Date(row.est_duedate).getTime() ? row.duedate : row.est_duedate)
+      : (row.duedate || row.est_duedate || null);
     const org = user ? bundle.organizations.get(toStr(user.org_id)) : null;
     const orgData = org ? bundle.organizationCdata.get(toStr(org.id)) : null;
     const thread = bundle.threadByTicket.get(ticketId);
     const threadId = thread ? toStr(thread.id) : '';
     const entries = bundle.entriesByThread.get(threadId) || [];
+    const isAnswered = Boolean(row.isanswered) || Boolean(bundle.staffReplyIdsByTicket.get(ticketId)?.size);
     const source = toLower(row.source);
     const statusState = toLower(status?.state || status?.name || 'open');
+    const dynamicOverdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(effectiveDue) && new Date(effectiveDue).getTime() <= Date.now());
     const priority = toLower(cdata.priority || 'normal');
     const assigneeName = assignee ? [assignee.firstname, assignee.lastname].filter(Boolean).join(' ') || assignee.username || assignee.email || '' : 'Unassigned';
 
@@ -647,8 +662,8 @@ export class AdvancedSearchService {
     this.setField(fields, 'org_address', orgData?.address || '', toStr(orgData?.address || ''), 'text');
     this.setField(fields, 'org_notes', orgData?.notes || '', toStr(orgData?.notes || ''), 'text');
     this.setField(fields, 'employee_id', cdata.employee_id || '', toStr(cdata.employee_id || ''), 'text');
-    this.setField(fields, 'isoverdue', Boolean(row.isoverdue), Boolean(row.isoverdue) ? 'Yes' : 'No', 'boolean');
-    this.setField(fields, 'isanswered', Boolean(row.isanswered), Boolean(row.isanswered) ? 'Yes' : 'No', 'boolean');
+    this.setField(fields, 'isoverdue', dynamicOverdue, dynamicOverdue ? 'Yes' : 'No', 'boolean');
+    this.setField(fields, 'isanswered', isAnswered, isAnswered ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'isassigned', Number(row.staff_id || 0) > 0, Number(row.staff_id || 0) > 0 ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'ismerged', Boolean(row.ticket_pid), Boolean(row.ticket_pid) ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'thread_count', entries.length, String(entries.length), 'number');
@@ -1042,7 +1057,21 @@ export class AdvancedSearchService {
     return mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
   }
 
-  private async searchWithBundle(input: any, bundle: SearchBundle, staffId: number) {
+  private ticketInAnsweredScope(row: any, bundle: SearchBundle, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
+    const ticketId = toStr(row.ticket_id);
+    const replyStaffIds = bundle.staffReplyIdsByTicket.get(ticketId) || new Set<string>();
+    if (scope.isSuperadmin) return replyStaffIds.size > 0 || Boolean(row.isanswered);
+    if (scope.isAdmin) {
+      for (const staffId of replyStaffIds) {
+        const staff = bundle.staffById.get(staffId);
+        if (staff && scope.deptIds.has(Number(staff.dept_id))) return true;
+      }
+      return false;
+    }
+    return replyStaffIds.has(String(scope.staffId));
+  }
+
+  private async searchWithBundle(input: any, bundle: SearchBundle, staffId: number, answeredOnly = false) {
     const scope = await this.staffTicketScope(staffId);
     let effectiveInput = input && typeof input === 'object' ? input : {};
     if (isSet(effectiveInput.savedSearchId)) {
@@ -1062,7 +1091,7 @@ export class AdvancedSearchService {
     const quickFilterDefinition = quickFilterField ? bundle.fieldByPath.get(quickFilterField) : undefined;
 
     let records = bundle.tickets
-      .filter((row) => this.ticketInScope(row, scope))
+      .filter((row) => answeredOnly ? this.ticketInAnsweredScope(row, bundle, scope) : this.ticketInScope(row, scope))
       .map((row) => this.buildRecord(row, bundle, keyword, staffId));
     if (terms.length) {
       if (quickFilterDefinition) {
@@ -1148,7 +1177,9 @@ export class AdvancedSearchService {
     const assignee = maps.staffById.get(toStr(row.staff_id));
     const team = maps.teamById.get(toStr(row.team_id));
     const sla = maps.slaById.get(toStr(row.sla_id));
-    const effectiveDue = row.duedate || row.est_duedate || null;
+    const effectiveDue = row.duedate && row.est_duedate
+      ? (new Date(row.duedate).getTime() > new Date(row.est_duedate).getTime() ? row.duedate : row.est_duedate)
+      : (row.duedate || row.est_duedate || null);
     const openStatus = toLower(status?.state || status?.name || 'open') !== 'closed';
     const dynamicOverdue = Boolean(row.isoverdue) || (openStatus && Boolean(effectiveDue) && new Date(effectiveDue).getTime() <= Date.now());
     const branch = maps.branchById.get(toStr(data.branch_id));
@@ -1182,7 +1213,7 @@ export class AdvancedSearchService {
       org: orgData?.name || org?.name || '',
       orgId: toStr(user?.org_id || 0),
       overdue: dynamicOverdue,
-      answered: Boolean(row.isanswered),
+      answered: Boolean(record.fields.get('isanswered')?.raw),
       assigned: Number(row.staff_id || 0) > 0,
       createdAt: row.created?.toISOString?.() || row.created,
       updatedAt: row.updated?.toISOString?.() || row.updated,
@@ -1583,7 +1614,7 @@ export class AdvancedSearchService {
       sort: input?.sort ?? queue.sortBy ?? undefined,
       pageSize: input?.pageSize ?? queue.pageSize,
       savedSearchId: '',
-    }, bundle, staffId);
+    }, bundle, staffId, toLower(queue.id) === 'answered');
 
     return {
       queue: {

@@ -1526,7 +1526,7 @@ export interface ApiOrganization {
   notes?: string;
 }
 export interface ApiDirectoryUser extends ApiClientUser {
-  role: "client";
+  role: "client" | "agent" | "admin" | "superadmin";
   orgId: string;
 }
 export function listApiOrganizations(token: string) {
