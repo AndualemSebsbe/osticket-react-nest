@@ -19,27 +19,6 @@ function isHiddenQueueViewLog(row: { logger?: string | null; title?: string | nu
   return false;
 }
 
-function isSlaOrDueActionLog(row: { logger?: string | null; title?: string | null; log?: string | null }) {
-  const title = String(row.title || '');
-  const log = String(row.log || '');
-  const haystack = `${title}\n${log}`;
-
-  // SLA plan admin actions (create/update/delete SLA plans).
-  if (/(^|[\/\s"'])admin\s*\/\s*sla-plans(\b|[\/\s"'])/i.test(haystack)) return true;
-  if (/\bsla\s*-?\s*plans?\b/i.test(haystack)) return true;
-
-  // Ticket SLA plan / deadline / explicit due actions.
-  if (/updated\s+sla\s+plan\s+on\s+ticket/i.test(title)) return true;
-  if (/updated\s+due\s+date\s+on\s+ticket/i.test(title)) return true;
-  if (/set\s+(an\s+)?explicit\s+due\s+date/i.test(haystack)) return true;
-  if (/cleared\s+(the\s+)?explicit\s+due\s+date/i.test(haystack)) return true;
-  if (/sla\s+deadline/i.test(haystack)) return true;
-  if (/est_duedate|explicit\s+due|dueAt|duedate/i.test(log) && /"path"\s*:\s*"\/?tickets(\/|\")/i.test(log)) return true;
-  if (/"slaId"\s*:/.test(log) && /"path"\s*:\s*"\/?tickets(\/|\")/i.test(log)) return true;
-
-  return false;
-}
-
 const CORE = 'core';
 
 export interface SystemLogsFilterParams {
@@ -323,8 +302,6 @@ export class SystemLogsService {
     return rows.filter((row) => {
       const staffId = this.resolveLogStaffId(row, staffByEmailOrUsername);
       if (staffId === null || !allowed.has(staffId)) return false;
-      // Agents may only view their own actions made to SLA plans/deadlines/explicit due dates.
-      if (scope.mode === 'staff') return isSlaOrDueActionLog(row);
       return true;
     });
   }
@@ -359,10 +336,7 @@ export class SystemLogsService {
       if (staffId === null || !allowed.has(staffId)) {
         throw new NotFoundException(`System log entry #${id} not found.`);
       }
-      // Agents may only view their own actions made to SLA plans/deadlines/explicit due dates.
-      if (scope.mode === 'staff' && !isSlaOrDueActionLog(row)) {
-        throw new NotFoundException(`System log entry #${id} not found.`);
-      }
+
     }
 
     return {
