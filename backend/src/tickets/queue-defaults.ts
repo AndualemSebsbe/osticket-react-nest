@@ -88,7 +88,7 @@ export const BUILTIN_TICKET_QUEUES: BuiltinQueue[] = [
     root: 'T',
     filter: '',
     criteria: [
-      { field: 'status', operator: 'equals', value: 'open' },
+      { field: 'status', operator: 'in', value: 'open,pending' },
       { field: 'isanswered', operator: 'equals', value: true },
     ],
     columns: OPEN_COLUMNS,
@@ -103,7 +103,7 @@ export const BUILTIN_TICKET_QUEUES: BuiltinQueue[] = [
     root: 'T',
     filter: '',
     criteria: [
-      { field: 'status', operator: 'equals', value: 'open' },
+      { field: 'status', operator: 'in', value: 'open,pending' },
       { field: 'queue_assignee', operator: 'in', value: 'me,team' },
     ],
     columns: OPEN_COLUMNS,
@@ -118,7 +118,7 @@ export const BUILTIN_TICKET_QUEUES: BuiltinQueue[] = [
     root: 'T',
     filter: '',
     criteria: [
-      { field: 'status', operator: 'equals', value: 'open' },
+      { field: 'status', operator: 'in', value: 'open,pending' },
       { field: 'isoverdue', operator: 'equals', value: true },
     ],
     columns: OVERDUE_COLUMNS,

@@ -521,6 +521,10 @@ function applyDirectoryUsers(db: Database, rows: any[]) {
   }
   const keepIds = new Set<string>()
   for (const [localId, row] of rowsById) {
+    // Staff accounts are managed separately from the client user directory;
+    // never turn an admin/agent/superadmin into a selectable client record.
+    const rowRole = String(row?.role || 'client').toLowerCase()
+    if (rowRole !== 'client') continue
     const rawId = String(row?.id ?? row?.userId ?? '').trim()
     const email = String(row?.email || '').trim().toLowerCase()
     const matches = db.users.filter((user) => user.role === 'client' && (

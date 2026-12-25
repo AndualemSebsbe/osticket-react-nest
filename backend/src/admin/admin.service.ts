@@ -334,8 +334,10 @@ export class AdminService {
       case 'directory-users': {
         const users = await this.prisma.user.findMany({ orderBy: { created: 'desc' }, take: 10000 });
         const staffRoles = kind === 'users'
-          ? new Map<string, 'admin' | 'superadmin'>((await this.prisma.staff.findMany({ where: { OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }, select: { email: true, isadmin: true, issuperadmin: true } })).map((s): [string, 'admin' | 'superadmin'] => [(s.email || '').toLowerCase(), s.issuperadmin ? 'superadmin' : 'admin']).filter(([email]) => Boolean(email)))
-          : new Map<string, 'admin' | 'superadmin'>();
+          ? new Map<string, string>((await this.prisma.staff.findMany({ where: { OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }, select: { email: true, isadmin: true, issuperadmin: true } })).map((s): [string, string] => [(s.email || '').toLowerCase(), s.issuperadmin ? 'superadmin' : 'admin']).filter(([email]) => Boolean(email)))
+          : kind === 'directory-users'
+            ? new Map<string, string>((await this.prisma.staff.findMany({ select: { email: true, isadmin: true, issuperadmin: true } })).map((s): [string, string] => [(s.email || '').toLowerCase(), s.issuperadmin ? 'superadmin' : s.isadmin ? 'admin' : 'agent']).filter(([email]) => Boolean(email)))
+            : new Map<string, string>();
         const mapped = await Promise.all(users.map(async u => {
           const email = (await this.prisma.userEmail.findFirst({ where: { user_id: u.id }, orderBy: { id: 'asc' } }))?.address || (await this.prisma.userEmail.findFirst({ where: { user_id: u.id } }))?.address || '';
           const [cd, account, org, orgCd, verification] = await Promise.all([

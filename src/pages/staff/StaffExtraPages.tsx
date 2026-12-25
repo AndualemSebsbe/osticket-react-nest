@@ -1738,9 +1738,6 @@ export function StaffUserPage() {
 
   return (
     <div className="space-y-6">
-      <Link to="/scp/users" className="text-sm text-brand-600">
-        ← User Directory
-      </Link>
       <PageHeader title={person?.name || 'User'} subtitle={person?.email || ''} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>

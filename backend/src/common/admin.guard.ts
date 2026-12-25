@@ -39,7 +39,7 @@ export class AdminGuard implements CanActivate {
   private isSuperAdminOnly(path: string, mutation: boolean) {
     if (mutation && this.matches(path, 'app-state')) return true;
     if (!path.startsWith('admin/')) return false;
-    if (this.matches(path, 'admin/agents', 'admin/logs')) return false;
+    if (this.matches(path, 'admin/agents', 'admin/logs', 'admin/directory-users')) return false;
     return true;
   }
 
