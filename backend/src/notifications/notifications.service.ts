@@ -442,7 +442,7 @@ export class NotificationsService {
         ref,
         {
           type: 'ticket_status',
-          title: `Ticket #${number} status changed`,
+          title: `Ticket #${number} status changed to ${to}`,
           body: `Status changed from ${from} to ${to} for "${subject}".`,
           dedupeKey: info.dedupeKey || null,
         },
@@ -748,12 +748,72 @@ export class NotificationsService {
     }
   }
 
+  private normalizeTicketState(state?: string | null, name?: string | null): 'open' | 'pending' | 'closed' {
+    const raw = String(state || name || 'open').toLowerCase();
+    return raw === 'pending' || raw === 'closed' ? raw : 'open';
+  }
+
+  private async clientTicketStatusSummary(userId: bigint): Promise<{ open: number; pending: number; closed: number; total: number }> {
+    const ticketIdSet = new Set<string>();
+    const owned = await this.prisma.ticket.findMany({
+      where: { user_id: userId },
+      select: { ticket_id: true, status_id: true },
+    });
+    const rows: Array<{ ticket_id: bigint; status_id: bigint }> = [...owned];
+    for (const row of owned) ticketIdSet.add(row.ticket_id.toString());
+
+    const numericUserId = Number(userId);
+    if (Number.isSafeInteger(numericUserId) && numericUserId > 0 && numericUserId <= 2147483647) {
+      const collabs = await this.prisma.threadCollaborator.findMany({
+        where: { user_id: numericUserId },
+        select: { thread_id: true, flags: true },
+      });
+      const activeThreadIds = collabs
+        .filter((c) => Number(c.flags || 0) & 1)
+        .map((c) => BigInt(c.thread_id));
+      if (activeThreadIds.length) {
+        const threads = await this.prisma.thread.findMany({
+          where: { id: { in: activeThreadIds }, object_type: 'T' },
+          select: { object_id: true },
+        });
+        const extraTicketIds = threads
+          .map((t) => t.object_id)
+          .filter((id) => !ticketIdSet.has(id.toString()));
+        if (extraTicketIds.length) {
+          const collabTickets = await this.prisma.ticket.findMany({
+            where: { ticket_id: { in: extraTicketIds } },
+            select: { ticket_id: true, status_id: true },
+          });
+          rows.push(...collabTickets);
+        }
+      }
+    }
+
+    if (!rows.length) return { open: 0, pending: 0, closed: 0, total: 0 };
+
+    const statuses = await this.prisma.ticketStatus.findMany({
+      select: { id: true, name: true, state: true },
+    });
+    const statusMap = new Map(statuses.map((s) => [s.id.toString(), this.normalizeTicketState(s.state, s.name)]));
+
+    let open = 0;
+    let pending = 0;
+    let closed = 0;
+    for (const row of rows) {
+      const state = statusMap.get(row.status_id.toString()) || 'open';
+      if (state === 'pending') pending += 1;
+      else if (state === 'closed') closed += 1;
+      else open += 1;
+    }
+    return { open, pending, closed, total: open + pending + closed };
+  }
+
   async listFor(recipientType: NotificationRecipientType, recipientId: bigint) {
     // Defense-in-depth for tickets deleted before notification cleanup existed:
     // never return (or count) notifications pointing at missing tickets, and
     // clear orphaned rows for every recipient so no account sees stale links.
     await this.purgeStaleTicketNotifications();
-    const [rows, unreadCount] = await Promise.all([
+    const [rows, unreadCount, ticketStatusSummary] = await Promise.all([
       this.prisma.notification.findMany({
         where: { recipient_type: recipientType, recipient_id: recipientId },
         orderBy: { created: 'desc' },
@@ -762,19 +822,56 @@ export class NotificationsService {
       this.prisma.notification.count({
         where: { recipient_type: recipientType, recipient_id: recipientId, read_at: null },
       }),
+      recipientType === 'client' ? this.clientTicketStatusSummary(recipientId) : Promise.resolve(undefined),
     ]);
+
+    const ticketIds = [...new Set(rows.flatMap((row) => (row.ticket_id === null ? [] : [row.ticket_id])))];
+    const ticketNumbers = [...new Set(rows.flatMap((row) => (row.ticket_id === null && row.ticket_number ? [row.ticket_number] : [])))];
+    const [ticketsById, ticketsByNumber, statuses] = await Promise.all([
+      ticketIds.length
+        ? this.prisma.ticket.findMany({ where: { ticket_id: { in: ticketIds } }, select: { ticket_id: true, status_id: true } })
+        : Promise.resolve([] as Array<{ ticket_id: bigint; status_id: bigint }>),
+      ticketNumbers.length
+        ? this.prisma.ticket.findMany({ where: { number: { in: ticketNumbers } }, select: { number: true, status_id: true } })
+        : Promise.resolve([] as Array<{ number: string | null; status_id: bigint }>),
+      ticketIds.length || ticketNumbers.length
+        ? this.prisma.ticketStatus.findMany({ select: { id: true, name: true, state: true } })
+        : Promise.resolve([] as Array<{ id: bigint; name: string | null; state: string | null }>),
+    ]);
+    const statusById = new Map<string, { name: string; state: 'open' | 'pending' | 'closed' }>();
+    for (const s of statuses) {
+      statusById.set(s.id.toString(), {
+        name: clean(s.name || s.state) || 'Open',
+        state: this.normalizeTicketState(s.state, s.name),
+      });
+    }
+    const ticketStatusById = new Map<string, { name: string; state: 'open' | 'pending' | 'closed' } | undefined>();
+    for (const t of ticketsById) ticketStatusById.set(t.ticket_id.toString(), statusById.get(t.status_id.toString()));
+    const ticketStatusByNumber = new Map<string, { name: string; state: 'open' | 'pending' | 'closed' } | undefined>();
+    for (const t of ticketsByNumber) ticketStatusByNumber.set(String(t.number || ''), statusById.get(t.status_id.toString()));
+
     return {
       unreadCount,
-      notifications: rows.map((row) => ({
-        id: String(row.id),
-        type: row.type,
-        title: row.title,
-        body: row.body || '',
-        link: row.link || (recipientType === 'client' ? '/tickets' : '/scp/tickets'),
-        ticketNumber: row.ticket_number || '',
-        read: Boolean(row.read_at),
-        createdAt: row.created instanceof Date ? row.created.toISOString() : new Date(row.created).toISOString(),
-      })),
+      ...(ticketStatusSummary ? { ticketStatusSummary } : {}),
+      notifications: rows.map((row) => {
+        const ticketStatus = row.ticket_id !== null
+          ? ticketStatusById.get(row.ticket_id.toString())
+          : row.ticket_number
+            ? ticketStatusByNumber.get(row.ticket_number)
+            : undefined;
+        return {
+          id: String(row.id),
+          type: row.type,
+          title: row.title,
+          body: row.body || '',
+          link: row.link || (recipientType === 'client' ? '/tickets' : '/scp/tickets'),
+          ticketNumber: row.ticket_number || '',
+          ticketStatus: ticketStatus?.name || '',
+          ticketStatusState: ticketStatus?.state || '',
+          read: Boolean(row.read_at),
+          createdAt: row.created instanceof Date ? row.created.toISOString() : new Date(row.created).toISOString(),
+        };
+      }),
     };
   }
 

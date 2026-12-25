@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { SlaScheduleService } from '../tickets/sla-schedule.service';
@@ -16,6 +16,7 @@ export class AdminService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
     @Inject(SlaScheduleService) private readonly slaSchedule: SlaScheduleService,
+    @Inject(forwardRef(() => NotificationsService)) private readonly notifications: NotificationsService,
   ) {}
 
   async options() {
@@ -721,6 +722,7 @@ export class AdminService {
     if (status === 'rejected') {
       await this.security.revokeAllForAccount('client', String(row.user_id), email);
     }
+    await this.notifications.notifyAccountVerification(row.user_id, status);
     return { updated: true, verificationStatus: status };
   }
 

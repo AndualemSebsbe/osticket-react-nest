@@ -391,5 +391,6 @@ export class AuthService {
     if (status === 'rejected') {
       await this.security.revokeAllForAccount('client', String(userId), email);
     }
+    await this.notifications.notifyAccountVerification(userId, status);
   }
 }

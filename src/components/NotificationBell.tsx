@@ -6,11 +6,42 @@ import {
   markAllApiNotificationsRead,
   markApiNotificationRead,
   type ApiNotificationItem,
+  type ApiNotificationStatusSummary,
 } from '../lib/api'
 import { formatDate, relativeTime } from '../lib/format'
 
 type NotificationBellProps = {
   variant: 'client' | 'staff'
+}
+
+type StatusTone = 'open' | 'pending' | 'closed' | 'rejected'
+
+const badgeToneClass: Record<StatusTone, string> = {
+  open: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+  pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+  closed: 'bg-slate-200 text-slate-700 dark:bg-slate-700/60 dark:text-slate-200',
+  rejected: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200',
+}
+
+function notificationStatusBadge(item: ApiNotificationItem): { label: string; tone: StatusTone } | null {
+  if (item.ticketStatus) {
+    const tone: StatusTone =
+      item.ticketStatusState === 'pending'
+        ? 'pending'
+        : item.ticketStatusState === 'closed'
+          ? 'closed'
+          : 'open'
+    return { label: item.ticketStatus, tone }
+  }
+  if (item.type === 'account_pending' || item.type === 'account_registered') {
+    return { label: 'Pending', tone: 'pending' }
+  }
+  if (item.type === 'account_verification') {
+    return /approved/i.test(item.title)
+      ? { label: 'Approved', tone: 'open' }
+      : { label: 'Rejected', tone: 'rejected' }
+  }
+  return null
 }
 
 function BellIcon({ className = '' }: { className?: string }) {
@@ -31,6 +62,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<ApiNotificationItem[]>([])
   const [unread, setUnread] = useState(0)
+  const [statusSummary, setStatusSummary] = useState<ApiNotificationStatusSummary | null>(null)
   const [error, setError] = useState('')
   const alive = useRef(true)
   const userId = user?.id || ''
@@ -43,6 +75,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
       if (!alive.current) return
       setItems(result.notifications || [])
       setUnread(Number(result.unreadCount || 0))
+      setStatusSummary(result.ticketStatusSummary || null)
       setError('')
     } catch {
       if (!alive.current) return
@@ -55,6 +88,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
     setOpen(false)
     setItems([])
     setUnread(0)
+    setStatusSummary(null)
     setError('')
     if (!userId) return
     void refresh()
@@ -106,6 +140,11 @@ export function NotificationBell({ variant }: NotificationBellProps) {
     if (item.link) navigate(item.link)
   }
 
+  const openStatusFilter = (status: 'pending' | 'open' | 'closed') => {
+    setOpen(false)
+    navigate(`/tickets?status=${status}`)
+  }
+
   const markAll = async () => {
     setItems((current) => current.map((entry) => ({ ...entry, read: true })))
     setUnread(0)
@@ -117,6 +156,13 @@ export function NotificationBell({ variant }: NotificationBellProps) {
   }
 
   const isClient = variant === 'client'
+  const pendingCount = isClient ? Number(statusSummary?.pending || 0) : 0
+  const labelParts = [
+    unread > 0 ? `${unread} unread` : '',
+    pendingCount > 0 ? `${pendingCount} pending` : '',
+  ].filter(Boolean)
+  const bellLabel = labelParts.length ? `Notifications (${labelParts.join(' · ')})` : 'Notifications'
+
   const buttonClass = isClient
     ? 'relative grid h-10 w-10 place-items-center rounded-full text-white/90 transition hover:bg-white/15 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/60'
     : 'relative grid h-10 w-10 place-items-center rounded-full text-ink-600 transition hover:bg-paper hover:text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:text-ink-800'
@@ -128,16 +174,30 @@ export function NotificationBell({ variant }: NotificationBellProps) {
         type="button"
         onClick={toggle}
         className={buttonClass}
-        aria-label={unread > 0 ? `Notifications (${unread} unread)` : 'Notifications'}
-        title="Notifications"
+        aria-label={bellLabel}
+        title={bellLabel}
         aria-expanded={open}
       >
         <BellIcon className="h-5 w-5" />
         {unread > 0 ? (
+          <>
+            <span
+              className={`absolute right-0.5 top-0.5 flex min-w-[1.15rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-[1.15rem] text-white ring-2 ${badgeRing}`}
+            >
+              {unread > 99 ? '99+' : unread}
+            </span>
+            {pendingCount > 0 ? (
+              <span
+                className={`absolute bottom-1 right-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ${badgeRing}`}
+                aria-hidden="true"
+              />
+            ) : null}
+          </>
+        ) : pendingCount > 0 ? (
           <span
-            className={`absolute right-0.5 top-0.5 flex min-w-[1.15rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-[1.15rem] text-white ring-2 ${badgeRing}`}
+            className={`absolute right-0.5 top-0.5 flex min-w-[1.15rem] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-[1.15rem] text-white ring-2 ${badgeRing}`}
           >
-            {unread > 99 ? '99+' : unread}
+            {pendingCount > 99 ? '99+' : pendingCount}
           </span>
         ) : null}
       </button>
@@ -148,7 +208,13 @@ export function NotificationBell({ variant }: NotificationBellProps) {
             <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ink-800">Notifications</p>
-                <p className="text-xs text-ink-500">{unread > 0 ? `${unread} unread` : 'You are all caught up'}</p>
+                <p className="text-xs text-ink-500">
+                  {unread > 0
+                    ? `${unread} unread${pendingCount > 0 ? ` · ${pendingCount} pending` : ''}`
+                    : pendingCount > 0
+                      ? `${pendingCount} pending ticket${pendingCount === 1 ? '' : 's'}`
+                      : 'You are all caught up'}
+                </p>
               </div>
               <button
                 type="button"
@@ -159,6 +225,36 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                 Mark all as read
               </button>
             </div>
+            {isClient && statusSummary && statusSummary.total > 0 ? (
+              <div className="border-b border-line bg-paper/60 px-4 py-2.5">
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-500">
+                  Your ticket status
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openStatusFilter('pending')}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.pending}`}
+                  >
+                    Pending ({statusSummary.pending})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStatusFilter('open')}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.open}`}
+                  >
+                    Open ({statusSummary.open})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStatusFilter('closed')}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.closed}`}
+                  >
+                    Closed ({statusSummary.closed})
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <div className="min-h-0 flex-1 overflow-y-auto">
               {error ? <p className="px-4 py-6 text-center text-sm text-ink-500">{error}</p> : null}
               {!error && items.length === 0 ? (
@@ -168,36 +264,57 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                   <p className="mt-1 text-xs text-ink-500">Ticket updates and SLA alerts will appear here.</p>
                 </div>
               ) : null}
-              {items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => void openItem(item)}
-                  className={`flex w-full gap-3 border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
-                    item.read ? 'bg-surface' : 'bg-brand-50/60'
-                  }`}
-                >
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read ? 'bg-transparent' : 'bg-brand-500'}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-start justify-between gap-2">
-                      <span className={`text-sm leading-snug ${item.read ? 'font-medium text-ink-700' : 'font-semibold text-ink-800'}`}>
-                        {item.title}
+              {items.map((item) => {
+                const badge = notificationStatusBadge(item)
+                const dotClass = item.read
+                  ? 'bg-transparent'
+                  : badge?.tone === 'pending'
+                    ? 'bg-amber-500'
+                    : badge?.tone === 'rejected'
+                      ? 'bg-rose-500'
+                      : 'bg-brand-500'
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void openItem(item)}
+                    className={`flex w-full gap-3 border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
+                      item.read ? 'bg-surface' : 'bg-brand-50/60'
+                    }`}
+                  >
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-2">
+                        <span className={`text-sm leading-snug ${item.read ? 'font-medium text-ink-700' : 'font-semibold text-ink-800'}`}>
+                          {item.title}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-ink-500" title={formatDate(item.createdAt)}>
+                          {relativeTime(item.createdAt)}
+                        </span>
                       </span>
-                      <span className="shrink-0 text-[11px] text-ink-500" title={formatDate(item.createdAt)}>
-                        {relativeTime(item.createdAt)}
-                      </span>
+                      {item.body ? (
+                        <span className="mt-0.5 block text-xs leading-relaxed text-ink-600">{item.body}</span>
+                      ) : null}
+                      {item.ticketNumber || badge ? (
+                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {item.ticketNumber ? (
+                            <span className="text-[11px] font-medium text-brand-600 dark:text-brand-300">
+                              Ticket #{item.ticketNumber}
+                            </span>
+                          ) : null}
+                          {badge ? (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${badgeToneClass[badge.tone]}`}
+                            >
+                              {badge.label}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
                     </span>
-                    {item.body ? (
-                      <span className="mt-0.5 block text-xs leading-relaxed text-ink-600">{item.body}</span>
-                    ) : null}
-                    {item.ticketNumber ? (
-                      <span className="mt-1 block text-[11px] font-medium text-brand-600 dark:text-brand-300">
-                        Ticket #{item.ticketNumber}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              ))}
+                  </button>
+                )
+              })}
             </div>
           </div>
         </>
