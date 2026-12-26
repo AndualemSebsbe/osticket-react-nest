@@ -1,16 +1,16 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../../context/AuthContext'
-import { useLogo } from '../../hooks/useLogo'
-import { useDb } from '../../hooks/useDb'
-import { hydratePublicBrandingFromApi } from '../../lib/store'
-import { isAdminRole, isStaffRole } from '../../lib/roles'
-import { ThemeToggle } from '../../components/ThemeToggle'
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
+import { useLogo } from "../../hooks/useLogo";
+import { useDb } from "../../hooks/useDb";
+import { hydratePublicBrandingFromApi } from "../../lib/store";
+import { isAdminRole, isStaffRole } from "../../lib/roles";
+import { ThemeToggle } from "../../components/ThemeToggle";
 
 function maskIdentifier(value: string) {
-  const at = value.indexOf('@')
-  if (at > 0) return value[0] + '***' + value.slice(at)
-  return value.length > 2 ? value[0] + '***' + value.slice(-1) : '***'
+  const at = value.indexOf("@");
+  if (at > 0) return value[0] + "***" + value.slice(at);
+  return value.length > 2 ? value[0] + "***" + value.slice(-1) : "***";
 }
 
 function DefaultAgentBadge() {
@@ -26,11 +26,36 @@ function DefaultAgentBadge() {
           className="relative w-12 h-12 text-white drop-shadow"
         >
           {/* Radiant rays above */}
-          <path d="M32 6V11" stroke="#FDE047" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M22 9L25 13.5" stroke="#FDE047" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M42 9L39 13.5" stroke="#FDE047" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M14 16L18.5 19.5" stroke="#FDE047" strokeWidth="2" strokeLinecap="round" />
-          <path d="M50 16L45.5 19.5" stroke="#FDE047" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M32 6V11"
+            stroke="#FDE047"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M22 9L25 13.5"
+            stroke="#FDE047"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M42 9L39 13.5"
+            stroke="#FDE047"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14 16L18.5 19.5"
+            stroke="#FDE047"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M50 16L45.5 19.5"
+            stroke="#FDE047"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
 
           {/* Central Shield */}
           <path
@@ -69,80 +94,96 @@ function DefaultAgentBadge() {
         </svg>
       </div>
     </div>
-  )
+  );
 }
 
 export function StaffLoginPage() {
-  const { login, user, ready } = useAuth()
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const staffLogoUrl = useLogo('staff')
-  const backdropUrl = useLogo('backdrop')
-  const db = useDb()
+  const { login, user, ready } = useAuth();
+  const navigate = useNavigate();
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const staffLogoUrl = useLogo("staff");
+  const backdropUrl = useLogo("backdrop");
+  const db = useDb();
 
   // Interactive mouse parallax state
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [mouse, setMouse] = useState({ x: 0, y: 0, percentX: 50, percentY: 50 })
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [mouse, setMouse] = useState({
+    x: 0,
+    y: 0,
+    percentX: 50,
+    percentY: 50,
+  });
 
   useEffect(() => {
     // Ensure branding is loaded fresh on login mount
-    void hydratePublicBrandingFromApi()
-  }, [])
+    void hydratePublicBrandingFromApi();
+  }, []);
 
   useEffect(() => {
-    if (!ready || !user || !isStaffRole(user.role)) return
-    navigate(isAdminRole(user.role) ? '/scp/admin' : '/scp', { replace: true })
-  }, [navigate, ready, user])
+    if (!ready || !user || !isStaffRole(user.role)) return;
+    navigate(isAdminRole(user.role) ? "/scp/admin" : "/scp", { replace: true });
+  }, [navigate, ready, user]);
 
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    const rect = containerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const width = rect.width
-    const height = rect.height
-    const clientX = e.clientX - rect.left
-    const clientY = e.clientY - rect.top
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = rect.width;
+    const height = rect.height;
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
 
     // Normalized from -1 to 1
-    const x = ((clientX / width) - 0.5) * 2
-    const y = ((clientY / height) - 0.5) * 2
+    const x = (clientX / width - 0.5) * 2;
+    const y = (clientY / height - 0.5) * 2;
 
     // Percentage coordinates (0% to 100%) for spotlight
-    const percentX = (clientX / width) * 100
-    const percentY = (clientY / height) * 100
+    const percentX = (clientX / width) * 100;
+    const percentY = (clientY / height) * 100;
 
-    setMouse({ x, y, percentX, percentY })
+    setMouse({ x, y, percentX, percentY });
   }
 
   function handleMouseLeave() {
-    setMouse({ x: 0, y: 0, percentX: 50, percentY: 50 })
+    setMouse({ x: 0, y: 0, percentX: 50, percentY: 50 });
   }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const identifier = String(form.get('email') || '').trim()
-    const password = String(form.get('password') || '')
-    console.info('[staff-login/ui] submit', { identifier: maskIdentifier(identifier), passwordProvided: Boolean(password) })
-    setSubmitting(true)
-    setError('')
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const identifier = String(form.get("email") || "").trim();
+    const password = String(form.get("password") || "");
+    console.info("[staff-login/ui] submit", {
+      identifier: maskIdentifier(identifier),
+      passwordProvided: Boolean(password),
+    });
+    setSubmitting(true);
+    setError("");
     try {
-      const result = await login(identifier, password)
+      const result = await login(identifier, password);
       if (!result.user) {
-        const message = result.error || 'Staff sign-in failed. Please check your credentials.'
-        console.error('[staff-login/ui] sign-in returned an error', message)
-        setError(message)
-        return
+        const message =
+          result.error ||
+          "Staff sign-in failed. Please check your credentials.";
+        console.error("[staff-login/ui] sign-in returned an error", message);
+        setError(message);
+        return;
       }
-      console.info('[staff-login/ui] sign-in complete', { userId: result.user.id, role: result.user.role })
-      navigate(isAdminRole(result.user.role) ? '/scp/admin' : '/scp', { replace: true })
+      console.info("[staff-login/ui] sign-in complete", {
+        userId: result.user.id,
+        role: result.user.role,
+      });
+      navigate(isAdminRole(result.user.role) ? "/scp/admin" : "/scp", {
+        replace: true,
+      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Staff sign-in failed.'
-      console.error('[staff-login/ui] submit handler threw', err)
-      setError(message)
+      const message =
+        err instanceof Error ? err.message : "Staff sign-in failed.";
+      console.error("[staff-login/ui] submit handler threw", err);
+      setError(message);
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
   }
 
@@ -161,7 +202,6 @@ export function StaffLoginPage() {
           Prominently displays any uploaded backdrop with interactive parallax & lighting
           ========================================================================= */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        
         {/* Layer 0: Ambient Base Gradient */}
         <div className="absolute inset-0 bg-gradient-to-tr from-slate-200 via-slate-100 to-slate-200 dark:from-[#050811] dark:via-[#091122] dark:to-[#050811]" />
 
@@ -193,7 +233,7 @@ export function StaffLoginPage() {
               className="absolute inset-0 transition-opacity duration-300"
               style={{
                 background: `radial-gradient(circle 650px at ${mouse.percentX}% ${mouse.percentY}%, rgba(255, 255, 255, 0.22), transparent 70%)`,
-                mixBlendMode: 'overlay',
+                mixBlendMode: "overlay",
               }}
             />
           </>
@@ -215,7 +255,7 @@ export function StaffLoginPage() {
           className="absolute inset-0 opacity-[0.035] dark:opacity-[0.06]"
           style={{
             backgroundImage: `radial-gradient(currentColor 1.5px, transparent 1.5px)`,
-            backgroundSize: '28px 28px',
+            backgroundSize: "28px 28px",
           }}
         />
       </div>
@@ -231,7 +271,6 @@ export function StaffLoginPage() {
       >
         {/* Left Side: Brand Panel */}
         <div className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#004ce6] via-[#0057ff] to-[#0038b3] dark:from-[#002f8c] dark:via-[#003db3] dark:to-[#001f5c] p-8 sm:p-10 text-white min-h-[22rem] md:min-h-[32rem]">
-          
           {/* Subtle curved wave background patterns */}
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             <svg
@@ -267,7 +306,7 @@ export function StaffLoginPage() {
             {staffLogoUrl ? (
               <img
                 src={staffLogoUrl}
-                alt={db.settings.helpdeskName || 'osTicket'}
+                alt={db.settings.helpdeskName || "osTicket"}
                 className="h-14 w-auto max-w-[13rem] object-contain drop-shadow-md"
               />
             ) : (
@@ -288,7 +327,7 @@ export function StaffLoginPage() {
           {/* Bottom subtle copyright / system info */}
           <div className="relative z-10 pt-6">
             <span className="text-xs text-blue-200/70 font-medium">
-              {db.settings.helpdeskName || 'osTicket'} Support System
+              {db.settings.helpdeskName || "osTicket"} Support System
             </span>
           </div>
         </div>
@@ -310,7 +349,7 @@ export function StaffLoginPage() {
               {/* Email / Username field */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Email or username <span className="text-rose-500">*</span>
+                  Email <span className="text-rose-500">*</span>
                 </label>
                 <input
                   required
@@ -331,7 +370,7 @@ export function StaffLoginPage() {
                   <input
                     required
                     name="password"
-                    type={showPassword ? 'text' : 'password'}
+                    type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     placeholder="••••••••••••"
                     className="w-full rounded-xl bg-blue-50/60 dark:bg-slate-800/80 border border-blue-100/80 dark:border-slate-700 px-4 py-3 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition shadow-inner"
@@ -341,16 +380,43 @@ export function StaffLoginPage() {
                     onClick={() => setShowPassword(!showPassword)}
                     tabIndex={-1}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
                   >
                     {showPassword ? (
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                          d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"
+                        />
                       </svg>
                     ) : (
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                          d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                          d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                        />
                       </svg>
                     )}
                   </button>
@@ -363,7 +429,7 @@ export function StaffLoginPage() {
                 disabled={submitting}
                 className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold py-3 text-sm shadow-md shadow-blue-500/25 transition disabled:opacity-60 cursor-pointer"
               >
-                {submitting ? 'Signing in…' : 'Sign in'}
+                {submitting ? "Signing in…" : "Sign in"}
               </button>
             </form>
 
@@ -393,8 +459,7 @@ export function StaffLoginPage() {
             </div>
           </div>
         </div>
-
       </div>
     </div>
-  )
+  );
 }
