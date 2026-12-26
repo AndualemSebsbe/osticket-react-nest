@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -447,11 +448,16 @@ export function AdminRolesPage() {
               />
             </Field>
             <Field label="Status">
-              <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)} className={`${inputClass} sm:w-40`}>
-                <option value="all">All roles</option>
-                <option value="active">Active</option>
-                <option value="disabled">Disabled</option>
-              </select>
+              <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
+                <SelectTrigger className={`${inputClass} sm:w-40`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All roles</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="disabled">Disabled</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
           </div>
           <p className="text-sm text-ink-500">

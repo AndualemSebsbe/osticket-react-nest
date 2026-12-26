@@ -18,6 +18,7 @@ import { RichTextEditor } from "../components/RichTextEditor";
 import { createTicket, hydrateSingleApiTicket, upsertRecord } from "../lib/store";
 import { relativeTime } from "../lib/format";
 import { inputClass } from "../components/ui";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import type { Priority } from "../types";
 
 type WizardPath = "none" | "solve" | "ticket" | "status" | "contact";
@@ -1161,18 +1162,22 @@ export function HomePage() {
                         <label className="block text-xs font-bold uppercase tracking-wider text-ink-600 mb-1">
                           Branch / Location
                         </label>
-                        <select
-                          value={ticketBranchId}
-                          onChange={(e) => setTicketBranchId(e.target.value)}
-                          className={inputClass}
+                        <Select
+                          value={ticketBranchId || "__none__"}
+                          onValueChange={(value) => setTicketBranchId(value === "__none__" ? "" : value)}
                         >
-                          <option value="">Select branch...</option>
-                          {dbBranches.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger aria-label="Branch / Location">
+                            <SelectValue placeholder="Select branch..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">Select branch...</SelectItem>
+                            {dbBranches.map((b) => (
+                              <SelectItem key={b.id} value={b.id}>
+                                {b.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                     )}
                   </div>

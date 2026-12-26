@@ -1,12 +1,20 @@
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu'
 import { ticketsForUser } from '../lib/store'
 import { useDb } from '../hooks/useDb'
 import { useLogo } from '../hooks/useLogo'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `min-h-11 rounded-lg px-3 py-2 text-sm font-medium transition ${
@@ -17,25 +25,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const db = useDb()
   const location = useLocation()
-  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false)
-  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const handleAvatarClick = (e: React.MouseEvent) => {
-    e.preventDefault()
-    if (clickTimer.current) {
-      clearTimeout(clickTimer.current)
-      clickTimer.current = null
-      setAvatarMenuOpen(false)
-      navigate('/profile')
-    } else {
-      clickTimer.current = setTimeout(() => {
-        clickTimer.current = null
-        setAvatarMenuOpen((v) => !v)
-      }, 220)
-    }
-  }
   const count = useMemo(() => (user?.role === 'client' ? ticketsForUser(user.id).length : 0), [user, db])
   const isClient = user?.role === 'client'
   const clientLogoUrl = useLogo('client')
@@ -46,7 +36,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper text-ink-800">
-      <header className="sticky top-0 z-40 bg-brand-700 pt-[env(safe-area-inset-top)] text-white">
+      <header className="fixed inset-x-0 top-0 z-40 bg-brand-700 pt-[env(safe-area-inset-top)] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <NavLink to="/" className="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
@@ -61,7 +51,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
             )}
             <span className="truncate">
               {db.settings.helpdeskName || 'IT Ticket Management System'}
-              <span className="hidden text-blue-100 sm:inline"> · {db.settings.companyName}</span>
+              {/* <span className="hidden text-blue-100 sm:inline"> · {db.settings.companyName}</span> */}
             </span>
             </NavLink>
           </div>
@@ -108,53 +98,41 @@ export function ClientLayout({ children }: { children: ReactNode }) {
             </button>
             <div className="hidden items-center gap-3 md:flex">
             {isClient ? (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={handleAvatarClick}
-                  className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-white/60 focus:outline-none"
-                  aria-label="Account menu"
-                  title="Click for menu, double-click to open profile"
-                  aria-expanded={avatarMenuOpen}
-                >
-                  <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
-                </button>
-                {avatarMenuOpen ? (
-                  <>
-                    {/* backdrop */}
-                    <div className="fixed inset-0 z-10" onClick={() => setAvatarMenuOpen(false)} />
-                    {/* dropdown panel */}
-                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 text-ink-800 shadow-lg">
-                      <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-                        <UserAvatar name={user.name} avatar={user.avatar} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink-800">{user.name}</p>
-                          <p className="truncate text-xs text-ink-500">{user.email}</p>
-                        </div>
-                      </div>
-                      <NavLink
-                        to="/profile"
-                        onClick={() => setAvatarMenuOpen(false)}
-                        className="flex items-center px-4 py-2 text-sm text-ink-700 hover:bg-paper"
-                      >
-                        My profile
-                      </NavLink>
-                      <div className="mt-1 border-t border-line pt-1">
-                        <button
-                          type="button"
-                          className="flex w-full items-center px-4 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20"
-                          onClick={() => {
-                            setAvatarMenuOpen(false)
-                            logout()
-                          }}
-                        >
-                          Sign out
-                        </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-white/60 focus:outline-none"
+                    aria-label="Account menu"
+                  >
+                    <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel className="font-normal">
+                    <div className="flex items-center gap-3">
+                      <UserAvatar name={user.name} avatar={user.avatar} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink-800">{user.name}</p>
+                        <p className="truncate text-xs text-ink-500">{user.email}</p>
                       </div>
                     </div>
-                  </>
-                ) : null}
-              </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <NavLink to="/profile" className="cursor-pointer">
+                      My profile
+                    </NavLink>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-rose-600 focus:bg-rose-50 focus:text-rose-600 dark:focus:bg-rose-950/20"
+                    onSelect={() => logout()}
+                  >
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : (
               <>
                 <NavLink to="/login" className="text-blue-100 hover:text-white">
@@ -218,9 +196,10 @@ export function ClientLayout({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
       </header>
+      <div className="h-[calc(env(safe-area-inset-top)+4rem)] shrink-0" aria-hidden="true" />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">{children}</main>
       <footer className="border-t border-line bg-surface px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-sm text-ink-600">
-        Powered by Ethiopian Customs Commission Develpoed by Customs Technology Development Directorate · Ctrl/⌘ K to search 
+        Powered by Ethiopian Customs Commission · Develpoed by Customs Technology Development Directorate · Ctrl/⌘ K to search 
       </footer>
     </div>
   )

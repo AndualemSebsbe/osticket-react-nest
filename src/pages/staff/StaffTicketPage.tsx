@@ -5,6 +5,13 @@ import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { EmptyState, TicketThread } from '../../components/TicketThread'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { btnGhost, btnPrimary, inputClass} from '../../components/ui'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select'
 import { useAuth } from '../../context/AuthContext'
 import { useDialogs } from '../../context/DialogContext'
 import { useAgents } from '../../hooks/useAgents'
@@ -678,11 +685,17 @@ export function StaffTicketPage() {
               ) : null}
             </div>
             <label className="mt-3 block text-sm font-medium">From email
-              <select name="fromEmail" className={inputClass + ' mt-1'} defaultValue={fromEmailDefault}>
-                {fromEmailOptions.map((option) => (
-                  <option key={option.email} value={option.email}>{option.label}</option>
-                ))}
-              </select>
+              <Select name="fromEmail" defaultValue={current.fromEmail || db.settings.defaultFromEmail}>
+                <SelectTrigger className={inputClass + ' mt-1'}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={db.settings.defaultFromEmail}>{db.settings.defaultFromEmail} (default)</SelectItem>
+                  {db.emails.filter((mail) => mail.active && mail.email !== db.settings.defaultFromEmail).map((mail) => (
+                    <SelectItem key={mail.id} value={mail.email}>{mail.name} &lt;{mail.email}&gt;</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <fieldset className="mt-3 rounded-xl border border-line p-3">
               <legend className="px-1 text-sm font-medium">Email recipients</legend>
@@ -734,11 +747,22 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
               Ticket branch
-              <select className={inputClass + ' mt-1'} value={current.branchId || ''} disabled={branchSaving} onChange={(event) => void onBranchChange(event.target.value)}>
-                <option value="">No branch</option>
-                {current.branchId && !branches.some((branch) => branch.id === current.branchId) ? <option value={current.branchId}>{current.branchName || `Branch ${current.branchId}`} (inactive)</option> : null}
-                {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-              </select>
+              <Select
+                value={current.branchId || '__none__'}
+                disabled={branchSaving}
+                onValueChange={(value) => void onBranchChange(value === '__none__' ? '' : value)}
+              >
+                <SelectTrigger className={inputClass + ' mt-1'}>
+                  <SelectValue placeholder="No branch" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No branch</SelectItem>
+                  {current.branchId && !branches.some((branch) => branch.id === current.branchId) ? (
+                    <SelectItem value={current.branchId}>{current.branchName || `Branch ${current.branchId}`} (inactive)</SelectItem>
+                  ) : null}
+                  {branches.map((branch) => <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
               {branchSaving ? <span className="mt-1 block text-xs text-ink-400">Saving branch…</span> : null}
             </label>
             ) : null}
@@ -750,22 +774,26 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
               Assign
-              <select
-                className={inputClass + " mt-1"}
-                value={current.assigneeId ?? ''}
+              <Select
+                value={current.assigneeId || '__none__'}
                 disabled={assigneeSaving}
-                onChange={(e) => void onAssigneeChange(e.target.value)}
+                onValueChange={(value) => void onAssigneeChange(value === '__none__' ? '' : value)}
               >
-                <option value="">Unassigned</option>
-                {current.assigneeId && !agents.some((agent) => agent.id === current.assigneeId) ? (
-                  <option value={current.assigneeId}>{currentAssignee?.name || current.assigneeId} (current)</option>
-                ) : null}
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue placeholder="Unassigned" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Unassigned</SelectItem>
+                  {current.assigneeId && !agents.some((agent) => agent.id === current.assigneeId) ? (
+                    <SelectItem value={current.assigneeId}>{currentAssignee?.name || current.assigneeId} (current)</SelectItem>
+                  ) : null}
+                  {agents.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {assigneeSaving ? <span className="mt-1 block text-xs text-ink-400">Saving assignee…</span> : null}
             </label>
             ) : (
@@ -777,53 +805,70 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Transfer to department
-              <select
-                className={inputClass + " mt-1"}
+              <Select
                 value={current.deptId}
                 disabled={deptSaving}
-                onChange={(e) => void onDepartmentChange(e.target.value)}
+                onValueChange={(value) => void onDepartmentChange(value)}
               >
-                {current.deptId && !departments.some((department) => department.id === current.deptId) ? (
-                  <option value={current.deptId}>{currentDepartment?.name || current.deptId} (current)</option>
-                ) : null}
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {current.deptId && !departments.some((department) => department.id === current.deptId) ? (
+                    <SelectItem value={current.deptId}>{currentDepartment?.name || current.deptId} (current)</SelectItem>
+                  ) : null}
+                  {departments.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {deptSaving ? <span className="mt-1 block text-xs text-ink-400">Saving department…</span> : null}
             </label>
             ) : null}
             <label className="mt-3 block text-sm font-medium text-ink-400">
               Status
-              <select
-                className={inputClass + " mt-1"}
+              <Select
                 value={currentStatusValue}
                 disabled={statusSaving}
-                onChange={(e) => void onStatusChange(e.target.value)}
+                onValueChange={(value) => void onStatusChange(value)}
               >
-                {!selectedStatus ? <option value={currentStatusValue}>{current.statusName || current.status}</option> : null}
-                {statusChoices.map((status) => (
-                  <option key={status.id} value={status.id}>{status.name}</option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {!selectedStatus ? <SelectItem value={currentStatusValue}>{current.statusName || current.status}</SelectItem> : null}
+                  {statusChoices.map((status) => (
+                    <SelectItem key={status.id} value={status.id}>{status.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {statusSaving ? <span className="mt-1 block text-xs text-ink-400">Saving status…</span> : null}
             </label>
             {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Help topic
-              <select className={inputClass + " mt-1"} value={selectedTopic?.id || current.topicId || ''} onChange={(e) => {
-                const topic = ticketOptions.topics.find((item) => item.id === e.target.value)
-                if (topic) void runAction(() => updateTicket(current.id, { topicId: topic.id, topicName: topic.name }, actor), 'Could not update the ticket topic.')
-              }}>
-                {current.topicId && !selectedTopic ? <option value={current.topicId}>{currentTopicName || current.topicId} (current)</option> : null}
-                {ticketOptions.topics.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={selectedTopic?.id || current.topicId || '__none__'}
+                onValueChange={(value) => {
+                  if (value === '__none__') return
+                  const topic = ticketOptions.topics.find((item) => item.id === value)
+                  if (topic) void runAction(() => updateTicket(current.id, { topicId: topic.id, topicName: topic.name }, actor), 'Could not update the ticket topic.')
+                }}
+              >
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue placeholder="Select topic" />
+                </SelectTrigger>
+                <SelectContent>
+                  {current.topicId && !selectedTopic ? <SelectItem value={current.topicId}>{currentTopicName || current.topicId} (current)</SelectItem> : null}
+                  {ticketOptions.topics.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             ) : (
               <div className="mt-3">
@@ -834,22 +879,26 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               SLA plan
-              <select
-                className={inputClass + " mt-1"}
-                value={current.slaId && current.slaId !== '0' ? current.slaId : ''}
+              <Select
+                value={current.slaId && current.slaId !== '0' ? current.slaId : '__none__'}
                 disabled={slaSaving}
-                onChange={(e) => void onSlaChange(e.target.value)}
+                onValueChange={(value) => void onSlaChange(value === '__none__' ? '' : value)}
               >
-                <option value="">No SLA</option>
-                {current.slaId && current.slaId !== '0' && !ticketOptions.slas.some((sla) => sla.id === current.slaId) ? (
-                  <option value={current.slaId}>{current.slaName || `SLA #${current.slaId}`} (current)</option>
-                ) : null}
-                {ticketOptions.slas.map((sla) => (
-                  <option key={sla.id} value={sla.id}>
-                    {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue placeholder="No SLA" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No SLA</SelectItem>
+                  {current.slaId && current.slaId !== '0' && !ticketOptions.slas.some((sla) => sla.id === current.slaId) ? (
+                    <SelectItem value={current.slaId}>{current.slaName || `SLA #${current.slaId}`} (current)</SelectItem>
+                  ) : null}
+                  {ticketOptions.slas.map((sla) => (
+                    <SelectItem key={sla.id} value={sla.id}>
+                      {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {slaSaving ? <span className="mt-1 block text-xs text-ink-400">Saving SLA…</span> : null}
             </label>
             ) : (
@@ -898,19 +947,23 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Priority
-              <select
-                className={inputClass + " mt-1"}
+              <Select
                 value={current.priority}
                 disabled={prioritySaving}
-                onChange={(e) => void onPriorityChange(e.target.value as typeof current.priority)}
+                onValueChange={(value) => void onPriorityChange(value as typeof current.priority)}
               >
-                {!ticketOptions.priorities.includes(current.priority) ? <option value={current.priority}>{current.priority}</option> : null}
-                {ticketOptions.priorities.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass + " mt-1"}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {!ticketOptions.priorities.includes(current.priority) ? <SelectItem value={current.priority}>{current.priority}</SelectItem> : null}
+                  {ticketOptions.priorities.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {prioritySaving ? <span className="mt-1 block text-xs text-ink-400">Saving priority…</span> : null}
             </label>
             ) : (

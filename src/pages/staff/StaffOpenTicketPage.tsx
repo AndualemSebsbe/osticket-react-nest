@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Paperclip, Upload, X } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Field, inputClass } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { RichTextEditor } from '../../components/RichTextEditor'
 import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
@@ -40,6 +41,8 @@ export function StaffOpenTicketPage() {
   const [clientsLoading, setClientsLoading] = useState(true)
   const [clientsError, setClientsError] = useState('')
   const [slaId, setSlaId] = useState('')
+  const [assigneeId, setAssigneeId] = useState(user?.id || '')
+  const [priority, setPriority] = useState<Priority>(db.settings.defaultPriority)
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
   const [ticketDetailsFields, setTicketDetailsFields] = useState<ApiHelpTopicFormField[]>([])
   const [subject, setSubject] = useState('')
@@ -236,8 +239,12 @@ export function StaffOpenTicketPage() {
       return
     }
     const form = new FormData(e.currentTarget)
-    const assigneeId = String(form.get('assigneeId') || '')
-    if (!canAssignOthers && assigneeId && assigneeId !== user.id) {
+    const selectedAssigneeId = assigneeId
+    if (!topicId) {
+      setError('Please select a help topic.')
+      return
+    }
+    if (!canAssignOthers && selectedAssigneeId && selectedAssigneeId !== user.id) {
       setError('Agents can only assign tickets to themselves.')
       return
     }
@@ -251,12 +258,12 @@ export function StaffOpenTicketPage() {
         employeeId: contactEmployeeId.trim(),
         branchId: contactBranchId,
         branchName: branches.find((branch) => branch.id === contactBranchId)?.name || '',
-        topicId: String(form.get('topicId')),
+        topicId,
         subject: subject.trim() || String(form.get('subject') || ''),
         body: body.trim() || String(form.get('body') || ''),
-        priority: String(form.get('priority')) as Priority,
+        priority,
         source: 'phone',
-        assigneeId: assigneeId || undefined,
+        assigneeId: selectedAssigneeId || undefined,
         slaId: slaId || undefined,
         fromEmail: String(form.get('fromEmail') || db.settings.defaultFromEmail),
         attachments,
@@ -331,79 +338,100 @@ export function StaffOpenTicketPage() {
             <input name="phone" className={inputClass} value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
           </Field>
           <Field label="Branch (office)">
-            <select name="branchId" className={inputClass} value={contactBranchId} onChange={(e) => setContactBranchId(e.target.value)}>
-              <option value="">(No branch)</option>
-              {contactBranchId && !branches.some((branch) => branch.id === contactBranchId) ? (
-                <option value={contactBranchId}>
-                  {(() => {
-                    const selected = myselfOption?.id === selectedUserId ? myselfOption : selectableClients.find((client) => client.id === selectedUserId)
-                    const name = (selected as { branchName?: string } | undefined)?.branchName
-                    return name ? `${name} (current)` : `Branch ${contactBranchId} (current)`
-                  })()}
-                </option>
-              ) : null}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            <Select value={contactBranchId || '__none__'} onValueChange={(v) => setContactBranchId(v === '__none__' ? '' : v)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="(No branch)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">(No branch)</SelectItem>
+                {contactBranchId && !branches.some((branch) => branch.id === contactBranchId) ? (
+                  <SelectItem value={contactBranchId}>
+                    {(() => {
+                      const selected = myselfOption?.id === selectedUserId ? myselfOption : selectableClients.find((client) => client.id === selectedUserId)
+                      const name = (selected as { branchName?: string } | undefined)?.branchName
+                      return name ? `${name} (current)` : `Branch ${contactBranchId} (current)`
+                    })()}
+                  </SelectItem>
+                ) : null}
+                {branches.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Employee ID">
             <input name="employeeId" className={inputClass} value={contactEmployeeId} onChange={(e) => setContactEmployeeId(e.target.value)} />
           </Field>
           <Field label="Help topic">
-            <select name="topicId" required className={inputClass} value={topicId} onChange={(e) => setTopicId(e.target.value)}>
-              <option value="" disabled>Select topic</option>
-              {topics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            <Select value={topicId || '__none__'} onValueChange={(v) => setTopicId(v === '__none__' ? '' : v)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="Select topic" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__" disabled>Select topic</SelectItem>
+                {topics.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Assign">
-            <select name="assigneeId" className={inputClass} defaultValue={user?.id || ''}>
-              <option value="">Unassigned</option>
-              {user ? (
-                <option value={user.id}>
-                  {user.name} (Myself)
-                </option>
-              ) : null}
-              {canAssignOthers
-                ? agents.filter((agent) => agent.id !== user?.id).map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name}
-                    </option>
-                  ))
-                : null}
-            </select>
+            <Select value={assigneeId || '__none__'} onValueChange={(v) => setAssigneeId(v === '__none__' ? '' : v)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="Unassigned" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Unassigned</SelectItem>
+                {canAssignOthers
+                  ? agents.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))
+                  : user
+                    ? (
+                      <SelectItem value={user.id}>
+                        {user.name} (Myself)
+                      </SelectItem>
+                    )
+                    : null}
+              </SelectContent>
+            </Select>
             {!canAssignOthers ? <p className="mt-1 text-xs text-ink-500">Agents can assign tickets only to themselves.</p> : null}
           </Field>
           <Field label="SLA plan">
-            <select
-              name="slaId"
-              className={inputClass}
-              value={slaId}
-              onChange={(e) => setSlaId(e.target.value)}
-            >
-              <option value="">Use help topic / department default</option>
-              {ticketOptions.slas.map((sla) => (
-                <option key={sla.id} value={sla.id}>
-                  {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
-                </option>
-              ))}
-            </select>
+            <Select value={slaId || '__none__'} onValueChange={(v) => setSlaId(v === '__none__' ? '' : v)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="Use help topic / department default" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Use help topic / department default</SelectItem>
+                {ticketOptions.slas.map((sla) => (
+                  <SelectItem key={sla.id} value={sla.id}>
+                    {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           {topic ? <p className="text-sm text-ink-600 sm:col-span-2">{topic.hint}</p> : null}
           <Field label="Priority">
-            <select name="priority" className={inputClass} defaultValue={db.settings.defaultPriority}>
-              {['low', 'normal', 'high', 'emergency'].map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
+            <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {['low', 'normal', 'high', 'emergency'].map((p) => (
+                  <SelectItem key={p} value={p}>
+                    {p}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label={subjectField?.label || "Subject"} className="sm:col-span-2">
             <input

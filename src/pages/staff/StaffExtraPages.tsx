@@ -5,6 +5,7 @@ import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
 import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
@@ -121,13 +122,17 @@ export function StaffTasksPage() {
     const form = new FormData(formElement)
     setBusy('create')
     try {
+      const norm = (v: FormDataEntryValue | null) => {
+        const s = String(v || '')
+        return s === '__none__' ? '' : s
+      }
       await createApiTask({
         title: String(form.get('title') || ''),
         description: String(form.get('description') || ''),
-        deptId: String(form.get('deptId') || ''),
-        assigneeId: String(form.get('assigneeId') || ''),
-        teamId: String(form.get('teamId') || ''),
-        ticketId: String(form.get('ticketId') || ''),
+        deptId: norm(form.get('deptId')),
+        assigneeId: norm(form.get('assigneeId')),
+        teamId: norm(form.get('teamId')),
+        ticketId: norm(form.get('ticketId')),
         dueAt: String(form.get('dueAt') || '') ? new Date(String(form.get('dueAt'))).toISOString() : '',
       }, files)
       formElement.reset()
@@ -226,35 +231,55 @@ export function StaffTasksPage() {
               <textarea name="description" required rows={4} className={inputClass} />
             </Field>
             <Field label="Department">
-              <select name="deptId" required className={inputClass}>
-                {(options?.departments || []).map((department) => (
-                  <option key={department.id} value={department.id}>{department.name}</option>
-                ))}
-              </select>
+              <Select name="deptId" required defaultValue={(options?.departments || [])[0]?.id || undefined}>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(options?.departments || []).map((department) => (
+                    <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Assignee">
-              <select name="assigneeId" className={inputClass}>
-                <option value="">Unassigned</option>
-                {(options?.staff || []).map((person) => (
-                  <option key={person.id} value={person.id}>{person.name}</option>
-                ))}
-              </select>
+              <Select name="assigneeId" defaultValue="__none__">
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Unassigned</SelectItem>
+                  {(options?.staff || []).map((person) => (
+                    <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Team">
-              <select name="teamId" className={inputClass}>
-                <option value="">No team</option>
-                {(options?.teams || []).map((team) => (
-                  <option key={team.id} value={team.id}>{team.name}</option>
-                ))}
-              </select>
+              <Select name="teamId" defaultValue="__none__">
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">No team</SelectItem>
+                  {(options?.teams || []).map((team) => (
+                    <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Linked ticket">
-              <select name="ticketId" className={inputClass}>
-                <option value="">None</option>
-                {(options?.tickets || []).map((ticket) => (
-                  <option key={ticket.id} value={ticket.id}>#{ticket.number} {ticket.subject}</option>
-                ))}
-              </select>
+              <Select name="ticketId" defaultValue="__none__">
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {(options?.tickets || []).map((ticket) => (
+                    <SelectItem key={ticket.id} value={ticket.id}>#{ticket.number} {ticket.subject}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Due">
               <input name="dueAt" type="datetime-local" className={inputClass} />
@@ -277,33 +302,53 @@ export function StaffTasksPage() {
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Search tasks" className={inputClass} />
-        <select value={departmentId} onChange={(e) => { setDepartmentId(e.target.value); setPage(1) }} className={inputClass}>
-          <option value="">All departments</option>
-          {(options?.departments || []).map((department) => (
-            <option key={department.id} value={department.id}>{department.name}</option>
-          ))}
-        </select>
-        <select value={assigneeId} onChange={(e) => { setAssigneeId(e.target.value); setPage(1) }} className={inputClass}>
-          <option value="">Anyone</option>
-          <option value="unassigned">Unassigned</option>
-          {(options?.staff || []).map((person) => (
-            <option key={person.id} value={person.id}>{person.name}</option>
-          ))}
-        </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value as NonNullable<ApiTaskQuery['sort']>)} className={inputClass}>
-          <option value="updated">Recently updated</option>
-          <option value="created">Recently created</option>
-          <option value="due">Due date</option>
-          <option value="number">Task number</option>
-          <option value="title">Title</option>
-          <option value="assignee">Assignee</option>
-          <option value="department">Department</option>
-          <option value="closed">Recently closed</option>
-        </select>
-        <select value={dir} onChange={(e) => setDir(e.target.value as 'asc' | 'desc')} className={inputClass}>
-          <option value="desc">Descending</option>
-          <option value="asc">Ascending</option>
-        </select>
+        <Select value={departmentId || "__all__"} onValueChange={(value) => { setDepartmentId(value === "__all__" ? "" : value); setPage(1) }}>
+          <SelectTrigger className={inputClass}>
+            <SelectValue placeholder="All departments" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">All departments</SelectItem>
+            {(options?.departments || []).map((department) => (
+              <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={assigneeId || "__all__"} onValueChange={(value) => { setAssigneeId(value === "__all__" ? "" : value); setPage(1) }}>
+          <SelectTrigger className={inputClass}>
+            <SelectValue placeholder="Anyone" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Anyone</SelectItem>
+            <SelectItem value="unassigned">Unassigned</SelectItem>
+            {(options?.staff || []).map((person) => (
+              <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={sort} onValueChange={(value) => setSort(value as NonNullable<ApiTaskQuery['sort']>)}>
+          <SelectTrigger className={inputClass}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="updated">Recently updated</SelectItem>
+            <SelectItem value="created">Recently created</SelectItem>
+            <SelectItem value="due">Due date</SelectItem>
+            <SelectItem value="number">Task number</SelectItem>
+            <SelectItem value="title">Title</SelectItem>
+            <SelectItem value="assignee">Assignee</SelectItem>
+            <SelectItem value="department">Department</SelectItem>
+            <SelectItem value="closed">Recently closed</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={dir} onValueChange={(value) => setDir(value as 'asc' | 'desc')}>
+          <SelectTrigger className={inputClass}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="desc">Descending</SelectItem>
+            <SelectItem value="asc">Ascending</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {loading ? <Card><p className="text-sm text-ink-600">Loading tasks...</p></Card> : null}
@@ -470,7 +515,8 @@ export function StaffUsersPage() {
     const token = accountSessionToken()
     if (!token) { setError('Staff session expired. Sign in again.'); return }
     try {
-      const result = await saveApiDirectoryUser({ name: String(form.get('name')), email: String(form.get('email')), phone: String(form.get('phone')), orgId: String(form.get('orgId')), org: String(form.get('org')) }, token)
+      const orgIdRaw = String(form.get('orgId') || '')
+      const result = await saveApiDirectoryUser({ name: String(form.get('name')), email: String(form.get('email')), phone: String(form.get('phone')), orgId: orgIdRaw === '__none__' ? '' : orgIdRaw, org: String(form.get('org')) }, token)
       upsertUser({ ...(result.user as any), password: '', active: true, role: 'client' })
       if ((result.user as any).orgId && (result.user as any).org) upsertRecord('organizations', { id: (result.user as any).orgId, name: (result.user as any).org, domain: '', phone: '', notes: '' })
       await refreshUsers()
@@ -564,14 +610,19 @@ export function StaffUsersPage() {
               <input name="phone" className={inputClass} />
             </Field>
             <Field label="Organization">
-              <select name="orgId" className={inputClass}>
-                <option value="">None</option>
-                {organizations.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
+              <Select name="orgId" defaultValue="__none__">
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {organizations.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Org label">
               <input name="org" className={inputClass} />
@@ -875,10 +926,11 @@ export function StaffKbManagePage() {
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const categoryIdRaw = String(form.get('categoryId') || '')
     const payload = {
       question: String(form.get('question')),
       answer: String(form.get('answer')),
-      categoryId: String(form.get('categoryId')),
+      categoryId: categoryIdRaw === '__none__' ? '' : categoryIdRaw,
       published: form.get('published') === 'on',
     }
     setSaving(true)
@@ -930,14 +982,19 @@ export function StaffKbManagePage() {
           <form key={editing?.id || 'new'} onSubmit={(event) => void onSave(event)} className="grid gap-4">
             {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
             <Field label="Category">
-              <select name="categoryId" required defaultValue={editing?.categoryId ?? ''} className={inputClass}>
-                <option value="">Select a category</option>
-                {db.categories.filter((c) => c.published !== false).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <Select name="categoryId" required defaultValue={editing?.categoryId || '__none__'}>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue placeholder="Select a category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Select a category</SelectItem>
+                  {db.categories.filter((c) => c.published !== false).map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Question">
               <input name="question" required defaultValue={editing?.question} className={inputClass} />
@@ -1111,10 +1168,11 @@ export function StaffCannedPage() {
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const deptIdRaw = String(form.get('deptId') || '')
     const payload = {
       title: String(form.get('title') || '').trim(),
       body: String(form.get('body') || '').trim(),
-      deptId: String(form.get('deptId') || '') || undefined,
+      deptId: (deptIdRaw === '__none__' ? '' : deptIdRaw) || undefined,
       ...(user?.role === 'superadmin' ? { sharedWithAll: form.get('sharedWithAll') === 'on' } : {}),
     }
     setSaving(true)
@@ -1203,14 +1261,19 @@ export function StaffCannedPage() {
               <input name="title" required defaultValue={editing?.title} className={inputClass} />
             </Field>
             <Field label="Department">
-              <select name="deptId" defaultValue={editing?.deptId ?? ''} className={inputClass}>
-                <option value="">All departments</option>
-                {db.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <Select name="deptId" defaultValue={editing?.deptId || '__none__'}>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue placeholder="All departments" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">All departments</SelectItem>
+                  {db.departments.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Body">
               <textarea name="body" required rows={5} defaultValue={editing?.body} className={inputClass} />
@@ -1730,7 +1793,8 @@ export function StaffUserPage() {
     const token = accountSessionToken()
     if (!token) return
     try {
-      const result = await saveApiDirectoryUser({ id, name: String(form.get('name')), email: String(form.get('email')), phone: String(form.get('phone')), org: String(form.get('org')), orgId: String(form.get('orgId')) }, token)
+      const orgIdRaw = String(form.get('orgId') || '')
+      const result = await saveApiDirectoryUser({ id, name: String(form.get('name')), email: String(form.get('email')), phone: String(form.get('phone')), org: String(form.get('org')), orgId: orgIdRaw === '__none__' ? '' : orgIdRaw }, token)
       upsertUser({ ...(result.user as any), password: '', active: true, role: 'client' })
       setSaved(true)
     } catch (err) { await alert(err instanceof Error ? err.message : 'Could not save user.') }
@@ -1808,14 +1872,19 @@ export function StaffUserPage() {
             {canViewOrgs ? (
               <>
                 <Field label="Organization">
-                  <select name="orgId" defaultValue={person?.orgId ?? ''} className={inputClass}>
-                    <option value="">None</option>
-                    {organizations.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name}
-                      </option>
-                    ))}
-                  </select>
+                  <Select name="orgId" defaultValue={person?.orgId || '__none__'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None</SelectItem>
+                      {organizations.map((o) => (
+                        <SelectItem key={o.id} value={o.id}>
+                          {o.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 {organizationError ? <p role="alert" className="text-rose-700">{organizationError}</p> : null}
                 <Field label="Org label">
@@ -2011,12 +2080,16 @@ export function StaffTaskPage() {
     if (!task) return
     const form = new FormData(e.currentTarget)
     const patch: Record<string, unknown> = {}
+    const norm = (v: FormDataEntryValue | null) => {
+      const s = String(v || '')
+      return s === '__none__' ? '' : s
+    }
     const title = String(form.get('title') || '').trim()
     const description = String(form.get('description') || '').trim()
-    const deptId = String(form.get('deptId') || '')
-    const assigneeId = String(form.get('assigneeId') || '')
-    const teamId = String(form.get('teamId') || '')
-    const ticketId = String(form.get('ticketId') || '')
+    const deptId = norm(form.get('deptId'))
+    const assigneeId = norm(form.get('assigneeId'))
+    const teamId = norm(form.get('teamId'))
+    const ticketId = norm(form.get('ticketId'))
     const dueValue = String(form.get('dueAt') || '')
     const dueAt = dueValue ? new Date(dueValue).toISOString() : ''
     if (title !== task.title) patch.title = title
@@ -2051,7 +2124,8 @@ export function StaffTaskPage() {
     const form = new FormData(formElement)
     const message = String(form.get('message') || '').trim()
     if (!message) return
-    const status = String(form.get('status') || '') as '' | 'open' | 'closed'
+    const statusRaw = String(form.get('status') || '')
+    const status = (statusRaw === '__none__' ? '' : statusRaw) as '' | 'open' | 'closed'
     setBusy('post')
     try {
       const result = await postApiTaskMessage(task.id, {
@@ -2175,47 +2249,67 @@ export function StaffTaskPage() {
                 <textarea name="description" defaultValue={task.description} required rows={6} disabled={!permissions.canEdit} className={inputClass} />
               </Field>
               <Field label="Department">
-                <select name="deptId" defaultValue={task.deptId} disabled={!permissions.canTransfer} className={inputClass}>
-                  {(options?.departments || []).some((department) => department.id === task.deptId) ? null : (
-                    <option value={task.deptId}>{task.departmentName || task.deptId}</option>
-                  )}
-                  {(options?.departments || []).map((department) => (
-                    <option key={department.id} value={department.id}>{department.name}</option>
-                  ))}
-                </select>
+                <Select name="deptId" defaultValue={task.deptId} disabled={!permissions.canTransfer}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(options?.departments || []).some((department) => department.id === task.deptId) ? null : (
+                      <SelectItem value={task.deptId}>{task.departmentName || task.deptId}</SelectItem>
+                    )}
+                    {(options?.departments || []).map((department) => (
+                      <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Assignee">
-                <select name="assigneeId" defaultValue={task.assigneeId} disabled={!permissions.canAssign} className={inputClass}>
-                  <option value="">Unassigned</option>
-                  {(options?.staff || []).some((person) => person.id === task.assigneeId) || !task.assigneeId ? null : (
-                    <option value={task.assigneeId}>{task.assigneeName || task.assigneeId}</option>
-                  )}
-                  {(options?.staff || []).map((person) => (
-                    <option key={person.id} value={person.id}>{person.name}</option>
-                  ))}
-                </select>
+                <Select name="assigneeId" defaultValue={task.assigneeId || '__none__'} disabled={!permissions.canAssign}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Unassigned</SelectItem>
+                    {(options?.staff || []).some((person) => person.id === task.assigneeId) || !task.assigneeId ? null : (
+                      <SelectItem value={task.assigneeId}>{task.assigneeName || task.assigneeId}</SelectItem>
+                    )}
+                    {(options?.staff || []).map((person) => (
+                      <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Team">
-                <select name="teamId" defaultValue={task.teamId} disabled={!permissions.canAssign} className={inputClass}>
-                  <option value="">No team</option>
-                  {(options?.teams || []).some((team) => team.id === task.teamId) || !task.teamId ? null : (
-                    <option value={task.teamId}>{task.teamName || task.teamId}</option>
-                  )}
-                  {(options?.teams || []).map((team) => (
-                    <option key={team.id} value={team.id}>{team.name}</option>
-                  ))}
-                </select>
+                <Select name="teamId" defaultValue={task.teamId || '__none__'} disabled={!permissions.canAssign}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No team</SelectItem>
+                    {(options?.teams || []).some((team) => team.id === task.teamId) || !task.teamId ? null : (
+                      <SelectItem value={task.teamId}>{task.teamName || task.teamId}</SelectItem>
+                    )}
+                    {(options?.teams || []).map((team) => (
+                      <SelectItem key={team.id} value={team.id}>{team.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Linked ticket">
-                <select name="ticketId" defaultValue={task.ticketId} disabled={!permissions.canEdit} className={inputClass}>
-                  <option value="">None</option>
-                  {(options?.tickets || []).some((ticket) => ticket.id === task.ticketId) || !task.ticketId ? null : (
-                    <option value={task.ticketId}>#{task.ticketNumber || task.ticketId}</option>
-                  )}
-                  {(options?.tickets || []).map((ticket) => (
-                    <option key={ticket.id} value={ticket.id}>#{ticket.number} {ticket.subject}</option>
-                  ))}
-                </select>
+                <Select name="ticketId" defaultValue={task.ticketId || '__none__'} disabled={!permissions.canEdit}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">None</SelectItem>
+                    {(options?.tickets || []).some((ticket) => ticket.id === task.ticketId) || !task.ticketId ? null : (
+                      <SelectItem value={task.ticketId}>#{task.ticketNumber || task.ticketId}</SelectItem>
+                    )}
+                    {(options?.tickets || []).map((ticket) => (
+                      <SelectItem key={ticket.id} value={ticket.id}>#{ticket.number} {ticket.subject}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Due">
                 <input name="dueAt" type="datetime-local" defaultValue={task.dueAt ? task.dueAt.slice(0, 16) : ''} disabled={!permissions.canEdit} className={inputClass} />
@@ -2297,11 +2391,16 @@ export function StaffTaskPage() {
                   </Field>
                   {permissions.canClose ? (
                     <Field label="Status">
-                      <select name="status" defaultValue="" className={inputClass}>
-                        <option value="">Leave status unchanged</option>
-                        <option value="closed">Close task</option>
-                        <option value="open">Reopen task</option>
-                      </select>
+                      <Select name="status" defaultValue="__none__">
+                        <SelectTrigger className={inputClass}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Leave status unchanged</SelectItem>
+                          <SelectItem value="closed">Close task</SelectItem>
+                          <SelectItem value="open">Reopen task</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </Field>
                   ) : null}
                 </div>

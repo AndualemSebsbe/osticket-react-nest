@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { accountSessionToken } from '../../lib/store'
 import {
@@ -41,8 +42,8 @@ const statusTone: Record<TopicStatus, string> = {
 function OptionList({ items, none }: { items: Array<{ id: string; name: string }>; none: string }) {
   return (
     <>
-      <option value="0">— {none} —</option>
-      {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      <SelectItem value="0">— {none} —</SelectItem>
+      {items.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
     </>
   )
 }
@@ -400,14 +401,19 @@ export function AdminHelpTopicsPage() {
             <div className={tab === 'information' ? 'space-y-6' : 'hidden'}>
               <Section title="Help topic information">
                 <Field label="Parent topic">
-                  <select name="parentId" defaultValue={initial?.parentId || '0'} className={inputClass}>
-                    <option value="0">— Top-level topic —</option>
-                    {parentChoices.map(topic => (
-                      <option key={topic.id} value={topic.id}>
-                        {topic.name}{topic.status !== 'active' ? ` (${topic.status})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <Select name="parentId" defaultValue={initial?.parentId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">— Top-level topic —</SelectItem>
+                      {parentChoices.map(topic => (
+                        <SelectItem key={topic.id} value={topic.id}>
+                          {topic.name}{topic.status !== 'active' ? ` (${topic.status})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Nested topics are displayed as Parent / Child in the client portal.</span>
                 </Field>
 
@@ -416,11 +422,16 @@ export function AdminHelpTopicsPage() {
                 </Field>
 
                 <Field label="Status">
-                  <select name="status" defaultValue={initial?.status || 'active'} className={inputClass}>
-                    <option value="active">Active</option>
-                    <option value="disabled">Disabled</option>
-                    <option value="archived">Archived</option>
-                  </select>
+                  <Select name="status" defaultValue={initial?.status || 'active'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="disabled">Disabled</SelectItem>
+                      <SelectItem value="archived">Archived</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Only active topics accept new tickets. At least one topic must remain active.</span>
                 </Field>
 
@@ -441,49 +452,81 @@ export function AdminHelpTopicsPage() {
             <div className={tab === 'new-ticket' ? 'space-y-6' : 'hidden'}>
               <Section title="Ticket routing" description="These defaults are applied when a client opens a ticket with this help topic.">
                 <Field label="Department">
-                  <select name="departmentId" defaultValue={initial?.departmentId || '0'} className={inputClass}>
-                    <OptionList items={options.departments.filter(item => !item.archived)} none="System default" />
-                  </select>
+                  <Select name="departmentId" defaultValue={initial?.departmentId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.departments.filter(item => !item.archived)} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Ticket status">
-                  <select name="statusId" defaultValue={initial?.statusId || '0'} className={inputClass}>
-                    <OptionList items={options.statuses.filter(item => item.enabled)} none="System default" />
-                  </select>
+                  <Select name="statusId" defaultValue={initial?.statusId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.statuses.filter(item => item.enabled)} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Priority">
-                  <select name="priorityId" defaultValue={initial?.priorityId || '0'} className={inputClass}>
-                    <OptionList items={options.priorities} none="System default" />
-                  </select>
+                  <Select name="priorityId" defaultValue={initial?.priorityId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.priorities} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="SLA plan">
-                  <select name="slaId" defaultValue={initial?.slaId || '0'} className={inputClass}>
-                    <OptionList items={options.slas} none="System default" />
-                  </select>
+                  <Select name="slaId" defaultValue={initial?.slaId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.slas} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Thank-you page">
-                  <select name="pageId" defaultValue={initial?.pageId || '0'} className={inputClass}>
-                    <OptionList items={options.pages} none="System default" />
-                  </select>
+                  <Select name="pageId" defaultValue={initial?.pageId || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.pages} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Auto-assignment">
-                  <select name="assign" defaultValue={initial?.assign || '0'} className={inputClass}>
-                    <option value="0">— Unassigned —</option>
-                    {options.staff.length ? (
-                      <optgroup label="Agents">
-                        {options.staff.map(staff => <option key={`s${staff.id}`} value={`s${staff.id}`}>{staff.name}{staff.departmentId ? ` · ${options.departments.find(dept => dept.id === staff.departmentId)?.name || ''}` : ''}</option>)}
-                      </optgroup>
-                    ) : null}
-                    {options.teams.length ? (
-                      <optgroup label="Teams">
-                        {options.teams.map(team => <option key={`t${team.id}`} value={`t${team.id}`}>{team.name}</option>)}
-                      </optgroup>
-                    ) : null}
-                  </select>
+                  <Select name="assign" defaultValue={initial?.assign || '0'}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">— Unassigned —</SelectItem>
+                      {options.staff.length ? (
+                        <SelectGroup>
+                          <SelectLabel>Agents</SelectLabel>
+                          {options.staff.map(staff => <SelectItem key={`s${staff.id}`} value={`s${staff.id}`}>{staff.name}{staff.departmentId ? ` · ${options.departments.find(dept => dept.id === staff.departmentId)?.name || ''}` : ''}</SelectItem>)}
+                        </SelectGroup>
+                      ) : null}
+                      {options.teams.length ? (
+                        <SelectGroup>
+                          <SelectLabel>Teams</SelectLabel>
+                          {options.teams.map(team => <SelectItem key={`t${team.id}`} value={`t${team.id}`}>{team.name}</SelectItem>)}
+                        </SelectGroup>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Agents take precedence over teams when a ticket is created.</span>
                 </Field>
               </Section>
@@ -497,9 +540,14 @@ export function AdminHelpTopicsPage() {
                 </Field>
 
                 <Field label="Sequence">
-                  <select name="sequenceId" defaultValue={initial?.sequenceId || '0'} className={inputClass} disabled={!customNumbers}>
-                    <OptionList items={options.sequences} none="Random" />
-                  </select>
+                  <Select name="sequenceId" defaultValue={initial?.sequenceId || '0'} disabled={!customNumbers}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.sequences} none="Random" />
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Random generates a fresh number for each ticket. A sequence advances a stored counter.</span>
                 </Field>
 
@@ -524,10 +572,15 @@ export function AdminHelpTopicsPage() {
             <div className={tab === 'forms' ? 'space-y-6' : 'hidden'}>
               <Section title="Custom forms" description="Choose the forms shown when a client opens a ticket with this help topic. System ticket forms are always included.">
                 <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center">
-                  <select aria-label="Add form" value={addFormId} onChange={event => setAddFormId(event.target.value)} className={`${inputClass} sm:w-72`}>
-                    <option value="">Select a form to add…</option>
-                    {availableForms.map(form => <option key={form.id} value={form.id}>{form.title || form.name || `Form #${form.id}`} ({form.type})</option>)}
-                  </select>
+                  <Select value={addFormId || '__none__'} onValueChange={value => setAddFormId(value === '__none__' ? '' : value)}>
+                    <SelectTrigger aria-label="Add form" className={`${inputClass} sm:w-72`}>
+                      <SelectValue placeholder="Select a form to add…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Select a form to add…</SelectItem>
+                      {availableForms.map(form => <SelectItem key={form.id} value={form.id}>{form.title || form.name || `Form #${form.id}`} ({form.type})</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                   <button type="button" className={btnGhost} onClick={addForm} disabled={!addFormId}>Add form</button>
                 </div>
 
@@ -599,18 +652,28 @@ export function AdminHelpTopicsPage() {
             <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Topic or department" className={inputClass} />
           </Field>
           <Field label="Department">
-            <select value={departmentFilter} onChange={event => setDepartmentFilter(event.target.value)} className={inputClass}>
-              <option value="">All departments</option>
-              {options.departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-            </select>
+            <Select value={departmentFilter || '__all__'} onValueChange={value => setDepartmentFilter(value === '__all__' ? '' : value)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All departments</SelectItem>
+                {options.departments.map(department => <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Status">
-            <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className={inputClass}>
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-              <option value="archived">Archived</option>
-            </select>
+            <Select value={statusFilter || '__all__'} onValueChange={value => setStatusFilter(value === '__all__' ? '' : value)}>
+              <SelectTrigger className={inputClass}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="disabled">Disabled</SelectItem>
+                <SelectItem value="archived">Archived</SelectItem>
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Selected">
             <div className="flex flex-wrap gap-2 pt-1">

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { btnGhost, btnPrimary, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
@@ -90,6 +91,7 @@ export function StaffQueuePage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [bulkAssign, setBulkAssign] = useState('__pick__')
 
   useEffect(() => {
     let active = true
@@ -329,23 +331,31 @@ export function StaffQueuePage() {
           className={inputClass + ' flex-1'}
           aria-label="Search this queue"
         />
-        {canFilterDepartments ? (
-          <select value={dept} onChange={(event) => patch('dept', event.target.value)} className={inputClass + ' lg:w-56'} aria-label="Filter by department">
-            <option value="all">All departments</option>
+        <Select value={dept} onValueChange={(value) => patch('dept', value)}>
+          <SelectTrigger className="lg:w-56" aria-label="Filter by department">
+            <SelectValue placeholder="All departments" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All departments</SelectItem>
             {departments.map((department) => (
-              <option key={department.id} value={department.id}>
+              <SelectItem key={department.id} value={department.id}>
                 {department.name}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        ) : null}
-        <select value={pageSize} onChange={(event) => patch('pageSize', event.target.value)} className={inputClass + ' lg:w-36'} aria-label="Tickets per page">
-          {PAGE_SIZES.map((size) => (
-            <option key={size} value={size}>
-              {size} / page
-            </option>
-          ))}
-        </select>
+          </SelectContent>
+        </Select>
+        <Select value={String(pageSize)} onValueChange={(value) => patch('pageSize', value)}>
+          <SelectTrigger className="lg:w-36" aria-label="Tickets per page">
+            <SelectValue placeholder="Tickets per page" />
+          </SelectTrigger>
+          <SelectContent>
+            {PAGE_SIZES.map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                {size} / page
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Link to="/scp/search" className={btnGhost}>Advanced search</Link>
       </div>
 
@@ -361,28 +371,28 @@ export function StaffQueuePage() {
           <button type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'open' })}>
             Reopen
           </button>
-          {isAdminRole(user.role) ? (
-          <select
-            className={inputClass + ' w-auto'}
-            defaultValue=""
+          <Select
+            value={bulkAssign}
             disabled={busy}
-            onChange={(event) => {
-              const value = event.target.value
-              event.target.value = ''
-              if (!value) return
+            onValueChange={(value) => {
+              setBulkAssign('__pick__')
+              if (!value || value === '__pick__') return
               void applyBulk({ assigneeId: value === 'none' ? null : value })
             }}
-            aria-label="Assign selected tickets"
           >
-            <option value="">Assign…</option>
-            <option value="none">Unassigned</option>
-            {assignableAgents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-          ) : null}
+            <SelectTrigger className="w-auto min-w-[10rem]" aria-label="Assign selected tickets">
+              <SelectValue placeholder="Assign…" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__pick__">Assign…</SelectItem>
+              <SelectItem value="none">Unassigned</SelectItem>
+              {assignableAgents.map((agent) => (
+                <SelectItem key={agent.id} value={agent.id}>
+                  {agent.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <button type="button" className={btnGhost} disabled={busy} onClick={() => setSelected([])}>
             Clear selection
           </button>

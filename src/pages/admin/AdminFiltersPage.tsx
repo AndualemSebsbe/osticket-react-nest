@@ -14,6 +14,15 @@ import {
   Zap,
 } from 'lucide-react'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -527,18 +536,22 @@ export function AdminFiltersPage() {
     if (rule.what === 'topicId' && isExactOp && !usingFreeText && options.topics.length) {
       return (
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <select
-            className={inputClass}
-            value={rule.val}
-            onChange={(e) => updateRule(rule.localId, { val: e.target.value })}
+          <Select
+            value={rule.val || '__none__'}
+            onValueChange={(value) => updateRule(rule.localId, { val: value === '__none__' ? '' : value })}
           >
-            <option value="">— Select Help Topic —</option>
-            {options.topics.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} {!t.active ? `(${t.status})` : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Select Help Topic —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Select Help Topic —</SelectItem>
+              {options.topics.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name} {!t.active ? `(${t.status})` : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <button
             type="button"
             onClick={toggleFreeText}
@@ -553,19 +566,23 @@ export function AdminFiltersPage() {
     if (list && list.items.length > 0 && isExactOp && !usingFreeText) {
       return (
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <select
-            className={inputClass}
-            value={rule.val}
-            onChange={(e) => updateRule(rule.localId, { val: e.target.value })}
+          <Select
+            value={rule.val || '__none__'}
+            onValueChange={(value) => updateRule(rule.localId, { val: value === '__none__' ? '' : value })}
           >
-            <option value="">— Select from {list.name} —</option>
-            {list.items.map((item) => (
-              <option key={item.id} value={item.value}>
-                {item.value}
-                {!item.active ? ' (disabled)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder={`— Select from ${list.name} —`} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Select from {list.name} —</SelectItem>
+              {list.items.map((item) => (
+                <SelectItem key={item.id} value={item.value}>
+                  {item.value}
+                  {!item.active ? ' (disabled)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <button
             type="button"
             onClick={toggleFreeText}
@@ -632,18 +649,22 @@ export function AdminFiltersPage() {
         const selectedDept = options.departments.find((d) => d.id === selectedId)
         return (
           <div className="space-y-1">
-            <select
-              className={inputClass}
-              value={selectedId}
-              onChange={(e) => updateActionConfig(action.localId, { dept_id: e.target.value })}
+            <Select
+              value={selectedId || '__none__'}
+              onValueChange={(value) => updateActionConfig(action.localId, { dept_id: value === '__none__' ? '' : value })}
             >
-              <option value="">— Unchanged / Select Department —</option>
-              {options.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} {!d.active ? `(${d.archived ? 'archived' : 'inactive'})` : ''}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="— Unchanged / Select Department —" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">— Unchanged / Select Department —</SelectItem>
+                {options.departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name} {!d.active ? `(${d.archived ? 'archived' : 'inactive'})` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {selectedId && selectedDept && !selectedDept.active ? (
               <p className="text-xs text-amber-700">Department must be active to save this filter.</p>
             ) : null}
@@ -655,114 +676,154 @@ export function AdminFiltersPage() {
         const selectedTopic = options.topics.find((t) => t.id === selectedId)
         return (
           <div className="space-y-1">
-            <select
-              className={inputClass}
-              value={selectedId}
-              onChange={(e) => updateActionConfig(action.localId, { topic_id: e.target.value })}
+            <Select
+              value={selectedId || '__none__'}
+              onValueChange={(value) => updateActionConfig(action.localId, { topic_id: value === '__none__' ? '' : value })}
             >
-              <option value="">— Unchanged / Select Help Topic —</option>
-              {options.topics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} {!t.active ? `(${t.status})` : ''}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className={inputClass}>
+                <SelectValue placeholder="— Unchanged / Select Help Topic —" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">— Unchanged / Select Help Topic —</SelectItem>
+                {options.topics.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name} {!t.active ? `(${t.status})` : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {selectedId && selectedTopic && !selectedTopic.active ? (
               <p className="text-xs text-amber-700">Help Topic must be active to save this filter.</p>
             ) : null}
           </div>
         )
       }
-      case 'pri':
+      case 'pri': {
+        const selectedId = String(cfg.priority ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.priority ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { priority: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { priority: value === '__none__' ? '' : value })}
           >
-            <option value="">— Unchanged / Select Priority —</option>
-            {options.priorities.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.desc}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Unchanged / Select Priority —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Unchanged / Select Priority —</SelectItem>
+              {options.priorities.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.desc}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
-      case 'sla':
+      }
+      case 'sla': {
+        const selectedId = String(cfg.sla_id ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.sla_id ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { sla_id: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { sla_id: value === '__none__' ? '' : value })}
           >
-            <option value="">— Unchanged / Select SLA Plan —</option>
-            {options.slas.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {!s.active ? '(disabled)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Unchanged / Select SLA Plan —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Unchanged / Select SLA Plan —</SelectItem>
+              {options.slas.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name} {!s.active ? '(disabled)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
-      case 'team':
+      }
+      case 'team': {
+        const selectedId = String(cfg.team_id ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.team_id ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { team_id: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { team_id: value === '__none__' ? '' : value })}
           >
-            <option value="">— Unchanged / Select Team —</option>
-            {options.teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} {!t.enabled ? '(disabled)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Unchanged / Select Team —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Unchanged / Select Team —</SelectItem>
+              {options.teams.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name} {!t.enabled ? '(disabled)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
-      case 'agent':
+      }
+      case 'agent': {
+        const selectedId = String(cfg.staff_id ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.staff_id ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { staff_id: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { staff_id: value === '__none__' ? '' : value })}
           >
-            <option value="">— Unchanged / Select Agent —</option>
-            {options.staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {!s.active ? '(inactive)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Unchanged / Select Agent —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Unchanged / Select Agent —</SelectItem>
+              {options.staff.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name} {!s.active ? '(inactive)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
-      case 'status':
+      }
+      case 'status': {
+        const selectedId = String(cfg.status_id ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.status_id ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { status_id: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { status_id: value === '__none__' ? '' : value })}
           >
-            <option value="">— Unchanged / Select Ticket Status —</option>
-            {options.statuses.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} {!s.enabled ? '(disabled)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Unchanged / Select Ticket Status —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Unchanged / Select Ticket Status —</SelectItem>
+              {options.statuses.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name} {!s.enabled ? '(disabled)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
-      case 'canned':
+      }
+      case 'canned': {
+        const selectedId = String(cfg.canned_id ?? '')
         return (
-          <select
-            className={inputClass}
-            value={String(cfg.canned_id ?? '')}
-            onChange={(e) => updateActionConfig(action.localId, { canned_id: e.target.value })}
+          <Select
+            value={selectedId || '__none__'}
+            onValueChange={(value) => updateActionConfig(action.localId, { canned_id: value === '__none__' ? '' : value })}
           >
-            <option value="">— None / Select Canned Response —</option>
-            {options.cannedResponses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title} {!c.enabled ? '(disabled)' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— None / Select Canned Response —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— None / Select Canned Response —</SelectItem>
+              {options.cannedResponses.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.title} {!c.enabled ? '(disabled)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )
+      }
       case 'email':
         return (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -776,18 +837,22 @@ export function AdminFiltersPage() {
               />
             </Field>
             <Field label="From Email">
-              <select
-                className={inputClass}
-                value={String(cfg.from ?? '')}
-                onChange={(e) => updateActionConfig(action.localId, { from: e.target.value })}
+              <Select
+                value={String(cfg.from ?? '') || '__none__'}
+                onValueChange={(value) => updateActionConfig(action.localId, { from: value === '__none__' ? '' : value })}
               >
-                <option value="">— System Default Email —</option>
-                {options.emails.map((em) => (
-                  <option key={em.id} value={em.id}>
-                    {em.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue placeholder="— System Default Email —" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">— System Default Email —</SelectItem>
+                  {options.emails.map((em) => (
+                    <SelectItem key={em.id} value={em.id}>
+                      {em.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Subject">
               <input
@@ -872,28 +937,33 @@ export function AdminFiltersPage() {
               </Field>
 
               <Field label="Target Channel">
-                <select
-                  className={inputClass}
-                  value={targetChannel}
-                  onChange={(e) => setTargetChannel(e.target.value)}
+                <Select
+                  value={targetChannel || '__none__'}
+                  onValueChange={(value) => setTargetChannel(value === '__none__' ? '' : value)}
                   required
                 >
-                  <option value="">— Select a Channel —</option>
-                  {options.targets.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                  {options.emails.length > 0 ? (
-                    <optgroup label="System Emails">
-                      {options.emails.map((em) => (
-                        <option key={em.id} value={em.id}>
-                          {em.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select a Channel —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— Select a Channel —</SelectItem>
+                    {options.targets.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                    {options.emails.length > 0 ? (
+                      <SelectGroup>
+                        <SelectLabel>System Emails</SelectLabel>
+                        {options.emails.map((em) => (
+                          <SelectItem key={em.id} value={em.id}>
+                            {em.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ) : null}
+                  </SelectContent>
+                </Select>
               </Field>
 
               <Field label="Execution Order (1–99+)">
@@ -1026,41 +1096,51 @@ export function AdminFiltersPage() {
                       {index + 1}
                     </span>
 
-                    <select
-                      className={`${inputClass} lg:w-56 lg:shrink-0`}
-                      value={rule.what}
-                      onChange={(e) => {
+                    <Select
+                      value={rule.what || '__none__'}
+                      onValueChange={(value) => {
+                        const nextWhat = value === '__none__' ? '' : value
                         setFreeTextRules((prev) => {
                           const next = new Set(prev)
                           next.delete(rule.localId)
                           return next
                         })
-                        updateRule(rule.localId, { what: e.target.value, val: '' })
+                        updateRule(rule.localId, { what: nextWhat, val: '' })
                       }}
                     >
-                      <option value="">— Select Field —</option>
-                      {options.matchGroups.map((group) => (
-                        <optgroup key={group.group} label={group.group}>
-                          {group.items.map((item) => (
-                            <option key={item.key} value={item.key}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} lg:w-56 lg:shrink-0`}>
+                        <SelectValue placeholder="— Select Field —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Field —</SelectItem>
+                        {options.matchGroups.map((group) => (
+                          <SelectGroup key={group.group}>
+                            <SelectLabel>{group.group}</SelectLabel>
+                            {group.items.map((item) => (
+                              <SelectItem key={item.key} value={item.key}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        ))}
+                      </SelectContent>
+                    </Select>
 
-                    <select
-                      className={`${inputClass} lg:w-48 lg:shrink-0`}
+                    <Select
                       value={rule.how}
-                      onChange={(e) => updateRule(rule.localId, { how: e.target.value })}
+                      onValueChange={(value) => updateRule(rule.localId, { how: value })}
                     >
-                      {options.matchOperators.map((op) => (
-                        <option key={op.value} value={op.value}>
-                          {op.label}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} lg:w-48 lg:shrink-0`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {options.matchOperators.map((op) => (
+                          <SelectItem key={op.value} value={op.value}>
+                            {op.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
 
                     {renderRuleValueInput(rule)}
 
@@ -1159,31 +1239,36 @@ export function AdminFiltersPage() {
               )}
 
               <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                <select
-                  className={`${inputClass} sm:w-72`}
-                  value={newActionType}
-                  onChange={(e) => {
-                    const val = e.target.value
+                <Select
+                  value={newActionType || '__none__'}
+                  onValueChange={(value) => {
+                    const val = value === '__none__' ? '' : value
                     setNewActionType(val)
                     if (val) addAction(val)
                   }}
                 >
-                  <option value="">— Select an Action to Add —</option>
-                  {groupedActionTypes.map(([group, types]) => (
-                    <optgroup key={group} label={group}>
-                      {types.map((t) => (
-                        <option
-                          key={t.type}
-                          value={t.type}
-                          disabled={!t.multiUse && usedSingleActionTypes.has(t.type)}
-                        >
-                          {t.label}
-                          {!t.multiUse && usedSingleActionTypes.has(t.type) ? ' (added)' : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  <SelectTrigger className={`${inputClass} sm:w-72`}>
+                    <SelectValue placeholder="— Select an Action to Add —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— Select an Action to Add —</SelectItem>
+                    {groupedActionTypes.map(([group, types]) => (
+                      <SelectGroup key={group}>
+                        <SelectLabel>{group}</SelectLabel>
+                        {types.map((t) => (
+                          <SelectItem
+                            key={t.type}
+                            value={t.type}
+                            disabled={!t.multiUse && usedSingleActionTypes.has(t.type)}
+                          >
+                            {t.label}
+                            {!t.multiUse && usedSingleActionTypes.has(t.type) ? ' (added)' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <button
                   type="button"
                   onClick={() => addAction(newActionType)}
@@ -1290,27 +1375,35 @@ export function AdminFiltersPage() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              className={`${inputClass} w-auto`}
+            <Select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              onValueChange={(value) => setStatusFilter(value as StatusFilter)}
             >
-              <option value="all">All statuses</option>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-            </select>
-            <select
-              className={`${inputClass} w-auto`}
-              value={targetFilter}
-              onChange={(e) => setTargetFilter(e.target.value)}
+              <SelectTrigger className={`${inputClass} w-auto`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="disabled">Disabled</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              value={targetFilter || '__all__'}
+              onValueChange={(value) => setTargetFilter(value === '__all__' ? '' : value)}
             >
-              <option value="">All targets</option>
-              {options.targets.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className={`${inputClass} w-auto`}>
+                <SelectValue placeholder="All targets" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All targets</SelectItem>
+                {options.targets.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>
+                    {t.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 

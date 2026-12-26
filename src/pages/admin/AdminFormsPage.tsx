@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -653,46 +654,56 @@ export function AdminFormsPage() {
 
                             {/* Type */}
                             <td className="px-3 py-2">
-                              <select
-                                className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60"
+                              <Select
                                 value={field.type}
-                                onChange={e => updateField(idx, 'type', e.target.value)}
+                                onValueChange={(value) => updateField(idx, 'type', value)}
                                 disabled={field.typeEditable === false}
                               >
-                                {FIELD_TYPES.map(grp => (
-                                  <optgroup key={grp.group} label={grp.group}>
-                                    {grp.types.map(t => (
-                                      <option key={t.value} value={t.value}>
-                                        {t.label}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                ))}
-                                {availableLists.length > 0 && (
-                                  <optgroup label="Custom Lists">
-                                    {availableLists.map(l => (
-                                      <option key={`list-${l.id}`} value={`list-${l.id}`}>
-                                        List: {l.name}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                )}
-                              </select>
+                                <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {FIELD_TYPES.map(grp => (
+                                    <SelectGroup key={grp.group}>
+                                      <SelectLabel>{grp.group}</SelectLabel>
+                                      {grp.types.map(t => (
+                                        <SelectItem key={t.value} value={t.value}>
+                                          {t.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  ))}
+                                  {availableLists.length > 0 && (
+                                    <SelectGroup>
+                                      <SelectLabel>Custom Lists</SelectLabel>
+                                      {availableLists.map(l => (
+                                        <SelectItem key={`list-${l.id}`} value={`list-${l.id}`}>
+                                          List: {l.name}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  )}
+                                </SelectContent>
+                              </Select>
                             </td>
 
                             {/* Visibility / Requirement Mode */}
                             <td className="px-3 py-2">
-                              <select
-                                className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500"
+                              <Select
                                 value={field.visibilityMode || 'a'}
-                                onChange={e => updateField(idx, 'visibilityMode', e.target.value as ApiRequirementMode)}
+                                onValueChange={(value) => updateField(idx, 'visibilityMode', value as ApiRequirementMode)}
                               >
-                                {REQUIREMENT_MODES.map(mode => (
-                                  <option key={mode.key} value={mode.key}>
-                                    {mode.label}
-                                  </option>
-                                ))}
-                              </select>
+                                <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {REQUIREMENT_MODES.map(mode => (
+                                    <SelectItem key={mode.key} value={mode.key}>
+                                      {mode.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             </td>
 
                             {/* Variable */}

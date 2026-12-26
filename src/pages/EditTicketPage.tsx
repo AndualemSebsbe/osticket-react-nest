@@ -1,11 +1,12 @@
-import { FormEvent, useState } from 'react'
+﻿import { FormEvent, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { EmptyState } from '../components/TicketThread'
 import { useAuth } from '../context/AuthContext'
 import { useDb } from '../hooks/useDb'
 import { canAccessTicket, editClientTicket, getTicket } from '../lib/store'
-
 import { inputClass } from "../components/ui"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+
 export function EditTicketPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -53,16 +54,23 @@ export function EditTicketPage() {
           Subject
           <input name="subject" required defaultValue={ticket.subject} className={inputClass + " mt-1"} />
         </label>
-        <label className="block text-sm font-medium">
-          Help topic
-          <select name="topicId" defaultValue={ticket.topicId} className={inputClass + " mt-1"}>
-            {db.topics.filter((t) => t.active !== false).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="block text-sm font-medium">
+          <span>Help topic</span>
+          <div className="mt-1">
+            <Select name="topicId" defaultValue={ticket.topicId}>
+              <SelectTrigger aria-label="Help topic">
+                <SelectValue placeholder="Select a topic" />
+              </SelectTrigger>
+              <SelectContent>
+                {db.topics.filter((t) => t.active !== false).map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
         {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
         <button type="submit" disabled={saving} className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {saving ? 'Saving…' : 'Save changes'}

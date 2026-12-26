@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@layer base {
+  html {
+    overflow-y: scroll;
+  }
+
+  body[data-scroll-locked] {
+    padding-right: 0 !important;
+    margin-right: 0 !important;
+  }
+}
+
 @theme {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --color-brand-50: #eef4ff;

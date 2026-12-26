@@ -4,11 +4,14 @@ import { useAuth } from '../context/AuthContext'
 import { listApiBranches } from '../lib/api'
 
 import { inputClass } from "../components/ui"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+
 export function RegisterPage() {
   const { register } = useAuth()
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
+  const [branchId, setBranchId] = useState('')
 
   useEffect(() => {
     let active = true
@@ -40,7 +43,7 @@ export function RegisterPage() {
         password,
         phone,
         employeeId: String(form.get('employeeId') || ''),
-        branchId: String(form.get('branchId') || ''),
+        branchId,
       })
       setSubmitted(true)
     } catch (err) {
@@ -86,13 +89,22 @@ export function RegisterPage() {
           Employee ID
           <input name="employeeId" maxLength={64} className={inputClass + " mt-1"} />
         </label>
-        <label className="block text-sm font-medium">
-          Branch
-          <select name="branchId" defaultValue="" className={inputClass + " mt-1"}>
-            <option value="">— Select a branch —</option>
-            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-          </select>
-        </label>
+        <div className="block text-sm font-medium">
+          <span>Branch</span>
+          <div className="mt-1">
+            <Select value={branchId || '__none__'} onValueChange={(v) => setBranchId(v === '__none__' ? '' : v)}>
+              <SelectTrigger aria-label="Branch">
+                <SelectValue placeholder="Select a branch" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Select a branch</SelectItem>
+                {branches.map((branch) => (
+                  <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
         <label className="block text-sm font-medium">
           Password
           <input required minLength={6} name="password" type="password" className={inputClass + " mt-1"} />

@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { useDb } from '../../hooks/useDb'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
@@ -19,6 +20,115 @@ const sortLabels: Record<TicketQueue['sortBy'], string> = {
   createdDesc: 'Newest created',
   priorityDesc: 'Highest priority',
   numberAsc: 'Ticket number',
+}
+
+function QueueEditorForm({
+  editing,
+  departments,
+  users,
+  onSubmit,
+  onCancel,
+}: {
+  editing: TicketQueue
+  departments: { id: string; name: string }[]
+  users: { id: string; name: string; role: string }[]
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void
+  onCancel: () => void
+}) {
+  const [sortBy, setSortBy] = useState(editing.sortBy)
+  const [status, setStatus] = useState(editing.criteria.find(c => c.field === 'status')?.value ?? '')
+  const [priority, setPriority] = useState(editing.criteria.find(c => c.field === 'priority')?.value ?? '')
+  const [deptId, setDeptId] = useState(editing.criteria.find(c => c.field === 'deptId')?.value ?? '')
+  const [assignee, setAssignee] = useState(editing.criteria.find(c => c.field === 'assignee')?.value ?? '')
+  const [overdue, setOverdue] = useState(editing.criteria.find(c => c.field === 'overdue')?.value ?? '')
+  const [source, setSource] = useState(editing.criteria.find(c => c.field === 'source')?.value ?? '')
+
+  const none = '__none__'
+
+  return (
+    <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+      <Field label="Queue name"><input name="title" required maxLength={60} defaultValue={editing.title} className={inputClass} /></Field>
+      <Field label="Sort results">
+        <input type="hidden" name="sortBy" value={sortBy} />
+        <Select value={sortBy} onValueChange={(v) => setSortBy(v as TicketQueue['sortBy'])}>
+          <SelectTrigger className={inputClass}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="updatedDesc">Recently updated</SelectItem>
+            <SelectItem value="updatedAsc">Least recently updated</SelectItem>
+            <SelectItem value="createdDesc">Newest created</SelectItem>
+            <SelectItem value="priorityDesc">Highest priority</SelectItem>
+            <SelectItem value="numberAsc">Ticket number</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Status">
+        <input type="hidden" name="status" value={status} />
+        <Select value={status || none} onValueChange={(v) => setStatus(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any status" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any status</SelectItem>
+            {choices.status.map(x => <SelectItem key={x.value} value={x.value}>{x.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Priority">
+        <input type="hidden" name="priority" value={priority} />
+        <Select value={priority || none} onValueChange={(v) => setPriority(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any priority" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any priority</SelectItem>
+            {choices.priority.map(x => <SelectItem key={x.value} value={x.value}>{x.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Department">
+        <input type="hidden" name="deptId" value={deptId} />
+        <Select value={deptId || none} onValueChange={(v) => setDeptId(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any department" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any department</SelectItem>
+            {departments.map(d => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Assignee">
+        <input type="hidden" name="assignee" value={assignee} />
+        <Select value={assignee || none} onValueChange={(v) => setAssignee(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any assignee" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any assignee</SelectItem>
+            <SelectItem value="mine">Current agent</SelectItem>
+            <SelectItem value="unassigned">Unassigned</SelectItem>
+            {users.filter(u => u.role === 'agent' || u.role === 'admin').map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Overdue">
+        <input type="hidden" name="overdue" value={overdue} />
+        <Select value={overdue || none} onValueChange={(v) => setOverdue(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any</SelectItem>
+            <SelectItem value="true">Overdue</SelectItem>
+            <SelectItem value="false">Not overdue</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Source">
+        <input type="hidden" name="source" value={source} />
+        <Select value={source || none} onValueChange={(v) => setSource(v === none ? '' : v)}>
+          <SelectTrigger className={inputClass}><SelectValue placeholder="Any source" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={none}>Any source</SelectItem>
+            {choices.source.map(x => <SelectItem key={x.value} value={x.value}>{x.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label="Notes"><input name="notes" defaultValue={editing.notes} className={inputClass} /></Field>
+      <Field label="Enabled"><input name="enabled" type="checkbox" defaultChecked={editing.enabled} className="h-4 w-4" /></Field>
+      <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button><button className={btnPrimary}>Save queue</button></div>
+    </form>
+  )
 }
 
 export function AdminQueuesPage() {
@@ -89,19 +199,16 @@ export function AdminQueuesPage() {
       description="Save AND filters for agents and choose how matching tickets are sorted."
       size="lg"
     >
-      {editing ? <form key={editing.id || 'new'} onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Queue name"><input name="title" required maxLength={60} defaultValue={editing.title} className={inputClass}/></Field>
-        <Field label="Sort results"><select name="sortBy" defaultValue={editing.sortBy} className={inputClass}><option value="updatedDesc">Recently updated</option><option value="updatedAsc">Least recently updated</option><option value="createdDesc">Newest created</option><option value="priorityDesc">Highest priority</option><option value="numberAsc">Ticket number</option></select></Field>
-        <Field label="Status"><select name="status" defaultValue={editing.criteria.find(c=>c.field==='status')?.value??''} className={inputClass}><option value="">Any status</option>{choices.status.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
-        <Field label="Priority"><select name="priority" defaultValue={editing.criteria.find(c=>c.field==='priority')?.value??''} className={inputClass}><option value="">Any priority</option>{choices.priority.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
-        <Field label="Department"><select name="deptId" defaultValue={editing.criteria.find(c=>c.field==='deptId')?.value??''} className={inputClass}><option value="">Any department</option>{db.departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-        <Field label="Assignee"><select name="assignee" defaultValue={editing.criteria.find(c=>c.field==='assignee')?.value??''} className={inputClass}><option value="">Any assignee</option><option value="mine">Current agent</option><option value="unassigned">Unassigned</option>{db.users.filter(u=>u.role==='agent'||u.role==='admin').map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
-        <Field label="Overdue"><select name="overdue" defaultValue={editing.criteria.find(c=>c.field==='overdue')?.value??''} className={inputClass}><option value="">Any</option><option value="true">Overdue</option><option value="false">Not overdue</option></select></Field>
-        <Field label="Source"><select name="source" defaultValue={editing.criteria.find(c=>c.field==='source')?.value??''} className={inputClass}><option value="">Any source</option>{choices.source.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
-        <Field label="Notes"><input name="notes" defaultValue={editing.notes} className={inputClass}/></Field>
-        <Field label="Enabled"><input name="enabled" type="checkbox" defaultChecked={editing.enabled} className="h-4 w-4"/></Field>
-        <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" className={btnGhost} onClick={()=>setEditing(null)}>Cancel</button><button className={btnPrimary}>Save queue</button></div>
-      </form> : null}
+      {editing ? (
+        <QueueEditorForm
+          key={editing.id || 'new'}
+          editing={editing}
+          departments={db.departments}
+          users={db.users}
+          onSubmit={save}
+          onCancel={() => setEditing(null)}
+        />
+      ) : null}
     </FormModal>
     <DataTable
       rows={db.queues as unknown as Record<string, unknown>[]}
