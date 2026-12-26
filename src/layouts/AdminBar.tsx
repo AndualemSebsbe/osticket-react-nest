@@ -1,6 +1,6 @@
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { inputClass } from '../components/ui'
+﻿import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { adminGroupForPath, adminGroups, adminItemForPath } from './staffNav'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 
 export function AdminBar({ showGroups = true }: { showGroups?: boolean }) {
   const location = useLocation()
@@ -14,35 +14,44 @@ export function AdminBar({ showGroups = true }: { showGroups?: boolean }) {
         {showGroups ? (
           <label className="block text-xs font-medium uppercase tracking-wide text-ink-400">
             Admin section
-            <select
-              className={`${inputClass} mt-1`}
-              value={activeGroup.id}
-              onChange={(e) => {
-                const group = adminGroups.find((g) => g.id === e.target.value)
-                if (group) navigate(group.items[0].to)
-              }}
-            >
-              {adminGroups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.label}
-                </option>
-              ))}
-            </select>
+            <div className="mt-1">
+              <Select
+                value={activeGroup.id}
+                onValueChange={(value) => {
+                  const group = adminGroups.find((g) => g.id === value)
+                  if (group) navigate(group.items[0].to)
+                }}
+              >
+                <SelectTrigger aria-label="Admin section">
+                  <SelectValue placeholder="Select section" />
+                </SelectTrigger>
+                <SelectContent>
+                  {adminGroups.map((group) => (
+                    <SelectItem key={group.id} value={group.id}>
+                      {group.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </label>
         ) : null}
         <label className="block text-xs font-medium uppercase tracking-wide text-ink-400">
           Page
-          <select
-            className={`${inputClass} mt-1`}
-            value={activeItem.to}
-            onChange={(e) => navigate(e.target.value)}
-          >
-            {activeGroup.items.map((item) => (
-              <option key={item.to} value={item.to}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+          <div className="mt-1">
+            <Select value={activeItem.to} onValueChange={(value) => navigate(value)}>
+              <SelectTrigger aria-label="Admin page">
+                <SelectValue placeholder="Select page" />
+              </SelectTrigger>
+              <SelectContent>
+                {activeGroup.items.map((item) => (
+                  <SelectItem key={item.to} value={item.to}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </label>
       </div>
 

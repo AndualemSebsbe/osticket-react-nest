@@ -18,6 +18,14 @@ import { ThemeToggle } from '../components/ThemeToggle'
 import { NotificationBell } from '../components/NotificationBell'
 import { UserAvatar } from '../components/UserAvatar'
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu'
+import {
   adminGroupForPath,
   adminGroupsForRole,
   agentGroupForPath,
@@ -127,24 +135,7 @@ export function StaffLayout() {
   const location = useLocation()
   const db = useDb()
   const [open, setOpen] = useState(false)
-  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false)
-  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
-
-  const handleAvatarClick = (e: React.MouseEvent) => {
-    e.preventDefault()
-    if (clickTimer.current) {
-      clearTimeout(clickTimer.current)
-      clickTimer.current = null
-      setAvatarMenuOpen(false)
-      navigate('/scp/profile')
-    } else {
-      clickTimer.current = setTimeout(() => {
-        clickTimer.current = null
-        setAvatarMenuOpen((v) => !v)
-      }, 220)
-    }
-  }
   const [sidebarVisible, setSidebarVisible] = useState(() => {
     const saved = localStorage.getItem('scp_sidebar_visible')
     return saved !== null ? saved === 'true' : true
@@ -198,7 +189,6 @@ export function StaffLayout() {
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      if (clickTimer.current) clearTimeout(clickTimer.current)
     }
   }, [])
 
@@ -414,11 +404,7 @@ export function StaffLayout() {
   )
 
   return (
-    <div
-      className={`min-h-dvh bg-paper ${
-        sidebarVisible ? 'md:grid md:grid-cols-[16.5rem_minmax(0,1fr)]' : 'block'
-      }`}
-    >
+    <div className="min-h-dvh bg-paper">
       {open ? (
         <button
           type="button"
@@ -433,14 +419,14 @@ export function StaffLayout() {
           open ? 'translate-x-0' : '-translate-x-full'
         } fixed inset-y-0 left-0 z-50 flex w-[min(20rem,88vw)] flex-col overflow-hidden border-r border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-ink-900 shadow-2xl transition-transform dark:border-slate-800 dark:bg-ink-950 dark:text-white ${
           sidebarVisible
-            ? 'md:sticky md:top-0 md:z-20 md:h-dvh md:w-auto md:translate-x-0 md:shadow-none'
+            ? 'md:fixed md:inset-y-0 md:left-0 md:z-20 md:h-dvh md:w-[16.5rem] md:translate-x-0 md:shadow-none'
             : 'md:hidden'
         }`}
       >
         {nav}
       </aside>
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <div className={`flex min-w-0 flex-col ${sidebarVisible ? 'md:pl-[16.5rem]' : ''}`}>
+        <header className={`fixed top-0 right-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur ${sidebarVisible ? 'left-0 md:left-[16.5rem]' : 'left-0'}`}>
           <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
             <div className="flex items-center gap-2">
               <button
@@ -464,62 +450,54 @@ export function StaffLayout() {
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <ThemeToggle variant="ghost" />
               <NotificationBell variant="staff" />
-              {/* Avatar dropdown — right side */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={handleAvatarClick}
-                  className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-brand-500 focus:outline-none"
-                  aria-label="Account menu"
-                  title="Click for menu, double-click to open profile"
-                  aria-expanded={avatarMenuOpen}
-                >
-                  <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
-                </button>
-                {avatarMenuOpen ? (
-                  <>
-                    <div className="fixed inset-0 z-10" onClick={() => setAvatarMenuOpen(false)} />
-                    {/* dropdown panel */}
-                    <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface py-1 text-ink-800 shadow-lg">
-                      <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-                        <UserAvatar name={user?.name} avatar={user?.avatar} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink-800">{user?.name}</p>
-                          <p className="truncate text-xs text-ink-500">{user?.email}</p>
-                          {isAdmin && (
-                            <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
-                              {roleLabel(user?.role)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <NavLink
-                        to="/scp/profile"
-                        onClick={() => setAvatarMenuOpen(false)}
-                        className="flex items-center gap-2 px-4 py-2 text-sm text-ink-700 hover:bg-paper"
-                      >
-                        My profile
-                      </NavLink>
-                      <div className="mt-1 border-t border-line pt-1">
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-2 px-4 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20"
-                          onClick={() => {
-                            setAvatarMenuOpen(false)
-                            logout()
-                            navigate('/scp/login')
-                          }}
-                        >
-                          Log out
-                        </button>
+              {/* Avatar dropdown */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-brand-500 focus:outline-none"
+                    aria-label="Account menu"
+                  >
+                    <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuLabel className="font-normal">
+                    <div className="flex items-center gap-3">
+                      <UserAvatar name={user?.name} avatar={user?.avatar} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink-800">{user?.name}</p>
+                        <p className="truncate text-xs text-ink-500">{user?.email}</p>
+                        {isAdmin && (
+                          <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                            {roleLabel(user?.role)}
+                          </span>
+                        )}
                       </div>
                     </div>
-                  </>
-                ) : null}
-              </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <NavLink to="/scp/profile" className="cursor-pointer">
+                      My profile
+                    </NavLink>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-rose-600 focus:bg-rose-50 focus:text-rose-600 dark:focus:bg-rose-950/20"
+                    onSelect={() => {
+                      logout()
+                      navigate('/scp/login')
+                    }}
+                  >
+                    Log out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </header>
+        <div className="h-[calc(env(safe-area-inset-top)+3.75rem)] shrink-0 sm:h-[calc(env(safe-area-inset-top)+4rem)]" aria-hidden="true" />
         <main className="min-w-0 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 md:p-8">
           <Outlet />
         </main>

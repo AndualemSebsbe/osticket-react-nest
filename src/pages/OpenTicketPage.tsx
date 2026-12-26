@@ -12,6 +12,7 @@ import type { Priority } from "../types";
 import { FormModal } from "../components/FormModal";
 import { inputClass, btnPrimary, btnGhost } from "../components/ui";
 import { RichTextEditor } from "../components/RichTextEditor";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import {
   AlertCircle,
   CheckCircle2,
@@ -527,21 +528,28 @@ export function OpenTicketPage() {
               <label className="block text-sm font-medium text-ink-800 dark:text-slate-200 mb-1">
                 Help Topic <span className="text-rose-500 font-bold">*</span>
               </label>
-              <select
-                required
+              <Select
                 name="topicId"
-                value={topicId}
-                onChange={(e) => handleTopicChange(e.target.value)}
+                required
+                value={topicId || "__none__"}
+                onValueChange={(value) => handleTopicChange(value === "__none__" ? "" : value)}
                 disabled={loadingTopics}
-                className={`${inputClass} ${formErrors.topicId ? "border-rose-500 ring-1 ring-rose-500" : ""}`}
               >
-                <option value="">— Select a Help Topic —</option>
-                {topics.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Help Topic"
+                  className={formErrors.topicId ? "border-rose-500 ring-1 ring-rose-500" : ""}
+                >
+                  <SelectValue placeholder="Select a Help Topic" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Select a Help Topic</SelectItem>
+                  {topics.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {formErrors.topicId && (
                 <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{formErrors.topicId}</p>
               )}
@@ -556,17 +564,17 @@ export function OpenTicketPage() {
               <label className="block text-sm font-medium text-ink-800 dark:text-slate-200 mb-1">
                 Priority
               </label>
-              <select
-                name="priority"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as Priority)}
-                className={inputClass}
-              >
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="emergency">Emergency</option>
-              </select>
+              <Select name="priority" value={priority} onValueChange={(value) => setPriority(value as Priority)}>
+                <SelectTrigger aria-label="Priority">
+                  <SelectValue placeholder="Select priority" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="normal">Normal</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="emergency">Emergency</SelectItem>
+                </SelectContent>
+              </Select>
               <p className="mt-1 text-xs text-ink-500 dark:text-slate-400">
                 Default urgency for this topic is {selectedTopic?.priority || "normal"}.
               </p>
@@ -648,31 +656,40 @@ export function OpenTicketPage() {
                             field.type === "choices" ||
                             field.type === "select" ||
                             Boolean(field.listOptions && field.listOptions.length > 0) ? (
-                            <select
-                              value={currentValue}
-                              onChange={(e) => handleCustomFieldChange(form.formId, field.id, e.target.value, field.name)}
-                              className={`${inputClass} ${fieldError ? "border-rose-500 ring-1 ring-rose-500" : ""}`}
+                            <Select
+                              value={currentValue || "__none__"}
+                              onValueChange={(value) =>
+                                handleCustomFieldChange(form.formId, field.id, value === "__none__" ? "" : value, field.name)
+                              }
                             >
-                              <option value="">— Select an option —</option>
-                              {field.listOptions && field.listOptions.length > 0
-                                ? field.listOptions.map((opt) => (
-                                    <option key={opt.id} value={opt.value}>
-                                      {opt.value}
-                                    </option>
-                                  ))
-                                : field.configuration &&
-                                  typeof field.configuration.choices === "string"
-                                ? field.configuration.choices
-                                    .split("\n")
-                                    .map((line: string) => line.trim())
-                                    .filter(Boolean)
-                                    .map((choice: string) => (
-                                      <option key={choice} value={choice}>
-                                        {choice}
-                                      </option>
+                              <SelectTrigger
+                                aria-label={field.label}
+                                className={fieldError ? "border-rose-500 ring-1 ring-rose-500" : ""}
+                              >
+                                <SelectValue placeholder="Select an option" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">Select an option</SelectItem>
+                                {field.listOptions && field.listOptions.length > 0
+                                  ? field.listOptions.map((opt) => (
+                                      <SelectItem key={opt.id} value={opt.value}>
+                                        {opt.value}
+                                      </SelectItem>
                                     ))
-                                : null}
-                            </select>
+                                  : field.configuration &&
+                                    typeof field.configuration.choices === "string"
+                                  ? field.configuration.choices
+                                      .split("\n")
+                                      .map((line: string) => line.trim())
+                                      .filter(Boolean)
+                                      .map((choice: string) => (
+                                        <SelectItem key={choice} value={choice}>
+                                          {choice}
+                                        </SelectItem>
+                                      ))
+                                  : null}
+                              </SelectContent>
+                            </Select>
                           ) : field.type === "int" || field.type === "number" ? (
                             <input
                               type="number"

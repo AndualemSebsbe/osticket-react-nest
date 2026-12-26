@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -948,17 +949,18 @@ export function AdminListsPage() {
 
                 <div className="sm:col-span-2">
                   <Field label="Sort Order">
-                    <select
-                      value={listSortMode}
-                      onChange={e => setListSortMode(e.target.value as ApiListSortMode)}
-                      className={inputClass}
-                    >
-                      {SORT_MODES.map(sm => (
-                        <option key={sm.value} value={sm.value}>
-                          {sm.label} — {sm.desc}
-                        </option>
-                      ))}
-                    </select>
+                    <Select value={listSortMode} onValueChange={(v) => setListSortMode(v as ApiListSortMode)}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SORT_MODES.map(sm => (
+                          <SelectItem key={sm.value} value={sm.value}>
+                            {sm.label} — {sm.desc}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <p className="mt-1 text-xs text-ink-500">
                       Choose alphabetical or manual drag-and-drop sort order for options in drop-down menus.
                     </p>
@@ -1318,19 +1320,21 @@ export function AdminListsPage() {
                                 />
                               </td>
                               <td className="px-3 py-2.5">
-                                <select
+                                <Select
                                   value={field.type}
-                                  onChange={e =>
-                                    handleUpdatePropertyField(idx, { type: e.target.value })
-                                  }
-                                  className={inputClass}
+                                  onValueChange={(v) => handleUpdatePropertyField(idx, { type: v })}
                                 >
-                                  {PROPERTY_TYPES.map(pt => (
-                                    <option key={pt.value} value={pt.value}>
-                                      {pt.label}
-                                    </option>
-                                  ))}
-                                </select>
+                                  <SelectTrigger className={inputClass}>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {PROPERTY_TYPES.map(pt => (
+                                      <SelectItem key={pt.value} value={pt.value}>
+                                        {pt.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
                               </td>
                               <td className="px-3 py-2.5">
                                 <input
@@ -1730,16 +1734,17 @@ export function AdminListsPage() {
                 />
               </div>
 
-              <select
-                value={sortModeFilter}
-                onChange={e => setSortModeFilter(e.target.value as any)}
-                className={`${inputClass} w-auto`}
-              >
-                <option value="all">All Sort Orders</option>
-                <option value="Alpha">Alphabetical</option>
-                <option value="-Alpha">Alphabetical (Reversed)</option>
-                <option value="SortCol">Manually Sorted</option>
-              </select>
+              <Select value={sortModeFilter} onValueChange={(v) => setSortModeFilter(v as any)}>
+                <SelectTrigger className={`${inputClass} w-auto`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Sort Orders</SelectItem>
+                  <SelectItem value="Alpha">Alphabetical</SelectItem>
+                  <SelectItem value="-Alpha">Alphabetical (Reversed)</SelectItem>
+                  <SelectItem value="SortCol">Manually Sorted</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {selectedListIds.length > 0 && (
@@ -1947,17 +1952,18 @@ export function AdminListsPage() {
                 />
               </div>
 
-              <select
-                value={statusStateFilter}
-                onChange={e => setStatusStateFilter(e.target.value as StatusFilter)}
-                className={`${inputClass} w-auto`}
-              >
-                <option value="all">All States</option>
-                <option value="open">Open</option>
-                <option value="closed">Closed</option>
-                <option value="archived">Archived</option>
-                <option value="deleted">Deleted</option>
-              </select>
+              <Select value={statusStateFilter} onValueChange={(v) => setStatusStateFilter(v as StatusFilter)}>
+                <SelectTrigger className={`${inputClass} w-auto`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All States</SelectItem>
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="closed">Closed</SelectItem>
+                  <SelectItem value="archived">Archived</SelectItem>
+                  <SelectItem value="deleted">Deleted</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {selectedStatusIds.length > 0 && (
@@ -2182,21 +2188,25 @@ export function AdminListsPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Target State *">
-                  <select
+                  <Select
                     value={statusForm.state || 'open'}
-                    onChange={e =>
+                    onValueChange={(v) =>
                       setStatusForm(prev => ({
                         ...prev,
-                        state: e.target.value as ApiTicketState,
+                        state: v as ApiTicketState,
                       }))
                     }
-                    className={inputClass}
                   >
-                    <option value="open">Open</option>
-                    <option value="closed">Closed</option>
-                    <option value="archived">Archived</option>
-                    <option value="deleted">Deleted</option>
-                  </select>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="open">Open</SelectItem>
+                      <SelectItem value="closed">Closed</SelectItem>
+                      <SelectItem value="archived">Archived</SelectItem>
+                      <SelectItem value="deleted">Deleted</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Sort Order">

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { Pencil } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { accountSessionToken, upsertRecord } from '../../lib/store'
 import {
   createApiDepartment,
@@ -35,8 +36,8 @@ const statusTone: Record<ApiDepartment['status'], string> = {
 function OptionList({ items, none }: { items: Array<{ id: string; name: string }>; none: string }) {
   return (
     <>
-      <option value="0">— {none} —</option>
-      {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      <SelectItem value="0">— {none} —</SelectItem>
+      {items.map(item => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
     </>
   )
 }
@@ -44,8 +45,8 @@ function OptionList({ items, none }: { items: Array<{ id: string; name: string }
 function RoleOptions({ roles }: { roles: Array<{ id: string; name: string }> }) {
   return (
     <>
-      <option value="0">— Select role —</option>
-      {roles.map(role => <option key={role.id} value={role.id}>{role.name || `Role ${role.id}`}</option>)}
+      <SelectItem value="0">— Select role —</SelectItem>
+      {roles.map(role => <SelectItem key={role.id} value={role.id}>{role.name || `Role ${role.id}`}</SelectItem>)}
     </>
   )
 }
@@ -160,7 +161,7 @@ export function AdminDepartmentsPage() {
     const isDefault = Boolean(current?.isDefault)
     const data: Partial<ApiDepartment> & { name: string } = {
       name: String(form.get('name') || '').trim(),
-      parentId: String(form.get('parentId') || ''),
+      parentId: ((value) => (value === '__none__' ? '' : value))(String(form.get('parentId') || '')),
       status: String(form.get('status') || 'active') as ApiDepartment['status'],
       type: String(form.get('type') || 'public') as ApiDepartment['type'],
       signature: String(form.get('signature') || ''),
@@ -327,14 +328,19 @@ export function AdminDepartmentsPage() {
             <div className={tab === 'settings' ? 'space-y-6' : 'hidden'}>
               <Section title="Department information">
                 <Field label="Parent department">
-                  <select name="parentId" defaultValue={initial?.parentId || ''} className={selectClass}>
-                    <option value="">— Top-level department —</option>
-                    {parentChoices.map(department => (
-                      <option key={department.id} value={department.id}>
-                        {department.name}{department.status !== 'active' ? ` (${department.status})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <Select name="parentId" defaultValue={initial?.parentId || '__none__'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">— Top-level department —</SelectItem>
+                      {parentChoices.map(department => (
+                        <SelectItem key={department.id} value={department.id}>
+                          {department.name}{department.status !== 'active' ? ` (${department.status})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Agents with access to the parent also see its nested departments.</span>
                 </Field>
 
@@ -343,50 +349,80 @@ export function AdminDepartmentsPage() {
                 </Field>
 
                 <Field label="Status">
-                  <select name="status" defaultValue={initial?.status || 'active'} className={selectClass} disabled={isDefault}>
-                    <option value="active">Active</option>
-                    <option value="disabled">Disabled</option>
-                    <option value="archived">Archived</option>
-                  </select>
+                  <Select name="status" defaultValue={initial?.status || 'active'} disabled={isDefault}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="disabled">Disabled</SelectItem>
+                      <SelectItem value="archived">Archived</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">
                     {isDefault ? 'The system default department always remains active.' : 'Only active departments can receive transferred tickets.'}
                   </span>
                 </Field>
 
                 <Field label="Type">
-                  <select name="type" defaultValue={initial?.type || 'public'} className={selectClass} disabled={isDefault}>
-                    <option value="public">Public</option>
-                    <option value="private">Private (internal)</option>
-                  </select>
+                  <Select name="type" defaultValue={initial?.type || 'public'} disabled={isDefault}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="public">Public</SelectItem>
+                      <SelectItem value="private">Private (internal)</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">
                     {isDefault ? 'The system default department is always public.' : 'Private departments hide their signature and assignments in the client portal.'}
                   </span>
                 </Field>
 
                 <Field label="SLA">
-                  <select name="slaId" defaultValue={initial?.slaId || '0'} className={selectClass}>
-                    <OptionList items={options.slas} none="System default" />
-                  </select>
+                  <Select name="slaId" defaultValue={initial?.slaId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.slas} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Schedule">
-                  <select name="scheduleId" defaultValue={initial?.scheduleId || '0'} className={selectClass}>
-                    <OptionList items={options.schedules} none="SLA's default" />
-                  </select>
+                  <Select name="scheduleId" defaultValue={initial?.scheduleId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.schedules} none="SLA's default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Manager">
-                  <select name="managerId" defaultValue={initial?.managerId || '0'} className={selectClass}>
-                    <OptionList items={options.staff} none="None" />
-                  </select>
+                  <Select name="managerId" defaultValue={initial?.managerId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.staff} none="None" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Ticket assignment">
-                  <select name="assignment" defaultValue={initial?.assignment || 'all'} className={selectClass}>
-                    <option value="all">All agents</option>
-                    <option value="members">Department members</option>
-                    <option value="primary">Primary members</option>
-                  </select>
+                  <Select name="assignment" defaultValue={initial?.assignment || 'all'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All agents</SelectItem>
+                      <SelectItem value="members">Department members</SelectItem>
+                      <SelectItem value="primary">Primary members</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Claim on response">
@@ -406,15 +442,25 @@ export function AdminDepartmentsPage() {
 
               <Section title="Outgoing email settings" description="Used when agents post replies to tickets routed to this department.">
                 <Field label="Outgoing email">
-                  <select name="emailId" defaultValue={initial?.emailId || '0'} className={selectClass}>
-                    <OptionList items={options.emails} none="System default" />
-                  </select>
+                  <Select name="emailId" defaultValue={initial?.emailId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.emails} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field label="Template set">
-                  <select name="templateId" defaultValue={initial?.templateId || '0'} className={selectClass}>
-                    <OptionList items={options.templates} none="System default" />
-                  </select>
+                  <Select name="templateId" defaultValue={initial?.templateId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.templates} none="System default" />
+                    </SelectContent>
+                  </Select>
                 </Field>
               </Section>
 
@@ -434,20 +480,30 @@ export function AdminDepartmentsPage() {
                 </Field>
 
                 <Field label="Auto-response email">
-                  <select name="autoresponderEmailId" defaultValue={initial?.autoresponderEmailId || '0'} className={selectClass}>
-                    <OptionList items={options.emails} none="Department email" />
-                  </select>
+                  <Select name="autoresponderEmailId" defaultValue={initial?.autoresponderEmailId || '0'}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <OptionList items={options.emails} none="Department email" />
+                    </SelectContent>
+                  </Select>
                 </Field>
               </Section>
 
               <Section title="Alerts and notices" description="Choose who receives alerts and notices for tickets routed to this department.">
                 <Field label="Recipients">
-                  <select name="alertRecipients" defaultValue={String(initial?.alertRecipients ?? 1)} className={selectClass}>
-                    <option value="2">No one (disable alerts and notices)</option>
-                    <option value="3">Admin email only</option>
-                    <option value="0">Department members only</option>
-                    <option value="1">Department and extended access members</option>
-                  </select>
+                  <Select name="alertRecipients" defaultValue={String(initial?.alertRecipients ?? 1)}>
+                    <SelectTrigger className={selectClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="2">No one (disable alerts and notices)</SelectItem>
+                      <SelectItem value="3">Admin email only</SelectItem>
+                      <SelectItem value="0">Department members only</SelectItem>
+                      <SelectItem value="1">Department and extended access members</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </Field>
               </Section>
 
@@ -466,14 +522,17 @@ export function AdminDepartmentsPage() {
                       {primaryMembers.map(member => (
                         <li key={member.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                           <span className="text-sm">{member.name} <span className="text-xs text-ink-400">(primary)</span></span>
-                          <select
-                            aria-label={`Role for ${member.name}`}
+                          <Select
                             value={member.roleId}
-                            onChange={event => setPrimaryMembers(list => list.map(item => item.id === member.id ? { ...item, roleId: event.target.value } : item))}
-                            className={`${selectClass} sm:w-56`}
+                            onValueChange={value => setPrimaryMembers(list => list.map(item => item.id === member.id ? { ...item, roleId: value } : item))}
                           >
-                            <RoleOptions roles={options.roles} />
-                          </select>
+                            <SelectTrigger aria-label={`Role for ${member.name}`} className={`${selectClass} sm:w-56`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <RoleOptions roles={options.roles} />
+                            </SelectContent>
+                          </Select>
                         </li>
                       ))}
                     </ul>
@@ -485,13 +544,23 @@ export function AdminDepartmentsPage() {
 
               <Section title="Extended access members" description="Agents from other departments who can also access tickets in this department.">
                 <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  <select aria-label="Agent" value={addStaff} onChange={event => setAddStaff(event.target.value)} className={`${selectClass} sm:w-56`}>
-                    <option value="">Select agent</option>
-                    {availableStaff.map(staff => <option key={staff.id} value={staff.id}>{staff.name}</option>)}
-                  </select>
-                  <select aria-label="Role" value={addRole} onChange={event => setAddRole(event.target.value)} className={`${selectClass} sm:w-56`}>
-                    <RoleOptions roles={options.roles} />
-                  </select>
+                  <Select value={addStaff || '__none__'} onValueChange={value => setAddStaff(value === '__none__' ? '' : value)}>
+                    <SelectTrigger aria-label="Agent" className={`${selectClass} sm:w-56`}>
+                      <SelectValue placeholder="Select agent" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">Select agent</SelectItem>
+                      {availableStaff.map(staff => <SelectItem key={staff.id} value={staff.id}>{staff.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Select value={addRole} onValueChange={value => setAddRole(value)}>
+                    <SelectTrigger aria-label="Role" className={`${selectClass} sm:w-56`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <RoleOptions roles={options.roles} />
+                    </SelectContent>
+                  </Select>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={addAlerts} onChange={event => setAddAlerts(event.target.checked)} className="h-4 w-4" />
                     Alerts
@@ -506,14 +575,17 @@ export function AdminDepartmentsPage() {
                         <li key={member.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                           <span className="text-sm">{member.name}</span>
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                            <select
-                              aria-label={`Role for ${member.name}`}
+                            <Select
                               value={member.roleId}
-                              onChange={event => setExtendedMembers(list => list.map(item => item.id === member.id ? { ...item, roleId: event.target.value } : item))}
-                              className={`${selectClass} sm:w-48`}
+                              onValueChange={value => setExtendedMembers(list => list.map(item => item.id === member.id ? { ...item, roleId: value } : item))}
                             >
-                              <RoleOptions roles={options.roles} />
-                            </select>
+                              <SelectTrigger aria-label={`Role for ${member.name}`} className={`${selectClass} sm:w-48`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <RoleOptions roles={options.roles} />
+                              </SelectContent>
+                            </Select>
                             <label className="flex items-center gap-2 text-sm">
                               <input
                                 type="checkbox"

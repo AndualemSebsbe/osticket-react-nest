@@ -3,6 +3,15 @@ import { Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import {
   createApiSavedSearch,
@@ -389,10 +398,18 @@ export function StaffSearchPage() {
     const renderSecond = operator === 'between'
     if (field.type === 'boolean') {
       return (
-        <select className={inputClass} value={String(criterion.value ?? 'true')} onChange={(event) => updateCriterion(criteria.indexOf(criterion), { value: event.target.value })}>
-          <option value="true">Yes</option>
-          <option value="false">No</option>
-        </select>
+        <Select
+          value={String(criterion.value ?? 'true')}
+          onValueChange={(value) => updateCriterion(criteria.indexOf(criterion), { value })}
+        >
+          <SelectTrigger className={inputClass}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">Yes</SelectItem>
+            <SelectItem value="false">No</SelectItem>
+          </SelectContent>
+        </Select>
       )
     }
     if (field.type === 'select' && field.options?.length) {
@@ -404,10 +421,18 @@ export function StaffSearchPage() {
         )
       }
       return (
-        <select className={inputClass} value={String(criterion.value ?? '')} onChange={(event) => updateCriterion(criteria.indexOf(criterion), { value: event.target.value })}>
-          <option value="">Any</option>
-          {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
+        <Select
+          value={String(criterion.value ?? '') || '__all__'}
+          onValueChange={(value) => updateCriterion(criteria.indexOf(criterion), { value: value === '__all__' ? '' : value })}
+        >
+          <SelectTrigger className={inputClass}>
+            <SelectValue placeholder="Any" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Any</SelectItem>
+            {field.options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
       )
     }
     if (field.type === 'date') {
@@ -465,10 +490,22 @@ export function StaffSearchPage() {
           <Card>
             <h2 className="font-semibold">Quick filters</h2>
             <p className="mt-1 text-xs text-ink-500">Choose a field to expose as a quick filter above the results.</p>
-            <select className={inputClass + ' mt-3'} value={quickFilter} onChange={(event) => { setQuickFilter(event.target.value); setQuickFilterValue('') }}>
-              <option value="">No quick filter</option>
-              {(options?.quickFilters || []).map((filter) => <option key={filter.path} value={filter.path}>{filter.label}</option>)}
-            </select>
+            <Select
+              value={quickFilter || '__none__'}
+              onValueChange={(value) => {
+                const next = value === '__none__' ? '' : value
+                setQuickFilter(next)
+                setQuickFilterValue('')
+              }}
+            >
+              <SelectTrigger className={inputClass + ' mt-3'}>
+                <SelectValue placeholder="No quick filter" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">No quick filter</SelectItem>
+                {(options?.quickFilters || []).map((filter) => <SelectItem key={filter.path} value={filter.path}>{filter.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </Card>
         </aside>
 
@@ -501,15 +538,40 @@ export function StaffSearchPage() {
                     const operators = field ? (options?.operators[field.type] || []) : []
                     return (
                       <div key={`${criterion.field}-${index}`} className="grid gap-2 rounded-xl border border-line bg-paper p-3 md:grid-cols-[minmax(10rem,1fr)_minmax(9rem,0.8fr)_minmax(10rem,1.2fr)_auto]">
-                        <select className={inputClass} value={criterion.field} onChange={(event) => {
-                          const nextField = fieldByPath.get(event.target.value)
-                          updateCriterion(index, { field: event.target.value, operator: nextField ? (options?.operators[nextField.type]?.[0]?.value || 'contains') : 'contains', value: '', value2: '' })
-                        }}>
-                          {groupedFields.map(([group, groupFields]) => <optgroup key={group} label={group}>{groupFields.map((item) => <option key={item.path} value={item.path}>{item.label}</option>)}</optgroup>)}
-                        </select>
-                        <select className={inputClass} value={criterion.operator || operators[0]?.value || 'equals'} onChange={(event) => updateCriterion(index, { operator: event.target.value, value2: '' })}>
-                          {operators.map((operator) => <option key={operator.value} value={operator.value}>{operator.label}</option>)}
-                        </select>
+                        <Select
+                          value={criterion.field}
+                          onValueChange={(value) => {
+                            const nextField = fieldByPath.get(value)
+                            updateCriterion(index, { field: value, operator: nextField ? (options?.operators[nextField.type]?.[0]?.value || 'contains') : 'contains', value: '', value2: '' })
+                          }}
+                        >
+                          <SelectTrigger className={inputClass}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {groupedFields.map(([group, groupFields]) => (
+                              <SelectGroup key={group}>
+                                <SelectLabel>{group}</SelectLabel>
+                                {groupFields.map((item) => (
+                                  <SelectItem key={item.path} value={item.path}>{item.label}</SelectItem>
+                                ))}
+                              </SelectGroup>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={criterion.operator || operators[0]?.value || 'equals'}
+                          onValueChange={(value) => updateCriterion(index, { operator: value, value2: '' })}
+                        >
+                          <SelectTrigger className={inputClass}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {operators.map((operator) => (
+                              <SelectItem key={operator.value} value={operator.value}>{operator.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                         <div className="min-w-0">{renderCriterionValue(criterion)}</div>
                         <button type="button" className={btnGhost} onClick={() => removeCriterion(index)} aria-label="Remove criterion">Remove</button>
                       </div>
@@ -576,26 +638,68 @@ export function StaffSearchPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Search title"><input className={inputClass} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Overdue high priority tickets" /></Field>
                   <Field label="Quick filter field">
-                    <select className={inputClass} value={quickFilter} onChange={(event) => { setQuickFilter(event.target.value); setQuickFilterValue('') }}>
-                      <option value="">No quick filter</option>
-                      {(options?.quickFilters || []).map((filter) => <option key={filter.path} value={filter.path}>{filter.label}</option>)}
-                    </select>
+                    <Select
+                      value={quickFilter || '__none__'}
+                      onValueChange={(value) => {
+                        const next = value === '__none__' ? '' : value
+                        setQuickFilter(next)
+                        setQuickFilterValue('')
+                      }}
+                    >
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue placeholder="No quick filter" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">No quick filter</SelectItem>
+                        {(options?.quickFilters || []).map((filter) => (
+                          <SelectItem key={filter.path} value={filter.path}>{filter.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Default sorting">
-                    <select className={inputClass} value={sort.field} onChange={(event) => setSort({ ...sort, field: event.target.value })}>
-                      {(options?.sorts || []).map((field) => <option key={field.path} value={field.path}>{field.label}</option>)}
-                    </select>
+                    <Select
+                      value={sort.field}
+                      onValueChange={(value) => setSort({ ...sort, field: value })}
+                    >
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(options?.sorts || []).map((field) => (
+                          <SelectItem key={field.path} value={field.path}>{field.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Sort direction">
-                    <select className={inputClass} value={sort.direction} onChange={(event) => setSort({ field: sort.field, direction: event.target.value === 'asc' ? 'asc' : 'desc' })}>
-                      <option value="desc">Descending</option>
-                      <option value="asc">Ascending</option>
-                    </select>
+                    <Select
+                      value={sort.direction}
+                      onValueChange={(value) => setSort({ field: sort.field, direction: value === 'asc' ? 'asc' : 'desc' })}
+                    >
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="desc">Descending</SelectItem>
+                        <SelectItem value="asc">Ascending</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Results per page">
-                    <select className={inputClass} value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}>
-                      {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-                    </select>
+                    <Select
+                      value={String(pageSize)}
+                      onValueChange={(value) => setPageSize(Number(value))}
+                    >
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PAGE_SIZES.map((size) => (
+                          <SelectItem key={size} value={String(size)}>{size}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Export">
                     <label className="flex min-h-10 items-center gap-2 text-sm text-ink-700">
@@ -625,10 +729,24 @@ export function StaffSearchPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {quickFilterField ? (
                     (quickFilterField.options || []).length ? (
-                      <select className={inputClass + ' w-auto'} value={quickFilterValue} onChange={(event) => { const value = event.target.value; setQuickFilterValue(value); void runSearch(1, { quickFilter: quickFilter, quickFilterValue: value || undefined }) }}>
-                        <option value="">All {quickFilterField.label.toLocaleLowerCase()}</option>
-                        {quickFilterField.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
+                      <Select
+                        value={quickFilterValue || '__all__'}
+                        onValueChange={(value) => {
+                          const next = value === '__all__' ? '' : value
+                          setQuickFilterValue(next)
+                          void runSearch(1, { quickFilter: quickFilter, quickFilterValue: next || undefined })
+                        }}
+                      >
+                        <SelectTrigger className={inputClass + ' w-auto'}>
+                          <SelectValue placeholder={`All ${quickFilterField.label.toLocaleLowerCase()}`} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">All {quickFilterField.label.toLocaleLowerCase()}</SelectItem>
+                          {quickFilterField.options.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     ) : (
                       <div className="flex items-center gap-2">
                         <input

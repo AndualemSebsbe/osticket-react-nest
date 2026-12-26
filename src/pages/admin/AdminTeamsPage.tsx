@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -366,14 +367,19 @@ export function AdminTeamsPage() {
                 </Field>
 
                 <Field label="Team lead">
-                  <select value={leadId} onChange={event => chooseLead(event.target.value)} className={inputClass}>
-                    <option value="0">— None —</option>
-                    {data.staff.map(staff => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.name}{staff.active ? '' : ' (inactive)'}{staff.onvacation ? ' (on vacation)' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={leadId} onValueChange={chooseLead}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="— None —" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">— None —</SelectItem>
+                      {data.staff.map(staff => (
+                        <SelectItem key={staff.id} value={staff.id}>
+                          {staff.name}{staff.active ? '' : ' (inactive)'}{staff.onvacation ? ' (on vacation)' : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <span className="mt-1 block text-xs font-normal text-ink-500">Selecting an agent who is not yet a member adds them to the team with alerts enabled.</span>
                 </Field>
 
@@ -418,14 +424,19 @@ export function AdminTeamsPage() {
             <div className={tab === 'members' ? 'space-y-4' : 'hidden'}>
               <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line bg-paper px-4 py-3">
                 <Field label="Add agent" className="min-w-48 flex-1">
-                  <select value={addMemberId} onChange={event => setAddMemberId(event.target.value)} className={inputClass}>
-                    <option value="">— Select agent —</option>
-                    {availableStaff.map(staff => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.name}{staff.departmentName ? ` · ${staff.departmentName}` : ''}{staff.active ? '' : ' (inactive)'}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={addMemberId || '__none__'} onValueChange={(v) => setAddMemberId(v === '__none__' ? '' : v)}>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="— Select agent —" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">— Select agent —</SelectItem>
+                      {availableStaff.map(staff => (
+                        <SelectItem key={staff.id} value={staff.id}>
+                          {staff.name}{staff.departmentName ? ` · ${staff.departmentName}` : ''}{staff.active ? '' : ' (inactive)'}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <label className="flex items-center gap-2 pb-2 text-sm">
                   <input type="checkbox" checked={addMemberAlerts} onChange={event => setAddMemberAlerts(event.target.checked)} className="h-4 w-4" />
@@ -505,11 +516,16 @@ export function AdminTeamsPage() {
               />
             </Field>
             <Field label="Status">
-              <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)} className={`${inputClass} sm:w-40`}>
-                <option value="all">All teams</option>
-                <option value="active">Active</option>
-                <option value="disabled">Disabled</option>
-              </select>
+              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+                <SelectTrigger className={`${inputClass} sm:w-40`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All teams</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="disabled">Disabled</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
           </div>
           <p className="text-sm text-ink-500">

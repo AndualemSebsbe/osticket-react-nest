@@ -11,6 +11,7 @@ import {
 } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { isStaffRole, isSuperAdminRole, roleLabel } from '../../lib/roles'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 
 type SortColumn = 'id' | 'title' | 'type' | 'date' | 'ip' | 'logger'
 type SortOrder = 'asc' | 'desc'
@@ -926,17 +927,20 @@ export function AdminSystemLogsPage() {
 
             <div className="flex items-center gap-2">
               <label htmlFor="log-level-select" className="text-xs font-medium text-ink-600">Log Level:</label>
-              <select
-                id="log-level-select"
+              <Select
                 value={typeFilter}
-                onChange={(e) => { setTypeFilter(e.target.value as 'all' | 'Error' | 'Warning' | 'Debug'); setPage(1) }}
-                className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
+                onValueChange={(value) => { setTypeFilter(value as 'all' | 'Error' | 'Warning' | 'Debug'); setPage(1) }}
               >
-                <option value="all">All</option>
-                <option value="Error">ERROR</option>
-                <option value="Warning">WARN</option>
-                <option value="Debug">DEBUG</option>
-              </select>
+                <SelectTrigger id="log-level-select" className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="Error">ERROR</SelectItem>
+                  <SelectItem value="Warning">WARN</SelectItem>
+                  <SelectItem value="Debug">DEBUG</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="relative min-w-[14rem] flex-1">
@@ -972,17 +976,20 @@ export function AdminSystemLogsPage() {
         </p>
         <div className="flex items-center gap-1.5 text-xs text-ink-500">
           <label htmlFor="page-size-select">Per page:</label>
-          <select
-            id="page-size-select"
-            value={pageSize}
-            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1) }}
-            className="rounded-lg border border-line bg-paper px-2 py-1 text-xs text-ink-800"
+          <Select
+            value={String(pageSize)}
+            onValueChange={(value) => { setPageSize(Number(value)); setPage(1) }}
           >
-            <option value="10">10</option>
-            <option value="25">25</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
-          </select>
+            <SelectTrigger id="page-size-select" className="rounded-lg border border-line bg-paper px-2 py-1 text-xs text-ink-800">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="10">10</SelectItem>
+              <SelectItem value="25">25</SelectItem>
+              <SelectItem value="50">50</SelectItem>
+              <SelectItem value="100">100</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

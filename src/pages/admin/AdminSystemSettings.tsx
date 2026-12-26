@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import {
   getApiSystemSettings,
@@ -242,20 +243,24 @@ export function AdminSystemSettings() {
                 />
               </Field>
               <Field label="Default Department">
-                <select
+                <Select
                   required
-                  value={values.defaultDeptId}
-                  onChange={(event) => setValue('defaultDeptId', event.target.value)}
-                  className={inputClass}
+                  value={values.defaultDeptId || '__none__'}
+                  onValueChange={(value) => setValue('defaultDeptId', value === '__none__' ? '' : value)}
                 >
-                  <option value="">— Select Default Department —</option>
-                  {departmentOptions.map((department) => (
-                    <option key={department.id} value={department.id}>
-                      {department.name}
-                      {department.isPublic ? '' : ' (private)'}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Default Department —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— Select Default Department —</SelectItem>
+                    {departmentOptions.map((department) => (
+                      <SelectItem key={department.id} value={department.id}>
+                        {department.name}
+                        {department.isPublic ? '' : ' (private)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Used when a ticket is not routed by a help topic, mailbox, or filter.
                 </span>
@@ -281,33 +286,45 @@ export function AdminSystemSettings() {
                 </span>
               </Field>
               <Field label="Default Page Size">
-                <select
-                  value={values.maxPageSize}
-                  onChange={(event) => setValue('maxPageSize', Number(event.target.value))}
-                  className={inputClass}
+                <Select
+                  value={String(values.maxPageSize)}
+                  onValueChange={(value) => setValue('maxPageSize', Number(value))}
                 >
-                  {data.options.pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.pageSizes.map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Default Log Level">
-                <select
+                <Select
                   value={values.logLevel}
-                  onChange={(event) => setValue('logLevel', event.target.value as ApiSystemSettingsValues['logLevel'])}
-                  className={inputClass}
+                  onValueChange={(value) => setValue('logLevel', value as ApiSystemSettingsValues['logLevel'])}
                 >
-                  {data.options.logLevels.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.logLevels.map((level) => <SelectItem key={level.value} value={level.value}>{level.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Purge Logs">
-                <select
-                  value={values.logGracePeriod}
-                  onChange={(event) => setValue('logGracePeriod', Number(event.target.value))}
-                  className={inputClass}
+                <Select
+                  value={String(values.logGracePeriod)}
+                  onValueChange={(value) => setValue('logGracePeriod', Number(value))}
                 >
-                  {data.options.logGracePeriods.map((period) => (
-                    <option key={period.value} value={period.value}>{period.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.logGracePeriods.map((period) => (
+                      <SelectItem key={period.value} value={String(period.value)}>{period.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Show Avatars">
                 <label className="flex items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2.5 text-sm font-normal">
@@ -351,16 +368,19 @@ export function AdminSystemSettings() {
                     placeholder="192.168.1.1, 192.168.2.0/24"
                     className={inputClass}
                   />
-                  <select
-                    aria-label="ACL scope"
+                  <Select
                     value={values.aclBackend}
-                    onChange={(event) => setValue('aclBackend', event.target.value)}
-                    className={inputClass}
+                    onValueChange={(value) => setValue('aclBackend', value)}
                   >
-                    {data.options.aclBackends.map((backend) => (
-                      <option key={backend.value} value={backend.value}>{backend.label}</option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="ACL scope" className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {data.options.aclBackends.map((backend) => (
+                        <SelectItem key={backend.value} value={backend.value}>{backend.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Comma separated IP addresses or CIDR ranges. Choose where the allow-list is enforced.
@@ -462,19 +482,23 @@ export function AdminSystemSettings() {
                 </label>
               </Field>
               <Field label="Client Registration Method">
-                <select
+                <Select
                   value={values.clientRegistration}
-                  onChange={(event) => setValue('clientRegistration', event.target.value as ApiSystemSettingsValues['clientRegistration'])}
-                  className={inputClass}
+                  onValueChange={(value) => setValue('clientRegistration', value as ApiSystemSettingsValues['clientRegistration'])}
                 >
-                  {(data.options.registrationModes || [
-                    { value: 'public', label: 'Public — Anyone can register' },
-                    { value: 'closed', label: 'Private — Only agents/admins create accounts' },
-                    { value: 'disabled', label: 'Disabled — Registration closed' },
-                  ]).map((mode) => (
-                    <option key={mode.value} value={mode.value}>{mode.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(data.options.registrationModes || [
+                      { value: 'public', label: 'Public — Anyone can register' },
+                      { value: 'closed', label: 'Private — Only agents/admins create accounts' },
+                      { value: 'disabled', label: 'Disabled — Registration closed' },
+                    ]).map((mode) => (
+                      <SelectItem key={mode.value} value={mode.value}>{mode.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
             </div>
           </div>
@@ -488,51 +512,75 @@ export function AdminSystemSettings() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Default Locale">
-                <select value={values.defaultLocale} onChange={(event) => setValue('defaultLocale', event.target.value)} className={inputClass}>
-                  <option value="">Use Language Preference</option>
-                  {data.options.languages.map((language) => (
-                    <option key={language.value} value={language.value}>{language.label}</option>
-                  ))}
-                </select>
+                <Select value={values.defaultLocale || '__locale_default__'} onValueChange={(value) => setValue('defaultLocale', value === '__locale_default__' ? '' : value)}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__locale_default__">Use Language Preference</SelectItem>
+                    {data.options.languages.map((language) => (
+                      <SelectItem key={language.value} value={language.value}>{language.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Default Time Zone">
-                <select value={values.defaultTimezone} onChange={(event) => setValue('defaultTimezone', event.target.value)} className={inputClass}>
-                  {data.options.timezones.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
-                </select>
+                <Select value={values.defaultTimezone} onValueChange={(value) => setValue('defaultTimezone', value)}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.timezones.map((timezone) => <SelectItem key={timezone} value={timezone}>{timezone}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Date and Time Format">
-                <select
-                  value={values.dateFormats}
-                  onChange={(event) => setValue('dateFormats', event.target.value as ApiSystemSettingsValues['dateFormats'])}
-                  className={inputClass}
+                <Select
+                  value={values.dateFormats || '__default__'}
+                  onValueChange={(value) => setValue('dateFormats', (value === '__default__' ? '' : value) as ApiSystemSettingsValues['dateFormats'])}
                 >
-                  <option value="">Locale Defaults</option>
-                  <option value="24">Locale Defaults, 24-hour Time</option>
-                  <option value="custom">— Advanced —</option>
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">Locale Defaults</SelectItem>
+                    <SelectItem value="24">Locale Defaults, 24-hour Time</SelectItem>
+                    <SelectItem value="custom">— Advanced —</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Default Schedule">
-                <select value={values.scheduleId} onChange={(event) => setValue('scheduleId', event.target.value)} className={inputClass}>
-                  <option value="0">— None —</option>
-                  {data.schedules.map((schedule) => (
-                    <option key={schedule.id} value={schedule.id}>
-                      {schedule.name}{schedule.timezone ? ` (${schedule.timezone})` : ''}
-                    </option>
-                  ))}
-                </select>
+                <Select value={values.scheduleId} onValueChange={(value) => setValue('scheduleId', value)}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">— None —</SelectItem>
+                    {data.schedules.map((schedule) => (
+                      <SelectItem key={schedule.id} value={schedule.id}>
+                        {schedule.name}{schedule.timezone ? ` (${schedule.timezone})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Business hours schedule used when an SLA does not specify one.
                 </span>
               </Field>
               <Field label="Default SLA">
-                <select value={values.defaultSlaId} onChange={(event) => setValue('defaultSlaId', event.target.value)} className={inputClass}>
-                  <option value="0">— None —</option>
-                  {data.slas.map((sla) => (
-                    <option key={sla.id} value={sla.id}>
-                      {sla.name} ({sla.graceHours}h)
-                    </option>
-                  ))}
-                </select>
+                <Select value={values.defaultSlaId} onValueChange={(value) => setValue('defaultSlaId', value)}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">— None —</SelectItem>
+                    {data.slas.map((sla) => (
+                      <SelectItem key={sla.id} value={sla.id}>
+                        {sla.name} ({sla.graceHours}h)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Applied when a help topic or department does not specify an SLA plan.
                 </span>
@@ -594,15 +642,19 @@ export function AdminSystemSettings() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Primary Language">
-                <select
+                <Select
                   value={values.systemLanguage}
-                  onChange={(event) => setValue('systemLanguage', event.target.value)}
-                  className={inputClass}
+                  onValueChange={(value) => setValue('systemLanguage', value)}
                 >
-                  {data.options.languages.map((language) => (
-                    <option key={language.value} value={language.value}>{language.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.languages.map((language) => (
+                      <SelectItem key={language.value} value={language.value}>{language.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Used when an agent or user language preference is unavailable.
                 </span>
@@ -641,26 +693,34 @@ export function AdminSystemSettings() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Store Attachments">
-                <select
+                <Select
                   value={values.defaultStorageBk}
-                  onChange={(event) => setValue('defaultStorageBk', event.target.value)}
-                  className={inputClass}
+                  onValueChange={(value) => setValue('defaultStorageBk', value)}
                 >
-                  {data.options.storageBackends.map((backend) => (
-                    <option key={backend.value} value={backend.value}>{backend.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.storageBackends.map((backend) => (
+                      <SelectItem key={backend.value} value={backend.value}>{backend.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Agent Maximum File Size">
-                <select
-                  value={values.maxFileSize}
-                  onChange={(event) => setValue('maxFileSize', Number(event.target.value))}
-                  className={inputClass}
+                <Select
+                  value={String(values.maxFileSize)}
+                  onValueChange={(value) => setValue('maxFileSize', Number(value))}
                 >
-                  {data.options.maxFileSizes.map((size) => (
-                    <option key={size.value} value={size.value}>{size.label}</option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.options.maxFileSizes.map((size) => (
+                      <SelectItem key={size.value} value={String(size.value)}>{size.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="mt-1 block text-xs font-normal text-ink-500">
                   Applies to canned responses, knowledgebase articles, and ticket or task attachments.
                 </span>

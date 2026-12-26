@@ -12,6 +12,7 @@ import {
 import { ActivityChart } from "./ActivityChart";
 import { UserAvatar } from "./UserAvatar";
 import { Card, btnGhost, inputClass } from "./ui";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { useAuth } from "../context/AuthContext";
 import {
   downloadAgentReportExport,
@@ -631,20 +632,21 @@ export function AgentReportsPanel() {
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
                 Department
               </label>
-              <select
-                value={deptId}
-                onChange={(e) => handleDeptChange(e.target.value)}
-                className={`${inputClass} text-sm`}
-              >
-                <option value="">All departments</option>
-                {(report?.departments || []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.adminCount} admin
-                    {d.adminCount === 1 ? "" : "s"}, {d.agentCount} agent
-                    {d.agentCount === 1 ? "" : "s"})
-                  </option>
-                ))}
-              </select>
+              <Select value={deptId || "__all__"} onValueChange={(value) => handleDeptChange(value === "__all__" ? "" : value)}>
+                <SelectTrigger aria-label="Department" className="text-sm">
+                  <SelectValue placeholder="All departments" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All departments</SelectItem>
+                  {(report?.departments || []).map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name} ({d.adminCount} admin
+                      {d.adminCount === 1 ? "" : "s"}, {d.agentCount} agent
+                      {d.agentCount === 1 ? "" : "s"})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           ) : null}
 

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import {
   ApiCompanyField,
   ApiCompanyImage,
@@ -368,14 +369,19 @@ export function AdminCompanySettings() {
             onChange={(event) => setValue(field.name, event.target.checked ? '1' : '0')}
           />
         ) : field.type === 'choices' ? (
-          <select className={inputClass} value={value} onChange={(event) => setValue(field.name, event.target.value)}>
-            <option value="">— Select —</option>
-            {choiceOptions(field).map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+          <Select value={value === '' ? '__none__' : value} onValueChange={(nextValue) => setValue(field.name, nextValue === '__none__' ? '' : nextValue)}>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="— Select —" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">— Select —</SelectItem>
+              {choiceOptions(field).map((choice) => (
+                <SelectItem key={choice.value} value={choice.value}>
+                  {choice.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : field.type === 'info' ? (
           <p className="whitespace-pre-wrap text-sm font-normal text-ink-600">{value || field.label}</p>
         ) : (
@@ -465,55 +471,58 @@ export function AdminCompanySettings() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Landing Page">
-                <select
-                  className={inputClass}
-                  value={selected.landingPageId}
-                  onChange={(event) => setSelected((current) => ({ ...current, landingPageId: event.target.value }))}
-                >
-                  <option value="0">— Select Landing Page —</option>
-                  {pagesByType.landing.map((page) => (
-                    <option key={page.id} value={page.id}>
-                      {page.name}
-                      {page.active ? '' : ' (inactive)'}
-                    </option>
-                  ))}
-                </select>
+                <Select value={selected.landingPageId} onValueChange={(value) => setSelected((current) => ({ ...current, landingPageId: value }))}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Landing Page —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">— Select Landing Page —</SelectItem>
+                    {pagesByType.landing.map((page) => (
+                      <SelectItem key={page.id} value={page.id}>
+                        {page.name}
+                        {page.active ? '' : ' (inactive)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {!pagesByType.landing.length ? (
                   <span className="mt-1 block text-xs font-normal text-amber-700">No landing pages have been created yet.</span>
                 ) : null}
               </Field>
               <Field label="Offline Page">
-                <select
-                  className={inputClass}
-                  value={selected.offlinePageId}
-                  onChange={(event) => setSelected((current) => ({ ...current, offlinePageId: event.target.value }))}
-                >
-                  <option value="0">— Select Offline Page —</option>
-                  {pagesByType.offline.map((page) => (
-                    <option key={page.id} value={page.id}>
-                      {page.name}
-                      {page.active ? '' : ' (inactive)'}
-                    </option>
-                  ))}
-                </select>
+                <Select value={selected.offlinePageId} onValueChange={(value) => setSelected((current) => ({ ...current, offlinePageId: value }))}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Offline Page —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">— Select Offline Page —</SelectItem>
+                    {pagesByType.offline.map((page) => (
+                      <SelectItem key={page.id} value={page.id}>
+                        {page.name}
+                        {page.active ? '' : ' (inactive)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {!pagesByType.offline.length ? (
                   <span className="mt-1 block text-xs font-normal text-amber-700">No offline pages have been created yet.</span>
                 ) : null}
               </Field>
               <Field label="Default Thank-You Page" className="sm:col-span-2">
-                <select
-                  className={inputClass}
-                  value={selected.thankYouPageId}
-                  onChange={(event) => setSelected((current) => ({ ...current, thankYouPageId: event.target.value }))}
-                >
-                  <option value="0">— Select Thank-You Page —</option>
-                  {pagesByType.thankYou.map((page) => (
-                    <option key={page.id} value={page.id}>
-                      {page.name}
-                      {page.active ? '' : ' (inactive)'}
-                    </option>
-                  ))}
-                </select>
+                <Select value={selected.thankYouPageId} onValueChange={(value) => setSelected((current) => ({ ...current, thankYouPageId: value }))}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Thank-You Page —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">— Select Thank-You Page —</SelectItem>
+                    {pagesByType.thankYou.map((page) => (
+                      <SelectItem key={page.id} value={page.id}>
+                        {page.name}
+                        {page.active ? '' : ' (inactive)'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {!pagesByType.thankYou.length ? (
                   <span className="mt-1 block text-xs font-normal text-amber-700">No thank-you pages have been created yet.</span>
                 ) : null}

@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
 import type { Database } from '../../types'
@@ -67,7 +68,10 @@ export function EntityManager<K extends keyof Database>({
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
-      } else next[field.name] = String(form.get(field.name) ?? '')
+      } else {
+        const rawValue = String(form.get(field.name) ?? '')
+        next[field.name] = field.type === 'select' && rawValue === '__none__' ? '' : rawValue
+      }
     }
     setSaving(true)
     setSaveError('')
@@ -141,13 +145,21 @@ export function EntityManager<K extends keyof Database>({
                       className={inputClass}
                     />
                   ) : field.type === 'select' ? (
-                    <select name={field.name} defaultValue={String(current[field.name] ?? '')} className={inputClass}>
-                      {(field.options ?? []).map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
+                    <Select name={field.name} defaultValue={String(current[field.name] ?? '') === '' ? '__none__' : String(current[field.name] ?? '')}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(field.options ?? []).map((o) => {
+                          const optionValue = o.value === '' ? '__none__' : o.value
+                          return (
+                            <SelectItem key={optionValue} value={optionValue}>
+                              {o.label}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
                   ) : field.type === 'checkbox' ? (
                     <input name={field.name} type="checkbox" defaultChecked={Boolean(current[field.name])} className="h-4 w-4" />
                   ) : (

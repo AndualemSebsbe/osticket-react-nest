@@ -11,6 +11,13 @@ import {
   inputClass,
   PageHeader,
 } from "../../components/ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useDb } from "../../hooks/useDb";
@@ -544,15 +551,18 @@ export function AdminUserVerificationPage() {
             onChange={(e) => setQuery(e.target.value)}
             className={`${inputClass} sm:max-w-xs`}
           />
-          <select
-            aria-label="Filter accounts"
+          <Select
             value={filter}
-            onChange={(e) => setFilter(e.target.value as "pending" | "all")}
-            className={`${inputClass} sm:w-auto`}
+            onValueChange={(value) => setFilter(value as "pending" | "all")}
           >
-            <option value="pending">Pending review</option>
-            <option value="all">All accounts</option>
-          </select>
+            <SelectTrigger aria-label="Filter accounts" className={`${inputClass} sm:w-auto`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="pending">Pending review</SelectItem>
+              <SelectItem value="all">All accounts</SelectItem>
+            </SelectContent>
+          </Select>
           <button
             type="button"
             className={btnGhost}
@@ -951,33 +961,41 @@ export function AdminSlasPage() {
               </span>
             </Field>
             <Field label="Schedule">
-              <select
+              <Select
                 name="scheduleId"
                 defaultValue={
                   editing === "new" ? defaultScheduleId : editing.scheduleId
                 }
-                className={inputClass}
               >
-                <option value="0">No schedule</option>
-                {schedules.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                    {item.timezone ? " (" + item.timezone + ")" : ""}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0">No schedule</SelectItem>
+                  {schedules.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                      {item.timezone ? " (" + item.timezone + ")" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Status">
-              <select
+              <Select
                 name="active"
                 defaultValue={
                   editing === "new" || editing.active ? "on" : "off"
                 }
-                className={inputClass}
               >
-                <option value="on">Active</option>
-                <option value="off">Disabled</option>
-              </select>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="on">Active</SelectItem>
+                  <SelectItem value="off">Disabled</SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
             <Field label="Transient">
               <input
@@ -1344,22 +1362,25 @@ export function AdminSchedulesPage() {
               Used when an SLA does not specify its own schedule.
             </p>
           </div>
-          <select
-            aria-label="System default schedule"
+          <Select
             disabled={saving}
             value={data.defaultScheduleId}
-            onChange={(e) => void changeDefault(e.target.value)}
-            className={`${inputClass} sm:max-w-sm`}
+            onValueChange={(value) => void changeDefault(value)}
           >
-            <option value="0">No default schedule</option>
-            {data.schedules
-              .filter((s) => s.type === "bizhrs")
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-          </select>
+            <SelectTrigger aria-label="System default schedule" className={`${inputClass} sm:max-w-sm`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="0">No default schedule</SelectItem>
+              {data.schedules
+                .filter((s) => s.type === "bizhrs")
+                .map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
         </div>
       </Card>
       {error ? (
@@ -1408,15 +1429,19 @@ export function AdminSchedulesPage() {
               />
             </Field>
             <Field label="Type">
-              <select
+              <Select
                 name="type"
                 disabled={editing !== "new"}
                 defaultValue={current?.type || "bizhrs"}
-                className={inputClass}
               >
-                <option value="bizhrs">Business hours</option>
-                <option value="hdays">Holiday hours</option>
-              </select>
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="bizhrs">Business hours</SelectItem>
+                  <SelectItem value="hdays">Holiday hours</SelectItem>
+                </SelectContent>
+              </Select>
               {editing !== "new" ? (
                 <span className="text-xs text-ink-500">
                   Schedule type is fixed when created.
@@ -1560,21 +1585,25 @@ export function AdminSchedulesPage() {
                   />
                 </Field>
                 <Field label="Repeats">
-                  <select
+                  <Select
                     value={entryDraft.repeats}
-                    onChange={(e) =>
-                      setEntryDraft({ ...entryDraft, repeats: e.target.value })
+                    onValueChange={(value) =>
+                      setEntryDraft({ ...entryDraft, repeats: value })
                     }
-                    className={inputClass}
                   >
-                    {repeatOptions.map((x) => (
-                      <option key={x} value={x}>
-                        {x === "never"
-                          ? "Once"
-                          : x[0].toUpperCase() + x.slice(1)}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {repeatOptions.map((x) => (
+                        <SelectItem key={x} value={x}>
+                          {x === "never"
+                            ? "Once"
+                            : x[0].toUpperCase() + x.slice(1)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field label="Starts on">
                   <input
@@ -1621,104 +1650,120 @@ export function AdminSchedulesPage() {
                 </Field>
                 {entryDraft.repeats === "weekly" ? (
                   <Field label="Day of week">
-                    <select
-                      value={entryDraft.day || 1}
-                      onChange={(e) =>
+                    <Select
+                      value={String(entryDraft.day || 1)}
+                      onValueChange={(value) =>
                         setEntryDraft({
                           ...entryDraft,
-                          day: Number(e.target.value),
+                          day: Number(value),
                         })
                       }
-                      className={inputClass}
                     >
-                      {[
-                        "Monday",
-                        "Tuesday",
-                        "Wednesday",
-                        "Thursday",
-                        "Friday",
-                        "Saturday",
-                        "Sunday",
-                      ].map((d, i) => (
-                        <option key={d} value={i + 1}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[
+                          "Monday",
+                          "Tuesday",
+                          "Wednesday",
+                          "Thursday",
+                          "Friday",
+                          "Saturday",
+                          "Sunday",
+                        ].map((d, i) => (
+                          <SelectItem key={d} value={String(i + 1)}>
+                            {d}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 ) : null}
                 {entryDraft.repeats === "monthly" ? (
                   <Field label="Day of month">
-                    <select
-                      value={entryDraft.day || 1}
-                      onChange={(e) =>
+                    <Select
+                      value={String(entryDraft.day || 1)}
+                      onValueChange={(value) =>
                         setEntryDraft({
                           ...entryDraft,
-                          day: Number(e.target.value),
+                          day: Number(value),
                         })
                       }
-                      className={inputClass}
                     >
-                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                          <SelectItem key={d} value={String(d)}>
+                            {d}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 ) : null}
                 {entryDraft.repeats === "yearly" ? (
                   <>
                     <Field label="Month">
-                      <select
-                        value={entryDraft.month || 1}
-                        onChange={(e) =>
+                      <Select
+                        value={String(entryDraft.month || 1)}
+                        onValueChange={(value) =>
                           setEntryDraft({
                             ...entryDraft,
-                            month: Number(e.target.value),
+                            month: Number(value),
                           })
                         }
-                        className={inputClass}
                       >
-                        {[
-                          "January",
-                          "February",
-                          "March",
-                          "April",
-                          "May",
-                          "June",
-                          "July",
-                          "August",
-                          "September",
-                          "October",
-                          "November",
-                          "December",
-                        ].map((m, i) => (
-                          <option key={m} value={i + 1}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger className={inputClass}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[
+                            "January",
+                            "February",
+                            "March",
+                            "April",
+                            "May",
+                            "June",
+                            "July",
+                            "August",
+                            "September",
+                            "October",
+                            "November",
+                            "December",
+                          ].map((m, i) => (
+                            <SelectItem key={m} value={String(i + 1)}>
+                              {m}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </Field>
                     <Field label="Day of month">
-                      <select
-                        value={entryDraft.day || 1}
-                        onChange={(e) =>
+                      <Select
+                        value={String(entryDraft.day || 1)}
+                        onValueChange={(value) =>
                           setEntryDraft({
                             ...entryDraft,
-                            day: Number(e.target.value),
+                            day: Number(value),
                           })
                         }
-                        className={inputClass}
                       >
-                        {Array.from({ length: 31 }, (_, i) => i + 1).map(
-                          (d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ),
-                        )}
-                      </select>
+                        <SelectTrigger className={inputClass}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Array.from({ length: 31 }, (_, i) => i + 1).map(
+                            (d) => (
+                              <SelectItem key={d} value={String(d)}>
+                                {d}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
                     </Field>
                   </>
                 ) : null}
@@ -2339,8 +2384,10 @@ function SuperAdminAccountPanel({
     const phone = String(form.get("phone") || "").trim();
     const title = String(form.get("title") || "").trim();
     const password = String(form.get("password") || "");
-    const deptId = String(form.get("deptId") || "");
-    const roleId = String(form.get("roleId") || "");
+    const deptIdRaw = String(form.get("deptId") || "");
+    const roleIdRaw = String(form.get("roleId") || "");
+    const deptId = deptIdRaw === "__none__" ? "" : deptIdRaw;
+    const roleId = roleIdRaw === "__none__" ? "" : roleIdRaw;
     if (
       !name ||
       !email ||
@@ -2569,34 +2616,42 @@ function SuperAdminAccountPanel({
                 />
               </Field>
               <Field label="Primary department *">
-                <select
+                <Select
                   name="deptId"
                   required
-                  defaultValue={editing === "new" ? "" : editing.deptId}
-                  className={inputClass}
+                  defaultValue={editing === "new" ? "__none__" : (editing.deptId || "__none__")}
                 >
-                  <option value="">— Select Department —</option>
-                  {departments.map((dept) => (
-                    <option key={dept.id} value={dept.id}>
-                      {dept.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Department —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— Select Department —</SelectItem>
+                    {departments.map((dept) => (
+                      <SelectItem key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <Field label="Primary role *">
-                <select
+                <Select
                   name="roleId"
                   required
-                  defaultValue={editing === "new" ? "" : editing.roleId}
-                  className={inputClass}
+                  defaultValue={editing === "new" ? "__none__" : (editing.roleId || "__none__")}
                 >
-                  <option value="">— Select Role —</option>
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="— Select Role —" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">— Select Role —</SelectItem>
+                    {roles.map((role) => (
+                      <SelectItem key={role.id} value={role.id}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
               <label className="flex items-end gap-2 pb-2 text-sm">
                 <input
@@ -2815,8 +2870,10 @@ export function AdminAgentsPage() {
     const lastName = String(form.get("lastname") || "").trim();
     const email = String(form.get("email") || "").trim();
     const username = String(form.get("username") || "").trim();
-    const deptId = String(form.get("deptId") || "");
-    const roleId = String(form.get("roleId") || "");
+    const deptIdRaw = String(form.get("deptId") || "");
+    const roleIdRaw = String(form.get("roleId") || "");
+    const deptId = deptIdRaw === "__none__" ? "" : deptIdRaw;
+    const roleId = roleIdRaw === "__none__" ? "" : roleIdRaw;
     if (
       !firstName ||
       !lastName ||
@@ -3166,32 +3223,40 @@ export function AdminAgentsPage() {
             {massAction === "change-department" && (
               <div className="flex flex-wrap items-end gap-3">
                 <Field label="New Department">
-                  <select
-                    value={massActionDept}
-                    onChange={(e) => setMassActionDept(e.target.value)}
-                    className={inputClass}
+                  <Select
+                    value={massActionDept || "__none__"}
+                    onValueChange={(value) => setMassActionDept(value === "__none__" ? "" : value)}
                   >
-                    <option value="">— Select Department —</option>
-                    {options.departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="— Select Department —" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">— Select Department —</SelectItem>
+                      {options.departments.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field label="Role">
-                  <select
-                    value={massActionRole}
-                    onChange={(e) => setMassActionRole(e.target.value)}
-                    className={inputClass}
+                  <Select
+                    value={massActionRole || "__none__"}
+                    onValueChange={(value) => setMassActionRole(value === "__none__" ? "" : value)}
                   >
-                    <option value="">— Select Role —</option>
-                    {options.roles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className={inputClass}>
+                      <SelectValue placeholder="— Select Role —" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">— Select Role —</SelectItem>
+                      {options.roles.map((r) => (
+                        <SelectItem key={r.id} value={r.id}>
+                          {r.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </Field>
               </div>
             )}
@@ -3229,38 +3294,46 @@ export function AdminAgentsPage() {
       <Card className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Department">
-            <select
-              value={filterDept}
-              onChange={(e) => {
-                setFilterDept(e.target.value);
+            <Select
+              value={filterDept || "__all__"}
+              onValueChange={(value) => {
+                setFilterDept(value === "__all__" ? "" : value);
                 setPage(1);
               }}
-              className={inputClass + " w-48"}
             >
-              <option value="">— All Departments —</option>
-              {options.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className={inputClass + " w-48"}>
+                <SelectValue placeholder="— All Departments —" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">— All Departments —</SelectItem>
+                {options.departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <Field label="Team">
-            <select
-              value={filterTeam}
-              onChange={(e) => {
-                setFilterTeam(e.target.value);
+            <Select
+              value={filterTeam || "__all__"}
+              onValueChange={(value) => {
+                setFilterTeam(value === "__all__" ? "" : value);
                 setPage(1);
               }}
-              className={inputClass + " w-48"}
             >
-              <option value="">— All Teams —</option>
-              {options.teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className={inputClass + " w-48"}>
+                <SelectValue placeholder="— All Teams —" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">— All Teams —</SelectItem>
+                {options.teams.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
           <button
             type="button"
@@ -3549,32 +3622,40 @@ export function AdminAgentsPage() {
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <Field label="Primary Department *">
-                    <select
+                    <Select
                       name="deptId"
-                      defaultValue={currentAgent?.deptId || ""}
-                      className={`${inputClass} w-56`}
+                      defaultValue={currentAgent?.deptId || "__none__"}
                     >
-                      <option value="">— Select Department —</option>
-                      {options.departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} w-56`}>
+                        <SelectValue placeholder="— Select Department —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Department —</SelectItem>
+                        {options.departments.map((d) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Primary Role *">
-                    <select
+                    <Select
                       name="roleId"
-                      defaultValue={currentAgent?.roleId || ""}
-                      className={`${inputClass} w-48`}
+                      defaultValue={currentAgent?.roleId || "__none__"}
                     >
-                      <option value="">— Select Role —</option>
-                      {options.roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} w-48`}>
+                        <SelectValue placeholder="— Select Role —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Role —</SelectItem>
+                        {options.roles.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>
+                            {r.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 </div>
                 <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm">
@@ -3619,32 +3700,36 @@ export function AdminAgentsPage() {
                           <tr key={da.deptId} className="border-t border-line">
                             <td className="px-3 py-2">{da.deptName}</td>
                             <td className="px-3 py-2">
-                              <select
+                              <Select
                                 value={da.roleId}
-                                onChange={(e) =>
+                                onValueChange={(value) =>
                                   setDeptAccess((prev) =>
                                     prev.map((x) =>
                                       x.deptId === da.deptId
                                         ? {
                                             ...x,
-                                            roleId: e.target.value,
+                                            roleId: value,
                                             roleName:
                                               options.roles.find(
-                                                (r) => r.id === e.target.value,
+                                                (r) => r.id === value,
                                               )?.name || "",
                                           }
                                         : x,
                                     ),
                                   )
                                 }
-                                className="rounded-lg border border-line px-2 py-1 text-sm"
                               >
-                                {options.roles.map((r) => (
-                                  <option key={r.id} value={r.id}>
-                                    {r.name}
-                                  </option>
-                                ))}
-                              </select>
+                                <SelectTrigger className="rounded-lg border border-line px-2 py-1 text-sm">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {options.roles.map((r) => (
+                                    <SelectItem key={r.id} value={r.id}>
+                                      {r.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             </td>
                             <td className="px-3 py-2">
                               <input
@@ -3680,32 +3765,40 @@ export function AdminAgentsPage() {
 
                 <div className="flex flex-wrap items-end gap-2">
                   <Field label="Add Department">
-                    <select
-                      value={addAccessDept}
-                      onChange={(e) => setAddAccessDept(e.target.value)}
-                      className={`${inputClass} w-48`}
+                    <Select
+                      value={addAccessDept || "__none__"}
+                      onValueChange={(value) => setAddAccessDept(value === "__none__" ? "" : value)}
                     >
-                      <option value="">— Select Department —</option>
-                      {availableAccessDepts.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} w-48`}>
+                        <SelectValue placeholder="— Select Department —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Department —</SelectItem>
+                        {availableAccessDepts.map((d) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <Field label="Role">
-                    <select
-                      value={addAccessRole}
-                      onChange={(e) => setAddAccessRole(e.target.value)}
-                      className={`${inputClass} w-40`}
+                    <Select
+                      value={addAccessRole || "__none__"}
+                      onValueChange={(value) => setAddAccessRole(value === "__none__" ? "" : value)}
                     >
-                      <option value="">— Select Role —</option>
-                      {options.roles.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} w-40`}>
+                        <SelectValue placeholder="— Select Role —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Role —</SelectItem>
+                        {options.roles.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>
+                            {r.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <button
                     type="button"
@@ -3820,19 +3913,23 @@ export function AdminAgentsPage() {
 
                 <div className="flex items-end gap-2">
                   <Field label="Add Team">
-                    <select
-                      value={addTeamId}
-                      onChange={(e) => setAddTeamId(e.target.value)}
-                      className={`${inputClass} w-48`}
+                    <Select
+                      value={addTeamId || "__none__"}
+                      onValueChange={(value) => setAddTeamId(value === "__none__" ? "" : value)}
                     >
-                      <option value="">— Select Team —</option>
-                      {availableTeams.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                          {!t.active ? " (inactive)" : ""}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className={`${inputClass} w-48`}>
+                        <SelectValue placeholder="— Select Team —" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">— Select Team —</SelectItem>
+                        {availableTeams.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name}
+                            {!t.active ? " (inactive)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                   <button
                     type="button"
@@ -4180,17 +4277,21 @@ export function AdminSettingsPage() {
         subtitle="Company, system, ticket, agent, user, and knowledgebase options"
       />
       <div className="mb-4 grid gap-2 sm:hidden">
-        <select
-          className={inputClass}
+        <Select
           value={current.id}
-          onChange={(e) => setParams({ t: e.target.value })}
+          onValueChange={(value) => setParams({ t: value })}
         >
-          {settingTabs.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className={inputClass}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {settingTabs.map((t) => (
+              <SelectItem key={t.id} value={t.id}>
+                {t.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="mb-4 hidden gap-2 overflow-x-auto pb-1 sm:flex">
         {settingTabs.map((t) => (
@@ -4236,68 +4337,72 @@ export function AdminSettingsPage() {
               if (key === "defaultDeptId") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select
-                      name={key}
-                      defaultValue={String(value)}
-                      className={inputClass}
-                    >
-                      {db.departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Select name={key} defaultValue={String(value)}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {db.departments.map((d) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 );
               }
               if (key === "logLevel") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select
-                      name={key}
-                      defaultValue={String(value)}
-                      className={inputClass}
-                    >
-                      {(
-                        ["debug", "info", "warning", "error"] as LogLevel[]
-                      ).map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
+                    <Select name={key} defaultValue={String(value)}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(
+                          ["debug", "info", "warning", "error"] as LogLevel[]
+                        ).map((l) => (
+                          <SelectItem key={l} value={l}>
+                            {l}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 );
               }
               if (key === "defaultPriority") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select
-                      name={key}
-                      defaultValue={String(value)}
-                      className={inputClass}
-                    >
-                      {["low", "normal", "high", "emergency"].map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
+                    <Select name={key} defaultValue={String(value)}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {["low", "normal", "high", "emergency"].map((l) => (
+                          <SelectItem key={l} value={l}>
+                            {l}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </Field>
                 );
               }
               if (key === "registrationMode") {
                 return (
                   <Field key={key} label={labels[key]}>
-                    <select
-                      name={key}
-                      defaultValue={String(value)}
-                      className={inputClass}
-                    >
-                      <option value="public">Public</option>
-                      <option value="closed">Closed (invite)</option>
-                      <option value="disabled">Disabled</option>
-                    </select>
+                    <Select name={key} defaultValue={String(value)}>
+                      <SelectTrigger className={inputClass}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="public">Public</SelectItem>
+                        <SelectItem value="closed">Closed (invite)</SelectItem>
+                        <SelectItem value="disabled">Disabled</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                 );
               }

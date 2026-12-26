@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ActivityChart } from '../../components/ActivityChart'
 import { Card, PageHeader, inputClass, btnPrimary, btnGhost } from '../../components/ui'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useAuth } from '../../context/AuthContext'
 import {
   getDashboardOverview,
@@ -415,20 +416,20 @@ export function StaffDashboardPage() {
 
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-600">
               period:
-              <select
-                name="period"
-                className={inputClass + ' mt-1.5 w-40 text-xs font-normal tracking-normal sm:text-sm'}
-                value={period}
-                onChange={(e) => handlePeriodChange(e.target.value)}
-              >
-                <option value="now">Up to today</option>
-                <option value="today">Single Day</option>
-                <option value="+7 days">One Week</option>
-                <option value="+14 days">Two Weeks</option>
-                <option value="+1 month">One Month</option>
-                <option value="+3 months">One Quarter</option>
-                <option value="custom">Custom range</option>
-              </select>
+              <Select name="period" value={period} onValueChange={(value) => handlePeriodChange(value)}>
+                <SelectTrigger className={inputClass + ' mt-1.5 w-40 text-xs font-normal tracking-normal sm:text-sm'}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="now">Up to today</SelectItem>
+                  <SelectItem value="today">Single Day</SelectItem>
+                  <SelectItem value="+7 days">One Week</SelectItem>
+                  <SelectItem value="+14 days">Two Weeks</SelectItem>
+                  <SelectItem value="+1 month">One Month</SelectItem>
+                  <SelectItem value="+3 months">One Quarter</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
 
             <button
