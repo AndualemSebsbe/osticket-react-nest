@@ -103,7 +103,101 @@ function isStaffTicketOpen(method: string, path: string) {
   return method === 'GET' && /^tickets\/[^/]+\/staff$/.test(path.toLowerCase());
 }
 
-function formatActionLabel(method: string, path: string, params: any, body: any, result: any): string {
+type AssignmentAuditInfo = {
+  assignmentAction: 'claimed' | 'assigned' | 'released';
+  claimed: boolean;
+  assignedTo?: string;
+  assignedToEmail?: string;
+  assignedBy?: string;
+};
+
+function resolveAssignmentAudit(
+  method: string,
+  path: string,
+  body: any,
+  result: any,
+  actor?: AuditActor,
+): AssignmentAuditInfo | null {
+  const m = method.toUpperCase();
+  const p = path.toLowerCase();
+  const ticket = result?.ticket && typeof result.ticket === 'object' ? result.ticket : null;
+  const assignedTo = String(ticket?.assignee || '').trim();
+  const assignedToEmail = String(ticket?.assigneeEmail || '').trim();
+  const assignedStaffId = String(ticket?.assigneeStaffId || '').trim();
+  const hasResolvedAssignee = Boolean(assignedTo || assignedToEmail || (assignedStaffId && assignedStaffId !== '0'));
+  const actorId = String(actor?.id || '').trim();
+  const actorEmail = String(actor?.email || '').trim().toLowerCase();
+  const actorName = String(actor?.name || actor?.email || '').trim();
+  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
+  const hasKey = (k: string) => Boolean(body && typeof body === 'object' && k in body);
+
+  const isSameAsActor = (candidateEmail: string, candidateId: string) => {
+    if (actorId && candidateId && candidateId !== '0' && actorId === candidateId) return true;
+    if (actorEmail && candidateEmail && actorEmail === candidateEmail.toLowerCase()) return true;
+    return false;
+  };
+
+  if (m === 'POST' && p === 'tickets') {
+    if (!hasResolvedAssignee) return null;
+    const claimed = isSameAsActor(assignedToEmail, assignedStaffId);
+    return {
+      assignmentAction: claimed ? 'claimed' : 'assigned',
+      claimed,
+      assignedTo: assignedTo || (claimed ? actorName : assignedToEmail || `Staff #${assignedStaffId}`),
+      assignedToEmail: assignedToEmail || undefined,
+      assignedBy: actorName || undefined,
+    };
+  }
+
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
+    const hasAssigneeField =
+      hasKey('assigneeEmail') ||
+      hasKey('assigneeId') ||
+      hasKey('staffId') ||
+      hasKey('teamId') ||
+      hasKey('assignee');
+    if (!hasAssigneeField) return null;
+    const hasAssigneeValue =
+      has('assigneeEmail') ||
+      has('assigneeId') ||
+      has('staffId') ||
+      has('teamId') ||
+      has('assignee');
+    const hasDeptTransfer = has('department') || has('deptId');
+    if (hasAssigneeValue || hasResolvedAssignee) {
+      const requestedEmail = String(body?.assigneeEmail || '').trim();
+      const targetEmail = assignedToEmail || requestedEmail;
+      const targetId = assignedStaffId || String(body?.staffId || body?.assigneeId || '').trim();
+      const claimed = isSameAsActor(targetEmail, targetId);
+      return {
+        assignmentAction: claimed ? 'claimed' : 'assigned',
+        claimed,
+        assignedTo:
+          assignedTo ||
+          (claimed ? actorName : targetEmail || String(body?.assignee || body?.teamId || targetId || '')),
+        assignedToEmail: targetEmail || undefined,
+        assignedBy: actorName || undefined,
+      };
+    }
+    if (!hasDeptTransfer) {
+      return {
+        assignmentAction: 'released',
+        claimed: false,
+        assignedBy: actorName || undefined,
+      };
+    }
+  }
+  return null;
+}
+
+function formatActionLabel(
+  method: string,
+  path: string,
+  params: any,
+  body: any,
+  result: any,
+  assignment?: AssignmentAuditInfo | null,
+): string {
   const m = method.toUpperCase();
   const p = path.toLowerCase();
   const ticketNum = params?.number || result?.ticket?.number || result?.number || '';
@@ -111,7 +205,14 @@ function formatActionLabel(method: string, path: string, params: any, body: any,
   const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
 
   if (isStaffTicketOpen(m, p)) return `viewed ${ticketRef}`;
-  if (m === 'POST' && p === 'tickets') return `created ${ticketRef}`;
+  if (m === 'POST' && p === 'tickets') {
+    if (assignment?.assignmentAction === 'claimed') return `created and claimed ${ticketRef}`;
+    if (assignment?.assignmentAction === 'assigned') {
+      const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
+      return `created ${ticketRef} and assigned it to ${toLabel}`;
+    }
+    return `created ${ticketRef}`;
+  }
   if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
     const isNote = body?.internal === true || body?.kind === 'note' || body?.type === 'note' || body?.isNote === true;
     return isNote ? `added an internal note to ${ticketRef}` : `replied to ${ticketRef}`;
@@ -128,8 +229,15 @@ function formatActionLabel(method: string, path: string, params: any, body: any,
   if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `unlocked ${ticketRef}`;
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
     if (has('status') || has('statusId')) return `updated status on ${ticketRef}`;
-    if (has('assigneeId') || has('staffId') || has('teamId')) return `assigned ${ticketRef}`;
-    if (has('deptId')) return `transferred ${ticketRef} to another department`;
+    if (assignment?.assignmentAction === 'claimed') return `claimed ${ticketRef}`;
+    if (assignment?.assignmentAction === 'assigned') {
+      const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
+      return `assigned ${ticketRef} to ${toLabel}`;
+    }
+    if (has('department') || has('deptId')) {
+      return `transferred ${ticketRef} to ${has('department') ? String(body.department) : 'another department'}`;
+    }
+    if (assignment?.assignmentAction === 'released') return `released ${ticketRef}`;
     if (has('priority')) return `updated priority on ${ticketRef}`;
     if (has('slaId')) return `updated SLA plan on ${ticketRef}`;
     if (has('dueAt') || has('duedate')) return `updated due date on ${ticketRef}`;
@@ -256,6 +364,8 @@ export class AdminAuditInterceptor implements NestInterceptor {
             ...(ticketNumber && /^tickets(\/|$)/i.test(path) && !isTicketQueueOrSearchRead(method, path) ? { number: ticketNumber } : {}),
           };
 
+          const assignment = isTicketOpen ? null : resolveAssignmentAudit(method, path, parsedBody, body, auditActor);
+
           const details = isTicketOpen
             ? json({
                 method,
@@ -272,10 +382,11 @@ export class AdminAuditInterceptor implements NestInterceptor {
                 body: parsedBody,
                 ...(ticketNumber && /^tickets(\/|$)/i.test(path) ? { ticketNumber } : {}),
                 ...(ticketSubject && /^tickets(\/|$)/i.test(path) ? { ticketSubject } : {}),
+                ...(assignment ? assignment : {}),
               });
 
           const kind = isStaffActionRoute && !actor ? 'Staff action' : 'Admin action';
-          const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body);
+          const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body, assignment);
           const title = `${kind}: ${auditActor.name || auditActor.email || 'Unknown staff'} ${actionText}`;
           await this.prisma.syslog.create({
             data: {

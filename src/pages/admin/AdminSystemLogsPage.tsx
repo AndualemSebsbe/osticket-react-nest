@@ -59,6 +59,15 @@ function parseLogDetails(raw: string): Record<string, unknown> | null {
     } catch { /* keep header */ }
     return Object.keys(out).length ? out : null
   }
+  // Format 3: plain header lines (e.g. audit.ticket.delete)
+  const headerOut: Record<string, unknown> = {}
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^([^:]+):\s*(.*)$/)
+    if (m) headerOut[m[1].trim().toLowerCase().replace(/\s+/g, '_')] = m[2].trim()
+  }
+  if (headerOut.deleted_by || headerOut.staff || headerOut.actor) {
+    return headerOut
+  }
   return null
 }
 
@@ -88,7 +97,123 @@ function parseAuditBody(path: string, rawBody: any): any {
   return rawBody
 }
 
-function actionFromMethodPath(method: string, path: string, body: any) {
+type AssignmentInfo = {
+  action: 'claimed' | 'assigned' | 'released'
+  claimed: boolean
+  assignedTo: string
+  assignedToEmail: string
+  assignedBy: string
+}
+
+function parseActorField(raw: unknown): { name: string; email: string } {
+  const text = typeof raw === 'string' ? raw.trim() : ''
+  if (!text) return { name: '', email: '' }
+  const parenMatch = text.match(/^(.*?)\s*\(([^)]+)\)\s*$/)
+  if (parenMatch) {
+    const email = parenMatch[2].trim()
+    return { name: parenMatch[1].trim(), email: email.includes('@') ? email : '' }
+  }
+  const angleMatch = text.match(/^(.*?)\s*<([^>]+)>\s*$/)
+  if (angleMatch) {
+    const email = angleMatch[2].trim()
+    return { name: angleMatch[1].trim(), email: email.includes('@') ? email : '' }
+  }
+  return { name: text, email: text.includes('@') ? text : '' }
+}
+
+function isSameUserByEmail(email: string, currentUserEmail: string): boolean {
+  const a = email.trim().toLowerCase()
+  const b = currentUserEmail.trim().toLowerCase()
+  return Boolean(a && b && a === b)
+}
+
+function formatPersonDisplay(
+  name: string,
+  email: string,
+  currentUserEmail: string,
+  options?: { capitalize?: boolean },
+): string {
+  const cleanName = name.trim()
+  const cleanEmail = email.trim()
+  if (isSameUserByEmail(cleanEmail, currentUserEmail)) {
+    return options?.capitalize ? 'You' : 'you'
+  }
+  if (cleanName && cleanEmail) {
+    return cleanName.toLowerCase() === cleanEmail.toLowerCase()
+      ? cleanEmail
+      : `${cleanName} (${cleanEmail})`
+  }
+  return cleanName || cleanEmail || ''
+}
+
+function formatDetailValue(
+  key: string,
+  value: unknown,
+  details: Record<string, unknown>,
+  currentUserEmail: string,
+): string {
+  if (key === 'claimed') return value === true ? 'Yes (self-assigned)' : 'No'
+  if (key === 'staff' || key === 'actor' || key === 'deleted_by') {
+    const parsed = parseActorField(value)
+    return formatPersonDisplay(parsed.name, parsed.email, currentUserEmail, { capitalize: true }) || humanValue(value)
+  }
+  if (key === 'assignedBy') {
+    const actor = parseActorField(details.staff || details.actor || '')
+    const raw = typeof value === 'string' ? value.trim() : ''
+    const parsed = parseActorField(raw)
+    const email = parsed.email || actor.email
+    return formatPersonDisplay(parsed.name || actor.name, email, currentUserEmail, { capitalize: true }) || humanValue(value)
+  }
+  if (key === 'assignedTo') {
+    const raw = typeof value === 'string' ? value.trim() : ''
+    const parsed = parseActorField(raw)
+    const email = parsed.email || (typeof details.assignedToEmail === 'string' ? details.assignedToEmail.trim() : '')
+    return formatPersonDisplay(parsed.name, email, currentUserEmail, { capitalize: true }) || humanValue(value)
+  }
+  return humanValue(value)
+}
+
+function extractAssignmentInfo(details: Record<string, unknown>, body: any): AssignmentInfo | null {
+  const actorRaw = details.staff || details.actor || details.username || ''
+  const actor = parseActorField(actorRaw)
+  const explicitAction = String(details.assignmentAction || '').toLowerCase()
+  if (explicitAction === 'claimed' || explicitAction === 'assigned' || explicitAction === 'released') {
+    const claimed = explicitAction === 'claimed' || details.claimed === true
+    return {
+      action: explicitAction,
+      claimed,
+      assignedTo: String(details.assignedTo || (claimed ? actor.name : '') || '').trim(),
+      assignedToEmail: String(details.assignedToEmail || (claimed ? actor.email : '') || '').trim(),
+      assignedBy: String(details.assignedBy || actor.name || actor.email || '').trim(),
+    }
+  }
+  if (body && typeof body === 'object') {
+    const reqEmail = typeof body.assigneeEmail === 'string' ? body.assigneeEmail.trim() : ''
+    const hasDeptTransfer = Boolean(body.department || body.deptId)
+    if (reqEmail) {
+      const claimed = Boolean(actor.email && actor.email.toLowerCase() === reqEmail.toLowerCase())
+      return {
+        action: claimed ? 'claimed' : 'assigned',
+        claimed,
+        assignedTo: claimed ? (actor.name || reqEmail) : reqEmail,
+        assignedToEmail: reqEmail,
+        assignedBy: actor.name || actor.email,
+      }
+    }
+    if ('assigneeEmail' in body && reqEmail === '' && !hasDeptTransfer) {
+      return {
+        action: 'released',
+        claimed: false,
+        assignedTo: '',
+        assignedToEmail: '',
+        assignedBy: actor.name || actor.email,
+      }
+    }
+  }
+  return null
+}
+
+function actionFromMethodPath(method: string, path: string, body: any, assignment?: AssignmentInfo | null) {
   const m = (method || '').toUpperCase()
   const p = (path || '').toLowerCase().replace(/^\/+/, '')
   const b = parseAuditBody(p, body)
@@ -106,7 +231,11 @@ function actionFromMethodPath(method: string, path: string, body: any) {
   if ((m === 'PUT' || m === 'PATCH') && /^tickets\/search\/saved\/[^/]+$/.test(p)) return { what: 'Updated a saved ticket search', reason: 'A staff member edited a saved ticket search.' }
   if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return { what: 'Deleted a saved ticket search', reason: 'A staff member removed a saved ticket search.' }
   if ((m === 'PUT' || m === 'PATCH') && p === 'tickets/search/settings') return { what: 'Updated ticket search settings', reason: 'A staff member changed ticket search preferences.' }
-  if (m === 'POST' && p === 'tickets') return { what: 'Created a ticket', reason: 'A new support ticket was submitted/created.' }
+  if (m === 'POST' && p === 'tickets') {
+    if (assignment?.action === 'claimed') return { what: 'Created & claimed a ticket', reason: 'A staff member created a ticket and claimed (self-assigned) it.' }
+    if (assignment?.action === 'assigned') return { what: 'Created & assigned a ticket', reason: 'A staff member created a ticket and assigned it to an agent.' }
+    return { what: 'Created a ticket', reason: 'A new support ticket was submitted/created.' }
+  }
   if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return { what: 'Viewed ticket', reason: 'A staff member opened this ticket to view it (no edits made by this action). Any edits appear as separate entries.' }
   if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return { what: 'Left ticket', reason: 'A staff member left this ticket page (no edits made by this action).' }
   if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
@@ -122,8 +251,11 @@ function actionFromMethodPath(method: string, path: string, body: any) {
   if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p) && p.includes('/assign')) return { what: 'Assigned a ticket', reason: 'A staff member assigned the ticket to an agent/team.' }
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
     if (has('status') || has('statusId')) return { what: 'Updated ticket status', reason: 'A staff member changed the ticket status.' }
-    if (has('assigneeId') || has('staffId') || has('teamId')) return { what: 'Assigned/updated a ticket', reason: 'A staff member changed who the ticket is assigned to.' }
-    if (has('deptId')) return { what: 'Transferred a ticket', reason: 'A staff member transferred the ticket to another department.' }
+    if (assignment?.action === 'claimed') return { what: 'Claimed a ticket', reason: 'A staff member claimed (self-assigned) this ticket.' }
+    if (assignment?.action === 'assigned') return { what: 'Assigned a ticket', reason: 'A staff member assigned this ticket to an agent.' }
+    if (has('assigneeEmail') || has('assigneeId') || has('staffId') || has('teamId')) return { what: 'Assigned/updated a ticket', reason: 'A staff member changed who the ticket is assigned to.' }
+    if (has('department') || has('deptId')) return { what: 'Transferred a ticket', reason: 'A staff member transferred the ticket to another department.' }
+    if (assignment?.action === 'released') return { what: 'Released (unassigned) a ticket', reason: 'A staff member removed the assignee from this ticket.' }
     if (has('priority')) return { what: 'Updated ticket priority', reason: 'A staff member changed the ticket priority.' }
     if (has('slaId')) return { what: 'Updated ticket SLA plan', reason: 'A staff member changed the SLA plan on a ticket.' }
     if (has('dueAt') || has('duedate')) return { what: 'Updated ticket due date', reason: 'A staff member changed the due date on a ticket.' }
@@ -228,7 +360,7 @@ function actionFromMethodPath(method: string, path: string, body: any) {
   return { what: 'System activity', reason: 'An action was recorded by the system.' }
 }
 
-function friendlyTitle(log: ApiSystemLog) {
+function friendlyTitle(log: ApiSystemLog, currentUserEmail = '') {
   const details = parseLogDetails(log.log) || {}
   const msg = typeof details.message === 'string' ? details.message : ''
   const title = log.title || ''
@@ -238,22 +370,34 @@ function friendlyTitle(log: ApiSystemLog) {
   const params = (details.params && typeof details.params === 'object') ? (details.params as Record<string, any>) : {}
   const p = path.toLowerCase().replace(/^\/+/, '')
 
+  if (log.logger === 'audit.ticket.delete' || details.deleted_by) {
+    const actor = parseActorField(details.deleted_by || details.staff || details.actor || '')
+    const who = formatPersonDisplay(actor.name, actor.email, currentUserEmail, { capitalize: true })
+    const ticketNum = String(details.ticket_number || details.ticket || '').replace(/^#/, '').trim()
+    const target = ticketNum ? `ticket #${ticketNum}` : 'a ticket'
+    return who ? `${who} — Deleted ${target}` : `Deleted ${target}`
+  }
+
   if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
-    const who = (details.username as string) || (details.email as string) || 'a user'
+    const email = String(details.email || (String(details.username || '').includes('@') ? details.username : '') || '')
+    const who = formatPersonDisplay(String(details.name || details.username || ''), email, currentUserEmail) || 'a user'
     return `Too many failed sign-in attempts for ${who}`
   }
   if (/invalid login|failed login|incorrect credentials|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
-    const who = (details.username as string) || (details.email as string) || 'a user'
+    const email = String(details.email || (String(details.username || '').includes('@') ? details.username : '') || '')
+    const who = formatPersonDisplay(String(details.name || details.username || ''), email, currentUserEmail) || 'a user'
     return `Failed sign-in attempt for ${who} (incorrect credentials)`
   }
   if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + path)) {
-    const who = (details.username as string) || (details.email as string) || 'a user'
+    const email = String(details.email || (String(details.username || '').includes('@') ? details.username : '') || '')
+    const who = formatPersonDisplay(String(details.name || details.username || ''), email, currentUserEmail) || 'a user'
     return `Failed sign-in attempt for ${who} (account not found)`
   }
 
   if (log.logger === 'audit.admin.action' || method || path) {
-    const actor = (details.staff as string) || (details.actor as string) || (details.username as string) || ''
-    const a = actionFromMethodPath(method, path, body)
+    const actor = parseActorField(details.staff || details.actor || details.username || '')
+    const assignment = extractAssignmentInfo(details, body)
+    const a = actionFromMethodPath(method, path, body, assignment)
     const ticketNum = (details.ticketNumber as string) || (params.number as string) || ''
     const isQueuePath = /^tickets\/queues\//.test(p)
     const isTaskPath = /^tasks(\/|$)/.test(p)
@@ -264,6 +408,9 @@ function friendlyTitle(log: ApiSystemLog) {
       target = `queue "${params.id}"`
     } else if (/^tickets\/[^/]+\/merge$/.test(p) && ticketNum && secondary) {
       target = `ticket #${secondary} → ticket #${ticketNum}`
+    } else if (ticketNum && assignment?.action === 'assigned' && (assignment.assignedTo || assignment.assignedToEmail)) {
+      const assigneeDisplay = formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false })
+      target = `ticket #${ticketNum} → ${assigneeDisplay}`
     } else if (ticketNum) {
       target = `ticket #${ticketNum}`
     } else if (params.id && isTaskPath) {
@@ -273,7 +420,7 @@ function friendlyTitle(log: ApiSystemLog) {
     } else if (body && typeof body === 'object' && body.name) {
       target = String(body.name)
     }
-    const who = actor ? actor.replace(/\s*\([^)]*\)\s*$/, '') : ''
+    const who = formatPersonDisplay(actor.name, actor.email, currentUserEmail, { capitalize: true })
     return target ? `${who ? who + ' — ' : ''}${a.what} (${target})` : `${who ? who + ' — ' : ''}${a.what}`
   }
 
@@ -285,9 +432,12 @@ function summarizeTicketChanges(body: any): string {
   const fieldLabels: Record<string, string> = {
     status: 'status',
     statusId: 'status ID',
+    assignee: 'assignee',
+    assigneeEmail: 'assignee',
     assigneeId: 'assignee',
     staffId: 'staff',
     teamId: 'team',
+    department: 'department',
     deptId: 'department',
     priority: 'priority',
     slaId: 'SLA plan',
@@ -325,7 +475,7 @@ function ticketActivityKind(log: ApiSystemLog): 'view' | 'edit' | null {
   return null
 }
 
-function reasonForLog(log: ApiSystemLog) {
+function reasonForLog(log: ApiSystemLog, currentUserEmail = '') {
   const details = parseLogDetails(log.log) || {}
   const msg = String(details.message || '')
   const title = log.title || ''
@@ -333,11 +483,17 @@ function reasonForLog(log: ApiSystemLog) {
   const path = String(details.path || '')
   const body: any = parseAuditBody(path, details.body)
   const params = (details.params && typeof details.params === 'object') ? (details.params as Record<string, any>) : {}
-  const ticketNum = String(details.ticketNumber || params.number || '').trim()
+  const ticketNum = String(details.ticketNumber || details.ticket_number || params.number || '').replace(/^#/, '').trim()
   const ticketSubject = typeof details.ticketSubject === 'string' ? details.ticketSubject.trim() : ''
   const ticketLabel = ticketNum
     ? ticketSubject ? `ticket #${ticketNum} ("${ticketSubject}")` : `ticket #${ticketNum}`
     : 'a ticket'
+
+  if (log.logger === 'audit.ticket.delete' || details.deleted_by) {
+    const actor = parseActorField(details.deleted_by || details.staff || details.actor || '')
+    const actorSubject = formatPersonDisplay(actor.name, actor.email, currentUserEmail, { capitalize: true }) || 'A staff member'
+    return `${actorSubject} deleted ${ticketLabel}.`
+  }
 
   if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
     return 'A user exceeded the allowed number of failed sign-in attempts with incorrect credentials and was temporarily locked out.'
@@ -350,41 +506,57 @@ function reasonForLog(log: ApiSystemLog) {
     return 'Someone tried to sign in, but the email/username does not match an account.'
   }
   if (log.logger === 'audit.admin.action' || method || path) {
-    const a = actionFromMethodPath(method, path, body)
+    const assignment = extractAssignmentInfo(details, body)
+    const actor = parseActorField(details.staff || details.actor || details.username)
+    const actorSubject = formatPersonDisplay(actor.name, actor.email, currentUserEmail, { capitalize: true }) || 'A staff member'
+    const a = actionFromMethodPath(method, path, body, assignment)
     const m = method.toUpperCase()
     const p = path.toLowerCase().replace(/^\/+/, '')
-    if (m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) return `A staff member viewed ${ticketLabel} (no edits made by this action). Any edits appear as separate entries.`
+    if (m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) return `${actorSubject} viewed ${ticketLabel} (no edits made by this action). Any edits appear as separate entries.`
     if (m === 'POST' && /^tickets\/[^/]+\/replies?$/.test(p)) {
       const isNote = body?.internal === true || body?.kind === 'note' || body?.type === 'note' || body?.isNote === true
       return isNote
-        ? `A staff member added an internal note to ${ticketLabel}.`
-        : `A reply/message was posted on ${ticketLabel}.`
+        ? `${actorSubject} added an internal note to ${ticketLabel}.`
+        : `${actorSubject} posted a reply/message on ${ticketLabel}.`
     }
-    if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return `A staff member added an internal note to ${ticketLabel}.`
-    if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `A staff member opened ${ticketLabel} to view it (no edits made by this action). Any edits appear as separate entries.`
-    if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `A staff member left ${ticketLabel} (no edits made by this action).`
+    if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return `${actorSubject} added an internal note to ${ticketLabel}.`
+    if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `${actorSubject} opened ${ticketLabel} to view it (no edits made by this action). Any edits appear as separate entries.`
+    if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `${actorSubject} left ${ticketLabel} (no edits made by this action).`
     if (m === 'POST' && /^tickets\/[^/]+\/merge$/.test(p)) {
       const secondary = body?.secondaryNumber || body?.mergeNumber || ''
       return secondary
-        ? `A staff member merged ticket #${secondary} into ${ticketLabel}.`
-        : `A staff member merged another ticket into ${ticketLabel}.`
+        ? `${actorSubject} merged ticket #${secondary} into ${ticketLabel}.`
+        : `${actorSubject} merged another ticket into ${ticketLabel}.`
     }
-    if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `A staff member banned the requester email address on ${ticketLabel}.`
-    if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return `A staff member edited collaborators on ${ticketLabel}.`
+    if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `${actorSubject} banned the requester email address on ${ticketLabel}.`
+    if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return `${actorSubject} edited collaborators on ${ticketLabel}.`
     if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) {
       const changeText = summarizeTicketChanges(body)
-      return changeText ? `A staff member edited the branch on ${ticketLabel}. ${changeText}` : `A staff member edited the branch on ${ticketLabel}.`
+      return changeText ? `${actorSubject} edited the branch on ${ticketLabel}. ${changeText}` : `${actorSubject} edited the branch on ${ticketLabel}.`
     }
     if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
       const changeText = summarizeTicketChanges(body)
-      if (body?.assigneeId || body?.staffId || body?.teamId) return changeText ? `${ticketLabel} was assigned or reassigned. ${changeText}` : `${ticketLabel} was assigned or reassigned to someone.`
-      if (body?.status || body?.statusId) return changeText ? `The status of ${ticketLabel} was changed. ${changeText}` : `The status of ${ticketLabel} was changed.`
-      if (body?.deptId) return changeText ? `${ticketLabel} was transferred to another department. ${changeText}` : `${ticketLabel} was transferred to another department.`
-      return changeText ? `Details of ${ticketLabel} were edited. ${changeText}` : `Details of ${ticketLabel} were edited.`
+      if (body?.status || body?.statusId) return changeText ? `${actorSubject} changed the status of ${ticketLabel}. ${changeText}` : `${actorSubject} changed the status of ${ticketLabel}.`
+      if (assignment?.action === 'claimed') return `${actorSubject} claimed (self-assigned) ${ticketLabel}.`
+      if (assignment?.action === 'assigned') {
+        const assigneeDisplay = formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false }) || 'an agent'
+        return `${actorSubject} assigned ${ticketLabel} to ${assigneeDisplay}.`
+      }
+      if (body?.department || body?.deptId) return changeText ? `${actorSubject} transferred ${ticketLabel} to another department. ${changeText}` : `${actorSubject} transferred ${ticketLabel} to another department.`
+      if (assignment?.action === 'released') return `${actorSubject} released (unassigned) ${ticketLabel}.`
+      if (body?.assigneeEmail || body?.assigneeId || body?.staffId || body?.teamId) return changeText ? `${actorSubject} assigned or reassigned ${ticketLabel}. ${changeText}` : `${actorSubject} assigned or reassigned ${ticketLabel}.`
+      return changeText ? `${actorSubject} edited details of ${ticketLabel}. ${changeText}` : `${actorSubject} edited details of ${ticketLabel}.`
     }
-    if (m === 'POST' && p === 'tickets') return `A new ticket (${ticketLabel}) was created/submitted.`
-    if (m === 'POST' && /^tickets\/queues\/[^/]+\/tickets$/.test(p)) return `A staff member opened the "${params.id || 'ticket'}" queue/list to view tickets.`
-    if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return `A staff member deleted ${ticketLabel}.`
+    if (m === 'POST' && p === 'tickets') {
+      if (assignment?.action === 'claimed') return `${actorSubject} created and claimed (self-assigned) ${ticketLabel}.`
+      if (assignment?.action === 'assigned') {
+        const assigneeDisplay = formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false }) || 'an agent'
+        return `${actorSubject} created ${ticketLabel} and assigned it to ${assigneeDisplay}.`
+      }
+      return `${actorSubject} created ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/queues\/[^/]+\/tickets$/.test(p)) return `${actorSubject} opened the "${params.id || 'ticket'}" queue/list to view tickets.`
+    if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return `${actorSubject} deleted ${ticketLabel}.`
     return a.reason
   }
   if (msg) return msg
@@ -393,7 +565,7 @@ function reasonForLog(log: ApiSystemLog) {
 
 function describeDetails(details: Record<string, unknown>) {
   const skip = new Set(['summary'])
-  const preferred = ['staff', 'staff_id', 'role', 'ticketNumber', 'ticketSubject', 'reason', 'message', 'scope', 'attempts', 'maxAttempts', 'locked', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'userAgent', 'result']
+  const preferred = ['staff', 'staff_id', 'role', 'assignmentAction', 'claimed', 'assignedBy', 'assignedTo', 'assignedToEmail', 'ticketNumber', 'ticketSubject', 'reason', 'message', 'scope', 'attempts', 'maxAttempts', 'locked', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'userAgent', 'result']
   const entries = Object.entries(details).filter(([k, v]) => !skip.has(k) && v != null && v !== '')
   entries.sort((a, b) => {
     const ai = preferred.indexOf(a[0]); const bi = preferred.indexOf(b[0])
@@ -405,6 +577,7 @@ function describeDetails(details: Record<string, unknown>) {
 function labelForKey(key: string) {
   const map: Record<string, string> = {
     actor: 'Who', staff: 'Who', staff_id: 'Staff ID', username: 'Username/email entered', email: 'Email', role: 'Role',
+    assignmentAction: 'Assignment action', claimed: 'Claimed', assignedBy: 'Assigned by', assignedTo: 'Assigned to', assignedToEmail: 'Assignee email',
     ticketNumber: 'Ticket number', ticketSubject: 'Ticket subject', scope: 'Account type', locked: 'Temporarily locked',
     maxAttempts: 'Max attempts allowed',
     method: 'Action type', path: 'Page / action', params: 'Which item', query: 'Filters', body: 'Details submitted',
@@ -416,6 +589,7 @@ function labelForKey(key: string) {
 
 export function AdminSystemLogsPage() {
   const { user } = useAuth()
+  const currentUserEmail = String(user?.email || '').trim().toLowerCase()
 
   const [authChecking, setAuthChecking] = useState(true)
   const [authData, setAuthData] = useState<ApiSystemLogsAuthResponse | null>(null)
@@ -847,10 +1021,10 @@ export function AdminSystemLogsPage() {
                         className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-2"
                         title="View log details"
                       >
-                        {friendlyTitle(log)}
+                        {friendlyTitle(log, currentUserEmail)}
                       </button>
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
-                        {reasonForLog(log)}
+                        {reasonForLog(log, currentUserEmail)}
                       </p>
                       {(() => {
                         const kind = ticketActivityKind(log)
@@ -951,8 +1125,17 @@ export function AdminSystemLogsPage() {
                   </span>
                   <span className="text-xs text-ink-400">Log #{activeLog.id}</span>
                 </div>
-                <h3 className="mt-1.5 break-words text-lg font-bold text-ink-900">{friendlyTitle(activeLog)}</h3>
-                <p className="mt-1 text-sm text-ink-600">{(parseLogDetails(activeLog.log)?.message as string) || activeLog.title}</p>
+                <h3 className="mt-1.5 break-words text-lg font-bold text-ink-900">{friendlyTitle(activeLog, currentUserEmail)}</h3>
+                {(() => {
+                  const message = parseLogDetails(activeLog.log)?.message
+                  if (typeof message === 'string' && message.trim()) {
+                    return <p className="mt-1 text-sm text-ink-600">{message}</p>
+                  }
+                  if (activeLog.logger === 'audit.admin.action' || activeLog.logger === 'audit.ticket.delete') {
+                    return null
+                  }
+                  return <p className="mt-1 text-sm text-ink-600">{activeLog.title}</p>
+                })()}
               </div>
               <button type="button" onClick={() => setActiveLog(null)} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper hover:text-ink-800">&times;</button>
             </div>
@@ -965,7 +1148,7 @@ export function AdminSystemLogsPage() {
                   <>
                     <div className="rounded-xl border border-brand-200 bg-brand-50/40 px-3 py-2 text-sm text-ink-800 dark:border-brand-900/40 dark:bg-brand-950/10">
                       <span className="text-xs font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">Reason / why this happened</span>
-                      <p className="mt-1">{reasonForLog(activeLog)}</p>
+                      <p className="mt-1">{reasonForLog(activeLog, currentUserEmail)}</p>
                     </div>
                     <div className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-paper/60 p-3 text-sm sm:grid-cols-2">
                       <div><span className="text-xs text-ink-400">When</span><p className="mt-0.5 font-medium text-ink-800">{formatDate(activeLog.createdAt)}</p></div>
@@ -981,7 +1164,9 @@ export function AdminSystemLogsPage() {
                           {entries.map(([key, value]) => (
                             <div key={key} className="grid grid-cols-1 gap-1 border-b border-line px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[10rem_1fr]">
                               <span className="text-ink-500">{labelForKey(key)}</span>
-                              <span className="break-words font-medium text-ink-800">{humanValue(value)}</span>
+                              <span className="break-words font-medium text-ink-800">
+                                {formatDetailValue(key, value, details || {}, currentUserEmail)}
+                              </span>
                             </div>
                           ))}
                         </div>

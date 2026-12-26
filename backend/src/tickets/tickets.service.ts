@@ -728,6 +728,18 @@ export class TicketsService {
     const explicitDue = parseDueDate(data.dueAt ?? data.duedate);
 
     const timestamp = new Date();
+    const creatorStaff = opts.staffId
+      ? await this.prisma.staff.findUnique({ where: { staff_id: Number(opts.staffId) }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
+      : null;
+    const creatorStaffName = creatorStaff
+      ? [creatorStaff.firstname, creatorStaff.lastname].filter(Boolean).join(' ') || creatorStaff.username || ''
+      : '';
+    const assignedStaffOnCreate = staffId > 0n
+      ? await this.prisma.staff.findUnique({ where: { staff_id: Number(staffId) }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
+      : null;
+    const assignedStaffOnCreateName = assignedStaffOnCreate
+      ? [assignedStaffOnCreate.firstname, assignedStaffOnCreate.lastname].filter(Boolean).join(' ') || assignedStaffOnCreate.username || ''
+      : '';
     const estimatedDue = slaIdNumber
       ? await this.slaSchedule.estimateDueDate({ slaId: slaIdNumber, start: timestamp, departmentId: effectiveDept?.id })
       : null;
@@ -781,6 +793,9 @@ export class TicketsService {
         },
       });
       if (staffId) {
+        const isClaimedOnCreate = Boolean(opts.staffId && BigInt(opts.staffId) === staffId);
+        const assignActorName = opts.staffId ? (creatorStaffName || `Staff #${opts.staffId}`) : 'SYSTEM';
+        const assignAction = isClaimedOnCreate ? 'claimed' : opts.staffId ? 'assigned' : 'auto_assigned';
         await tx.threadEvent.create({
           data: {
             thread_id: th.id,
@@ -790,9 +805,14 @@ export class TicketsService {
             team_id: teamId,
             dept_id: effectiveDept?.id || 0n,
             topic_id: effectiveTopic?.topic_id || 0n,
-            username: name || 'SYSTEM',
-            uid: userId,
-            uid_type: 'U',
+            username: assignActorName.slice(0, 128),
+            uid: opts.staffId ? BigInt(opts.staffId) : 0n,
+            uid_type: 'S',
+            data: JSON.stringify({
+              action: assignAction,
+              assignedTo: assignedStaffOnCreateName || `Staff #${String(staffId)}`,
+              assignedBy: assignActorName,
+            }).slice(0, 1024),
             timestamp,
           },
         });
@@ -1059,6 +1079,7 @@ export class TicketsService {
       team_id?: bigint;
       dept_id?: bigint;
       topic_id?: bigint;
+      data?: string | null;
     }> = [];
     let statusTransition: { from: string; to: string } | null = null;
     let assignedStaff: { staffId: number; name: string } | null = null;
@@ -1240,12 +1261,32 @@ export class TicketsService {
       const resultingClosed = String(resultingStatus?.state || resultingStatus?.name || 'open').toLowerCase() === 'closed';
       ticketUpdate.isoverdue = !resultingClosed && effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
     }
+    const actorStaff = eventsToCreate.length && typeof actorStaffId === 'number'
+      ? await this.prisma.staff.findUnique({ where: { staff_id: actorStaffId }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
+      : null;
+    const actorStaffName = actorStaff
+      ? [actorStaff.firstname, actorStaff.lastname].filter(Boolean).join(' ') || actorStaff.username || `Staff #${actorStaffId}`
+      : 'SYSTEM';
     await this.prisma.$transaction(async tx => {
       await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: ticketUpdate });
       if (Object.keys(cdata).length) await tx.ticketCdata.upsert({ where: { ticket_id: row.ticket_id }, create: { ticket_id: row.ticket_id, ...cdata }, update: cdata });
       if (eventsToCreate.length) {
         const thread = await this.threadFor(row.ticket_id);
         for (const ev of eventsToCreate) {
+          let eventData = ev.data ?? null;
+          if (!eventData && ev.event_id === 4n && assignedStaff) {
+            const isClaimed = typeof actorStaffId === 'number' && actorStaffId === assignedStaff.staffId;
+            eventData = JSON.stringify({
+              action: isClaimed ? 'claimed' : 'assigned',
+              assignedTo: assignedStaff.name,
+              assignedBy: actorStaffName,
+            }).slice(0, 1024);
+          } else if (!eventData && ev.event_id === 5n) {
+            eventData = JSON.stringify({
+              action: 'released',
+              releasedBy: actorStaffName,
+            }).slice(0, 1024);
+          }
           await tx.threadEvent.create({
             data: {
               thread_id: thread.id,
@@ -1255,7 +1296,10 @@ export class TicketsService {
               team_id: ev.team_id ?? row.team_id,
               dept_id: ev.dept_id ?? ticketUpdate.dept_id ?? row.dept_id,
               topic_id: ev.topic_id ?? ticketUpdate.topic_id ?? row.topic_id,
-              username: 'SYSTEM',
+              username: actorStaffName.slice(0, 128),
+              uid: typeof actorStaffId === 'number' ? BigInt(actorStaffId) : null,
+              uid_type: 'S',
+              data: eventData,
               timestamp: now,
             },
           });
