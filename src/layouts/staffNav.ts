@@ -275,6 +275,8 @@ function toPath(to: string) {
 
 function matchesPath(pathname: string, item: NavItem) {
   const base = toPath(item.to);
+  // Advanced search is part of the ticket workspace.
+  if ((pathname === '/scp/search' || pathname.startsWith('/scp/search/')) && base === '/scp/tickets') return true;
   return item.end
     ? pathname === base
     : pathname === base || pathname.startsWith(`${base}/`);
