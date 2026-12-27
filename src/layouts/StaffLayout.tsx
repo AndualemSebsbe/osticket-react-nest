@@ -59,6 +59,8 @@ function isItemActive(item: NavItem, pathname: string, search: string) {
     const tab = new URLSearchParams(search).get('tab')
     if (tab && tab !== 'faqs') return false
   }
+  // Advanced search is part of the ticket workspace.
+  if ((pathname === '/scp/search' || pathname.startsWith('/scp/search/')) && itemPath === '/scp/tickets') return true
   if (item.end) return pathname === itemPath
   return pathname === itemPath || pathname.startsWith(`${itemPath}/`)
 }
