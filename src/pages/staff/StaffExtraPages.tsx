@@ -6,6 +6,7 @@ import { CollaboratorModal } from '../../components/CollaboratorModal'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { UserAvatar, AVATAR_COLORS } from '../../components/UserAvatar'
 import { PasswordInput, generateSecurePassword } from '../../components/PasswordInput'
 import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
@@ -355,59 +356,55 @@ export function StaffTasksPage() {
 
       {!loading && rows.length === 0 ? <Card><p className="text-sm text-ink-600">No tasks in this view.</p></Card> : null}
 
-      <div className="hidden overflow-x-auto lg:block">
-        <div className="overflow-hidden rounded-2xl border border-line bg-surface">
-          <table className="w-full min-w-[56rem] text-left text-sm">
-            <thead className="bg-paper text-ink-600">
-              <tr>
-                <th className="px-4 py-3 font-medium">Task</th>
-                <th className="px-4 py-3 font-medium">Department</th>
-                <th className="px-4 py-3 font-medium">Assigned</th>
-                <th className="px-4 py-3 font-medium">Ticket</th>
-                <th className="px-4 py-3 font-medium">Due</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((task) => (
-                <tr key={task.id} className="border-t border-line align-top">
-                  <td className="px-4 py-3">
-                    <Link to={`/scp/tasks/${task.id}`} className="font-medium text-brand-600 hover:underline">
-                      #{task.number || task.id} {task.title}
-                    </Link>
-                    <p className="text-xs text-ink-400">Updated {relativeTime(task.updatedAt || task.createdAt)}</p>
-                  </td>
-                  <td className="px-4 py-3">{task.departmentName || '-'}</td>
-                  <td className="px-4 py-3">{task.assigneeName || task.teamName || <span className="text-ink-400">Unassigned</span>}</td>
-                  <td className="px-4 py-3">
-                    {task.ticketId ? (
-                      <Link to={`/scp/tickets/${task.ticketNumber || task.ticketId}`} className="text-brand-600 hover:underline">
-                        #{task.ticketNumber || task.ticketId}
-                      </Link>
-                    ) : '-'}
-                  </td>
-                  <td className={`px-4 py-3 ${task.overdue ? 'font-medium text-rose-700' : ''}`}>
-                    {task.dueAt ? formatDate(task.dueAt) : '-'}
-                    {task.overdue ? <span className="ml-1 text-xs uppercase">Overdue</span> : null}
-                  </td>
-                  <td className="px-4 py-3"><StatusBadge status={task.status === 'open' ? 'open' : 'closed'} /></td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      {task.status === 'open' && !task.assigneeId && !task.teamId ? (
-                        <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</button>
-                      ) : null}
-                      <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
-                        {task.status === 'open' ? 'Close' : 'Reopen'}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <Table className="w-full min-w-[56rem] text-left text-sm">
+        <TableHeader className="bg-paper text-ink-600">
+          <TableRow>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Task</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Department</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Assigned</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Ticket</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Due</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Status</TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Actions</TableCell>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((task) => (
+            <TableRow key={task.id} className="border-t border-line align-top">
+              <TableCell className="px-4 py-3">
+                <Link to={`/scp/tasks/${task.id}`} className="font-medium text-brand-600 hover:underline">
+                  #{task.number || task.id} {task.title}
+                </Link>
+                <p className="text-xs text-ink-400">Updated {relativeTime(task.updatedAt || task.createdAt)}</p>
+              </TableCell>
+              <TableCell className="px-4 py-3">{task.departmentName || '-'}</TableCell>
+              <TableCell className="px-4 py-3">{task.assigneeName || task.teamName || <span className="text-ink-400">Unassigned</span>}</TableCell>
+              <TableCell className="px-4 py-3">
+                {task.ticketId ? (
+                  <Link to={`/scp/tickets/${task.ticketNumber || task.ticketId}`} className="text-brand-600 hover:underline">
+                    #{task.ticketNumber || task.ticketId}
+                  </Link>
+                ) : '-'}
+              </TableCell>
+              <TableCell className={`px-4 py-3 ${task.overdue ? 'font-medium text-rose-700' : ''}`}>
+                {task.dueAt ? formatDate(task.dueAt) : '-'}
+                {task.overdue ? <span className="ml-1 text-xs uppercase">Overdue</span> : null}
+              </TableCell>
+              <TableCell className="px-4 py-3"><StatusBadge status={task.status === 'open' ? 'open' : 'closed'} /></TableCell>
+              <TableCell className="px-4 py-3">
+                <div className="flex flex-wrap gap-2">
+                  {task.status === 'open' && !task.assigneeId && !task.teamId ? (
+                    <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</button>
+                  ) : null}
+                  <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
+                    {task.status === 'open' ? 'Close' : 'Reopen'}
+                  </button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
 
       <ul className="grid gap-3 lg:hidden">
         {rows.map((task) => (
@@ -656,55 +653,81 @@ export function StaffUsersPage() {
         </Card>
       ) : null}
       {loading ? <Card className="mb-4"><p className="text-sm text-ink-600">Loading users…</p></Card> : null}
-      <div className="-mx-3 overflow-x-auto px-3 lg:mx-0 lg:block lg:px-0">
-        <div className="overflow-hidden rounded-2xl border border-line bg-surface">
-        <table className="w-full min-w-[60rem] text-left text-sm">
-          <thead className="bg-paper text-ink-600">
-            <tr>
-              <th className="px-4 py-3 font-medium">&nbsp;</th>
-              <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('name')}>Name{sortIcon('name')}</th>
-              <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('email')}>Email{sortIcon('email')}</th>
-              {canViewOrgs ? <th className="px-4 py-3 font-medium">Organization</th> : null}
-              <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('status')}>Status{sortIcon('status')}</th>
-              <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('create')}>Created{sortIcon('create')}</th>
-              <th className="px-4 py-3 font-medium cursor-pointer" onClick={() => toggleSort('update')}>Updated{sortIcon('update')}</th>
-              <th className="px-4 py-3 font-medium">Tickets</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((u: any) => {
-              const email = u.email || u.default_email || u.default_email__address || ''
-              const org = u.org || u.organization || (db.organizations.find((o: any) => o.id === u.orgId)?.name) || '—'
-              const status = u.status || u.user_status || (u.account__id ? 'Registered' : 'Guest')
-              const ticketCount = u.ticket_count ?? u.ticketCount ?? db.tickets.filter((t: any) => t.userId === u.id || t.user_id === u.id).length
-              const created = u.created || u.created_at
-              const updated = u.updated || u.updated_at
-              const isSel = selected.has(u.id)
-              return (
-                <tr key={u.id} className="border-t border-line hover:bg-paper/50">
-                  <td className="px-4 py-3">
-                    <input type="checkbox" checked={isSel} onChange={() => {
-                      setSelected(s => { const n = new Set(s); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n })
-                    }} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link to={`/scp/users/${u.id}`} className="text-brand-600 font-medium">
-                      {u.name || email}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3">{email}</td>
-                  {canViewOrgs ? <td className="px-4 py-3">{org}</td> : null}
-                  <td className="px-4 py-3">{status}</td>
-                  <td className="px-4 py-3">{created ? formatDate(created) : '—'}</td>
-                  <td className="px-4 py-3">{updated ? formatDate(updated) : '—'}</td>
-                  <td className="px-4 py-3">{ticketCount}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        </div>
-      </div>
+      <Table className="w-full min-w-[60rem] text-left text-sm">
+        <TableHeader className="bg-paper text-ink-600">
+          <TableRow>
+            <TableCell variant="header" className="px-4 py-3 font-medium">&nbsp;</TableCell>
+            <TableCell
+              variant="header"
+              className="px-4 py-3 font-medium cursor-pointer"
+              onClick={() => toggleSort('name')}
+            >
+              Name{sortIcon('name')}
+            </TableCell>
+            <TableCell
+              variant="header"
+              className="px-4 py-3 font-medium cursor-pointer"
+              onClick={() => toggleSort('email')}
+            >
+              Email{sortIcon('email')}
+            </TableCell>
+            {canViewOrgs ? <TableCell variant="header" className="px-4 py-3 font-medium">Organization</TableCell> : null}
+            <TableCell
+              variant="header"
+              className="px-4 py-3 font-medium cursor-pointer"
+              onClick={() => toggleSort('status')}
+            >
+              Status{sortIcon('status')}
+            </TableCell>
+            <TableCell
+              variant="header"
+              className="px-4 py-3 font-medium cursor-pointer"
+              onClick={() => toggleSort('create')}
+            >
+              Created{sortIcon('create')}
+            </TableCell>
+            <TableCell
+              variant="header"
+              className="px-4 py-3 font-medium cursor-pointer"
+              onClick={() => toggleSort('update')}
+            >
+              Updated{sortIcon('update')}
+            </TableCell>
+            <TableCell variant="header" className="px-4 py-3 font-medium">Tickets</TableCell>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {filtered.map((u: any) => {
+            const email = u.email || u.default_email || u.default_email__address || ''
+            const org = u.org || u.organization || (db.organizations.find((o: any) => o.id === u.orgId)?.name) || '—'
+            const status = u.status || u.user_status || (u.account__id ? 'Registered' : 'Guest')
+            const ticketCount = u.ticket_count ?? u.ticketCount ?? db.tickets.filter((t: any) => t.userId === u.id || t.user_id === u.id).length
+            const created = u.created || u.created_at
+            const updated = u.updated || u.updated_at
+            const isSel = selected.has(u.id)
+            return (
+              <TableRow key={u.id} className="border-t border-line hover:bg-paper/50">
+                <TableCell className="px-4 py-3">
+                  <input type="checkbox" checked={isSel} onChange={() => {
+                    setSelected(s => { const n = new Set(s); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n })
+                  }} />
+                </TableCell>
+                <TableCell className="px-4 py-3">
+                  <Link to={`/scp/users/${u.id}`} className="text-brand-600 font-medium">
+                    {u.name || email}
+                  </Link>
+                </TableCell>
+                <TableCell className="px-4 py-3">{email}</TableCell>
+                {canViewOrgs ? <TableCell className="px-4 py-3">{org}</TableCell> : null}
+                <TableCell className="px-4 py-3">{status}</TableCell>
+                <TableCell className="px-4 py-3">{created ? formatDate(created) : '—'}</TableCell>
+                <TableCell className="px-4 py-3">{updated ? formatDate(updated) : '—'}</TableCell>
+                <TableCell className="px-4 py-3">{ticketCount}</TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
       {filtered.length === 0 && !loading ? <p className="mt-4 text-sm text-ink-600">No users found.</p> : null}
     </div>
   )
@@ -1811,49 +1834,45 @@ export function StaffUserPage() {
           </div>
           {tab === 'tickets' ? (
             tickets.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[24rem] text-left text-sm">
-                  <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Ticket</th>
-                      <th className="px-3 py-2 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tickets.map((t: any) => (
-                      <tr key={t.id} className="border-b border-line last:border-0">
-                        <td className="px-3 py-2">
-                          <Link to={`/scp/tickets/${t.id}`} className="text-brand-600 hover:underline">
-                            #{t.number || t.id} {t.subject || ''}
-                          </Link>
-                        </td>
-                        <td className="px-3 py-2 capitalize text-ink-600">{t.status || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table className="w-full min-w-[24rem] text-left text-sm">
+                <TableHeader className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                  <TableRow>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Ticket</TableCell>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Status</TableCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {tickets.map((t: any) => (
+                    <TableRow key={t.id} className="border-b border-line last:border-0">
+                      <TableCell className="px-3 py-2">
+                        <Link to={`/scp/tickets/${t.id}`} className="text-brand-600 hover:underline">
+                          #{t.number || t.id} {t.subject || ''}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="px-3 py-2 capitalize text-ink-600">{t.status || '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             ) : <p className="text-sm text-ink-400">No tickets.</p>
           ) : (
             notes.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[24rem] text-left text-sm">
-                  <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Note</th>
-                      <th className="px-3 py-2 font-medium">Created</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {notes.map((n: any) => (
-                      <tr key={n.id} className="border-b border-line align-top last:border-0">
-                        <td className="whitespace-pre-wrap px-3 py-2 text-ink-700">{n.body}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-400">{n.created ? formatDate(n.created) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table className="w-full min-w-[24rem] text-left text-sm">
+                <TableHeader className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                  <TableRow>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Note</TableCell>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Created</TableCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {notes.map((n: any) => (
+                    <TableRow key={n.id} className="border-b border-line align-top last:border-0">
+                      <TableCell className="whitespace-pre-wrap px-3 py-2 text-ink-700">{n.body}</TableCell>
+                      <TableCell className="whitespace-nowrap px-3 py-2 text-xs text-ink-400">{n.created ? formatDate(n.created) : '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             ) : <p className="text-sm text-ink-400">No notes.</p>
           )}
         </Card>
@@ -1955,28 +1974,26 @@ export function StaffOrgPage() {
         <Card>
           <h2 className="font-semibold">Users</h2>
           {members.length ? (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[18rem] text-left text-sm">
-                <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">Name</th>
-                    <th className="px-3 py-2 font-medium">Email</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <Table className="w-full min-w-[18rem] text-left text-sm">
+                <TableHeader className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+                  <TableRow>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Name</TableCell>
+                    <TableCell variant="header" className="px-3 py-2 font-medium">Email</TableCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {members.map((u) => (
-                    <tr key={u.id} className="border-b border-line last:border-0">
-                      <td className="px-3 py-2">
+                    <TableRow key={u.id} className="border-b border-line last:border-0">
+                      <TableCell className="px-3 py-2">
                         <Link to={`/scp/users/${u.id}`} className="text-brand-600 hover:underline">
                           {u.name}
                         </Link>
-                      </td>
-                      <td className="break-all px-3 py-2 text-ink-500">{u.email}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="break-all px-3 py-2 text-ink-500">{u.email}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
           ) : <p className="mt-3 text-sm text-ink-400">No users linked.</p>}
         </Card>
         <Card>

@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { accountSessionToken } from '../../lib/store'
 import {
@@ -702,70 +703,68 @@ export function AdminHelpTopicsPage() {
           <p className="text-sm text-ink-600">No help topics match the current filters.</p>
         </Card>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
-              <tr>
-                <th className="w-10 px-3 py-3">
-                  <input type="checkbox" aria-label="Select all visible help topics" checked={allVisibleSelected} onChange={toggleAllVisible} className="h-4 w-4" />
-                </th>
-                <th className="px-3 py-3">Topic</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Department</th>
-                <th className="px-3 py-3">Priority</th>
-                <th className="px-3 py-3">Visibility</th>
-                <th className="px-3 py-3">Forms</th>
-                <th className="px-3 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {orderedTopics.map(({ topic, depth }) => (
-                <tr key={topic.id} className="align-top">
-                  <td className="px-3 py-3">
-                    <input type="checkbox" aria-label={`Select ${topic.name}`} checked={selected.has(topic.id)} onChange={() => toggleSelected(topic.id)} className="h-4 w-4" />
-                  </td>
-                  <td className="px-3 py-3">
-                    <div style={{ paddingLeft: depth ? `${depth * 1.25}rem` : undefined }} className={depth ? 'border-l-2 border-line pl-3' : ''}>
-                      <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => open(topic)}>
-                        {topic.name}
-                      </button>
-                      {topic.notes ? <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{topic.notes}</p> : null}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3"><StatusBadge status={topic.status} /></td>
-                  <td className="px-3 py-3 text-ink-600">{topic.departmentName || 'System default'}</td>
-                  <td className="px-3 py-3 capitalize text-ink-600">{topic.priorityName || topic.priority || 'Normal'}</td>
-                  <td className="px-3 py-3 text-ink-600">{topic.isPublic ? 'Public' : 'Private'}</td>
-                  <td className="px-3 py-3 text-ink-600">{topic.forms.length}</td>
-                  <td className="whitespace-nowrap px-3 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        title="Edit help topic"
-                        aria-label={`Edit help topic ${topic.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
-                        onClick={() => open(topic)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        title="Delete help topic"
-                        aria-label={`Delete help topic ${topic.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                        onClick={() => void remove(topic)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table className="min-w-full text-left text-sm">
+          <TableHeader className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-500">
+            <TableRow>
+              <TableCell variant="header" className="w-10 px-3 py-3">
+                <input type="checkbox" aria-label="Select all visible help topics" checked={allVisibleSelected} onChange={toggleAllVisible} className="h-4 w-4" />
+              </TableCell>
+              <TableCell variant="header" className="px-3 py-3">Topic</TableCell>
+              <TableCell variant="header" className="px-3 py-3">Status</TableCell>
+              <TableCell variant="header" className="px-3 py-3">Department</TableCell>
+              <TableCell variant="header" className="px-3 py-3">Priority</TableCell>
+              <TableCell variant="header" className="px-3 py-3">Visibility</TableCell>
+              <TableCell variant="header" className="px-3 py-3">Forms</TableCell>
+              <TableCell variant="header" className="px-3 py-3" />
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-line">
+            {orderedTopics.map(({ topic, depth }) => (
+              <TableRow key={topic.id} className="align-top">
+                <TableCell className="px-3 py-3">
+                  <input type="checkbox" aria-label={`Select ${topic.name}`} checked={selected.has(topic.id)} onChange={() => toggleSelected(topic.id)} className="h-4 w-4" />
+                </TableCell>
+                <TableCell className="px-3 py-3">
+                  <div style={{ paddingLeft: depth ? `${depth * 1.25}rem` : undefined }} className={depth ? 'border-l-2 border-line pl-3' : ''}>
+                    <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => open(topic)}>
+                      {topic.name}
+                    </button>
+                    {topic.notes ? <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{topic.notes}</p> : null}
+                  </div>
+                </TableCell>
+                <TableCell className="px-3 py-3"><StatusBadge status={topic.status} /></TableCell>
+                <TableCell className="px-3 py-3 text-ink-600">{topic.departmentName || 'System default'}</TableCell>
+                <TableCell className="px-3 py-3 capitalize text-ink-600">{topic.priorityName || topic.priority || 'Normal'}</TableCell>
+                <TableCell className="px-3 py-3 text-ink-600">{topic.isPublic ? 'Public' : 'Private'}</TableCell>
+                <TableCell className="px-3 py-3 text-ink-600">{topic.forms.length}</TableCell>
+                <TableCell className="whitespace-nowrap px-3 py-3 text-right">
+                  <div className="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Edit help topic"
+                      aria-label={`Edit help topic ${topic.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
+                      onClick={() => open(topic)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      title="Delete help topic"
+                      aria-label={`Delete help topic ${topic.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                      onClick={() => void remove(topic)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </div>
   )

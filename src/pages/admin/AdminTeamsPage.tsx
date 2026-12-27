@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -565,91 +566,87 @@ export function AdminTeamsPage() {
         </Card>
       ) : (
         <>
-          <div className="-mx-4 hidden overflow-x-auto px-4 lg:mx-0 lg:block lg:px-0">
-            <div className="min-w-full overflow-hidden rounded-2xl border border-line bg-surface">
-              <table className="w-full min-w-[64rem] text-left text-sm">
-                <thead className="bg-paper text-ink-600">
-                  <tr>
-                    <th className="w-10 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all visible teams"
-                        checked={allVisibleSelected}
-                        onChange={toggleAllVisible}
-                        className="h-4 w-4 rounded border-line"
-                      />
-                    </th>
-                    <th className="px-4 py-3 font-medium">Team</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Members</th>
-                    <th className="px-4 py-3 font-medium">Team Lead</th>
-                    <th className="px-4 py-3 font-medium">Usage</th>
-                    <th className="px-4 py-3 font-medium">Created</th>
-                    <th className="px-4 py-3 font-medium">Last Updated</th>
-                    <th className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleTeams.map(team => (
-                    <tr key={team.id} className="border-t border-line align-top">
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${team.name}`}
-                          checked={selectedIds.includes(team.id)}
-                          onChange={() => toggleSelected(team.id)}
-                          className="h-4 w-4 rounded border-line"
-                        />
-                      </td>
-                      <td className="max-w-xs px-4 py-3">
-                        <button type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">
-                          {team.name}
-                        </button>
-                        {team.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{team.notes}</p> : null}
-                      </td>
-                      <td className="px-4 py-3"><StatusBadge enabled={team.enabled} /></td>
-                      <td className="max-w-xs px-4 py-3">
-                        <p className="font-medium text-ink-700">{team.memberCount} {team.memberCount === 1 ? 'member' : 'members'}</p>
-                        <p className="mt-1 text-xs text-ink-500">{team.alertMemberCount} with alerts</p>
-                        <p className="mt-0.5 text-xs text-ink-400">
-                          {team.members.length
-                            ? `${team.members.slice(0, 3).map(member => member.name).join(', ')}${team.members.length > 3 ? ` +${team.members.length - 3} more` : ''}`
-                            : 'No members'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-ink-700">{team.leadName || <span className="text-ink-400">None</span>}</td>
-                      <td className="max-w-xs px-4 py-3 text-ink-600">{usageSummary(team)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.created)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.updated)}</td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            title="Edit team"
-                            aria-label={`Edit team ${team.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
-                            onClick={() => open(team)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving}
-                            title="Delete team"
-                            aria-label={`Delete team ${team.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                            onClick={() => void remove(team)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <Table className="w-full min-w-[64rem] text-left text-sm">
+            <TableHeader className="bg-paper text-ink-600">
+              <TableRow>
+                <TableCell variant="header" className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible teams"
+                    checked={allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    className="h-4 w-4 rounded border-line"
+                  />
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Team</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Status</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Members</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Team Lead</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Usage</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Created</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Last Updated</TableCell>
+                <TableCell variant="header" className="px-4 py-3" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleTeams.map(team => (
+                <TableRow key={team.id} className="border-t border-line align-top">
+                  <TableCell className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${team.name}`}
+                      checked={selectedIds.includes(team.id)}
+                      onChange={() => toggleSelected(team.id)}
+                      className="h-4 w-4 rounded border-line"
+                    />
+                  </TableCell>
+                  <TableCell className="max-w-xs px-4 py-3">
+                    <button type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">
+                      {team.name}
+                    </button>
+                    {team.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{team.notes}</p> : null}
+                  </TableCell>
+                  <TableCell className="px-4 py-3"><StatusBadge enabled={team.enabled} /></TableCell>
+                  <TableCell className="max-w-xs px-4 py-3">
+                    <p className="font-medium text-ink-700">{team.memberCount} {team.memberCount === 1 ? 'member' : 'members'}</p>
+                    <p className="mt-1 text-xs text-ink-500">{team.alertMemberCount} with alerts</p>
+                    <p className="mt-0.5 text-xs text-ink-400">
+                      {team.members.length
+                        ? `${team.members.slice(0, 3).map(member => member.name).join(', ')}${team.members.length > 3 ? ` +${team.members.length - 3} more` : ''}`
+                        : 'No members'}
+                    </p>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-ink-700">{team.leadName || <span className="text-ink-400">None</span>}</TableCell>
+                  <TableCell className="max-w-xs px-4 py-3 text-ink-600">{usageSummary(team)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.created)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.updated)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        title="Edit team"
+                        aria-label={`Edit team ${team.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                        onClick={() => open(team)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        title="Delete team"
+                        aria-label={`Delete team ${team.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                        onClick={() => void remove(team)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
           <ul className="grid gap-3 lg:hidden">
             {visibleTeams.map(team => (

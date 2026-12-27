@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import {
   ApiCompanyField,
   ApiCompanyImage,
@@ -90,25 +91,33 @@ function ImageManager({
   return (
     <div className="space-y-4">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[30rem] text-left text-sm">
-          <thead className="text-ink-600">
-            <tr>
+        <Table className="w-full min-w-[30rem] text-left text-sm">
+          <TableHeader className="text-ink-600">
+            <TableRow>
               {kind === 'logo' ? (
                 <>
-                  <th className="px-2 py-2 font-medium">Client</th>
-                  <th className="px-2 py-2 font-medium">Staff</th>
+                  <TableCell variant="header" className="px-2 py-2 font-medium">
+                    Client
+                  </TableCell>
+                  <TableCell variant="header" className="px-2 py-2 font-medium">
+                    Staff
+                  </TableCell>
                 </>
               ) : (
-                <th className="px-2 py-2 font-medium">Staff</th>
+                <TableCell variant="header" className="px-2 py-2 font-medium">
+                  Staff
+                </TableCell>
               )}
-              <th className="px-2 py-2 font-medium">{kind === 'logo' ? 'Logo' : 'Backdrop'}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="border-t border-line">
+              <TableCell variant="header" className="px-2 py-2 font-medium">
+                {kind === 'logo' ? 'Logo' : 'Backdrop'}
+              </TableCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow className="border-t border-line">
               {kind === 'logo' ? (
                 <>
-                  <td className="px-2 py-3 align-middle">
+                  <TableCell className="px-2 py-3 align-middle">
                     <input
                       type="radio"
                       name="company-client-logo"
@@ -116,8 +125,8 @@ function ImageManager({
                       checked={selectedId === '0'}
                       onChange={() => onSelect('0')}
                     />
-                  </td>
-                  <td className="px-2 py-3 align-middle">
+                  </TableCell>
+                  <TableCell className="px-2 py-3 align-middle">
                     <input
                       type="radio"
                       name="company-staff-logo"
@@ -125,10 +134,10 @@ function ImageManager({
                       checked={secondaryId === '0'}
                       onChange={() => onSelectSecondary?.('0')}
                     />
-                  </td>
+                  </TableCell>
                 </>
               ) : (
-                <td className="px-2 py-3 align-middle">
+                <TableCell className="px-2 py-3 align-middle">
                   <input
                     type="radio"
                     name="company-backdrop"
@@ -136,17 +145,17 @@ function ImageManager({
                     checked={selectedId === '0'}
                     onChange={() => onSelect('0')}
                   />
-                </td>
+                </TableCell>
               )}
-              <td className="px-2 py-3 text-ink-600">System default</td>
-            </tr>
+              <TableCell className="px-2 py-3 text-ink-600">System default</TableCell>
+            </TableRow>
             {images.map((image) => {
               const selected = selectedId === image.id || secondaryId === image.id
               return (
-                <tr key={image.id} className="border-t border-line">
+                <TableRow key={image.id} className="border-t border-line">
                   {kind === 'logo' ? (
                     <>
-                      <td className="px-2 py-3 align-middle">
+                      <TableCell className="px-2 py-3 align-middle">
                         <input
                           type="radio"
                           name="company-client-logo"
@@ -154,8 +163,8 @@ function ImageManager({
                           checked={selectedId === image.id}
                           onChange={() => onSelect(image.id)}
                         />
-                      </td>
-                      <td className="px-2 py-3 align-middle">
+                      </TableCell>
+                      <TableCell className="px-2 py-3 align-middle">
                         <input
                           type="radio"
                           name="company-staff-logo"
@@ -163,10 +172,10 @@ function ImageManager({
                           checked={secondaryId === image.id}
                           onChange={() => onSelectSecondary?.(image.id)}
                         />
-                      </td>
+                      </TableCell>
                     </>
                   ) : (
-                    <td className="px-2 py-3 align-middle">
+                    <TableCell className="px-2 py-3 align-middle">
                       <input
                         type="radio"
                         name="company-backdrop"
@@ -174,9 +183,9 @@ function ImageManager({
                         checked={selected}
                         onChange={() => onSelect(image.id)}
                       />
-                    </td>
+                    </TableCell>
                   )}
-                  <td className="px-2 py-3">
+                  <TableCell className="px-2 py-3">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <ImageThumb image={image} />
                       <div className="min-w-0">
@@ -194,12 +203,12 @@ function ImageManager({
                         ) : null}
                       </div>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       {!images.length ? (
         <p className="text-sm text-ink-600">No custom {kind === 'logo' ? 'logos' : 'backdrops'} uploaded yet.</p>

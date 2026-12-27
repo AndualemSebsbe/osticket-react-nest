@@ -13,6 +13,7 @@ import { ActivityChart } from "./ActivityChart";
 import { UserAvatar } from "./UserAvatar";
 import { Card, btnGhost, inputClass } from "./ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "./ui/table";
 import { useAuth } from "../context/AuthContext";
 import {
   downloadAgentReportExport,
@@ -815,52 +816,51 @@ export function AgentReportsPanel() {
           ) : null}
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full min-w-[960px] text-left text-sm">
-            <thead className="border-b border-line bg-paper text-[11px] uppercase tracking-wide text-ink-600">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Person</th>
-                {showRoleCol ? (
-                  <th className="px-3 py-3 font-semibold">Role</th>
-                ) : null}
-                {showDeptCol ? (
-                  <th className="px-3 py-3 font-semibold">Department</th>
-                ) : null}
-                <th className="px-3 py-3 text-right font-semibold text-blue-700 dark:text-blue-400">
-                  Open (Timeline)
-                </th>
-                <th className="px-3 py-3 text-right font-semibold">
-                  Live Open
-                </th>
-                <th className="px-3 py-3 text-right font-semibold">Pending</th>
-                <th className="px-3 py-3 text-right font-semibold">Opened</th>
-                <th className="px-3 py-3 text-right font-semibold">Assigned</th>
-                <th className="px-3 py-3 text-right font-semibold">Closed</th>
-                <th className="px-3 py-3 text-right font-semibold">Reopened</th>
-                <th className="px-3 py-3 text-right font-semibold">Overdue</th>
-                <th className="px-3 py-3 text-right font-semibold">
-                  Avg Service
-                </th>
-                <th className="px-4 py-3 text-right font-semibold">
-                  Avg Response
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+        <Table className="w-full min-w-[960px] text-left text-sm">
+          <TableHeader className="border-b border-line bg-paper text-[11px] uppercase tracking-wide text-ink-600">
+            <TableRow>
+              <TableCell variant="header" className="px-4 py-3 font-semibold">Person</TableCell>
+              {showRoleCol ? (
+                <TableCell variant="header" className="px-3 py-3 font-semibold">Role</TableCell>
+              ) : null}
+              {showDeptCol ? (
+                <TableCell variant="header" className="px-3 py-3 font-semibold">Department</TableCell>
+              ) : null}
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold text-blue-700 dark:text-blue-400">
+                Open (Timeline)
+              </TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                Live Open
+              </TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Pending</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Opened</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Assigned</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Closed</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Reopened</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">Overdue</TableCell>
+              <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                Avg Service
+              </TableCell>
+              <TableCell variant="header" className="px-4 py-3 text-right font-semibold">
+                Avg Response
+              </TableCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-line">
               {loading ? (
-                <tr>
-                  <td
+                <TableRow>
+                  <TableCell
                     colSpan={13}
                     className="px-4 py-8 text-center text-sm text-ink-500"
                   >
                     Loading agent ticket report…
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : report?.staff.length ? (
                 report.staff.map((person) => {
                   const activeRow = selectedStaffId === person.id;
                   return (
-                    <tr
+                    <TableRow
                       key={person.id}
                       onClick={() => handleToggleSelectPerson(person)}
                       className={`cursor-pointer transition-colors ${
@@ -869,7 +869,7 @@ export function AgentReportsPanel() {
                           : "hover:bg-paper/60"
                       }`}
                     >
-                      <td className="px-4 py-2.5">
+                      <TableCell className="px-4 py-2.5">
                         <div className="flex items-center gap-2.5">
                           <UserAvatar
                             name={person.name}
@@ -892,18 +892,18 @@ export function AgentReportsPanel() {
                             </p>
                           </div>
                         </div>
-                      </td>
+                      </TableCell>
                       {showRoleCol ? (
-                        <td className="px-3 py-2.5">
+                        <TableCell className="px-3 py-2.5">
                           <RoleBadge role={person.role} />
-                        </td>
+                        </TableCell>
                       ) : null}
                       {showDeptCol ? (
-                        <td className="px-3 py-2.5 text-xs text-ink-700 dark:text-slate-300">
+                        <TableCell className="px-3 py-2.5 text-xs text-ink-700 dark:text-slate-300">
                           {person.deptName}
-                        </td>
+                        </TableCell>
                       ) : null}
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span
                           className={`inline-flex min-w-8 items-center justify-center rounded-lg px-2 py-0.5 text-xs font-bold ${
                             person.openInPeriod > 0
@@ -913,92 +913,91 @@ export function AgentReportsPanel() {
                         >
                           {person.openInPeriod}
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-ink-800 dark:text-slate-200">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums font-medium text-ink-800 dark:text-slate-200">
                         {person.liveOpen}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
                         {person.livePending}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-ink-700 dark:text-slate-300">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums text-ink-700 dark:text-slate-300">
                         {person.openedInPeriod}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-purple-700 dark:text-purple-400">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums text-purple-700 dark:text-purple-400">
                         {person.assignedInPeriod}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
                         {person.closedInPeriod}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-ink-700 dark:text-slate-300">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums text-ink-700 dark:text-slate-300">
                         {person.reopenedInPeriod}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         className={`px-3 py-2.5 text-right tabular-nums ${person.overdueInPeriod > 0 ? "font-semibold text-rose-600" : "text-ink-500"}`}
                       >
                         {person.overdueInPeriod}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-ink-600 dark:text-slate-300">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-ink-600 dark:text-slate-300">
                         {person.avgServiceHours} hrs
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-600 dark:text-slate-300">
+                      </TableCell>
+                      <TableCell className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-600 dark:text-slate-300">
                         {person.avgResponseHours} hrs
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })
               ) : (
-                <tr>
-                  <td
+                <TableRow>
+                  <TableCell
                     colSpan={13}
                     className="px-4 py-8 text-center text-sm text-ink-500"
                   >
                     No matching {isSuperAdmin ? "admins or agents" : "agents"}{" "}
                     found for your filters.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
-            </tbody>
+            </TableBody>
             {report?.staff.length ? (
-              <tfoot className="border-t-2 border-line bg-paper/80 font-semibold text-ink-900 dark:text-white">
-                <tr>
-                  <td className="px-4 py-3">Total / Average</td>
-                  {showRoleCol ? <td /> : null}
-                  {showDeptCol ? <td /> : null}
-                  <td className="px-3 py-3 text-right tabular-nums text-blue-700 dark:text-blue-400">
+              <TableFooter className="border-t-2 border-line bg-paper/80 font-semibold text-ink-900 dark:text-white">
+                <TableRow>
+                  <TableCell className="px-4 py-3">Total / Average</TableCell>
+                  {showRoleCol ? <TableCell /> : null}
+                  {showDeptCol ? <TableCell /> : null}
+                  <TableCell className="px-3 py-3 text-right tabular-nums text-blue-700 dark:text-blue-400">
                     {summary.openInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums">
                     {summary.liveOpen}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-amber-700 dark:text-amber-400">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums text-amber-700 dark:text-amber-400">
                     {summary.livePending}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums">
                     {summary.openedInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-purple-700 dark:text-purple-400">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums text-purple-700 dark:text-purple-400">
                     {summary.assignedInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
                     {summary.closedInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums">
                     {summary.reopenedInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-rose-600">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right tabular-nums text-rose-600">
                     {summary.overdueInPeriod}
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
+                  </TableCell>
+                  <TableCell className="px-3 py-3 text-right font-mono text-xs tabular-nums">
                     {avgServiceAll} hrs
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right font-mono text-xs tabular-nums">
                     {avgResponseAll} hrs
-                  </td>
-                </tr>
-              </tfoot>
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
             ) : null}
-          </table>
-        </div>
+          </Table>
       </section>
     </Card>
   );

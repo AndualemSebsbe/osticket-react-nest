@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -598,160 +599,158 @@ export function AdminFormsPage() {
                 </div>
 
                 {/* Fields Table */}
-                <div className="overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-paper font-semibold text-ink-700">
-                      <tr>
-                        <th className="w-10 px-3 py-2.5 text-center">Order</th>
-                        <th className="min-w-[180px] px-3 py-2.5">Field Label</th>
-                        <th className="min-w-[160px] px-3 py-2.5">Type</th>
-                        <th className="min-w-[160px] px-3 py-2.5">Visibility / Requirement</th>
-                        <th className="min-w-[130px] px-3 py-2.5">Variable</th>
-                        <th className="w-20 px-3 py-2.5 text-center">Config</th>
-                        <th className="w-16 px-3 py-2.5 text-center">Delete</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line bg-surface text-ink-800">
-                      {fieldsDraft.map((field, idx) => {
-                        if (field.delete) return null
-                        return (
-                          <tr key={field.id || `draft-${idx}`} className="hover:bg-paper/40">
-                            {/* Sort / Move */}
-                            <td className="px-2 py-2 text-center">
-                              <div className="flex items-center justify-center gap-0.5">
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => moveField(idx, 'up')}
-                                  className="rounded p-1 text-ink-400 hover:bg-paper hover:text-ink-700 disabled:opacity-30"
-                                  title="Move Up"
-                                >
-                                  <ArrowUp className="size-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === fieldsDraft.length - 1}
-                                  onClick={() => moveField(idx, 'down')}
-                                  className="rounded p-1 text-ink-400 hover:bg-paper hover:text-ink-700 disabled:opacity-30"
-                                  title="Move Down"
-                                >
-                                  <ArrowDown className="size-3" />
-                                </button>
-                              </div>
-                            </td>
-
-                            {/* Label */}
-                            <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500"
-                                value={field.label}
-                                onChange={e => updateField(idx, 'label', e.target.value)}
-                                placeholder="e.g. Asset Tag"
-                                required
-                              />
-                            </td>
-
-                            {/* Type */}
-                            <td className="px-3 py-2">
-                              <Select
-                                value={field.type}
-                                onValueChange={(value) => updateField(idx, 'type', value)}
-                                disabled={field.typeEditable === false}
-                              >
-                                <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {FIELD_TYPES.map(grp => (
-                                    <SelectGroup key={grp.group}>
-                                      <SelectLabel>{grp.group}</SelectLabel>
-                                      {grp.types.map(t => (
-                                        <SelectItem key={t.value} value={t.value}>
-                                          {t.label}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  ))}
-                                  {availableLists.length > 0 && (
-                                    <SelectGroup>
-                                      <SelectLabel>Custom Lists</SelectLabel>
-                                      {availableLists.map(l => (
-                                        <SelectItem key={`list-${l.id}`} value={`list-${l.id}`}>
-                                          List: {l.name}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectGroup>
-                                  )}
-                                </SelectContent>
-                              </Select>
-                            </td>
-
-                            {/* Visibility / Requirement Mode */}
-                            <td className="px-3 py-2">
-                              <Select
-                                value={field.visibilityMode || 'a'}
-                                onValueChange={(value) => updateField(idx, 'visibilityMode', value as ApiRequirementMode)}
-                              >
-                                <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {REQUIREMENT_MODES.map(mode => (
-                                    <SelectItem key={mode.key} value={mode.key}>
-                                      {mode.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-
-                            {/* Variable */}
-                            <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60"
-                                value={field.name}
-                                onChange={e => updateField(idx, 'name', e.target.value)}
-                                placeholder="variable_name"
-                                disabled={field.nameEditable === false}
-                              />
-                            </td>
-
-                            {/* Config button */}
-                            <td className="px-2 py-2 text-center">
+                <Table className="w-full text-left text-xs">
+                  <TableHeader className="bg-paper font-semibold text-ink-700">
+                    <TableRow>
+                      <TableCell variant="header" className="w-10 px-3 py-2.5 text-center">Order</TableCell>
+                      <TableCell variant="header" className="min-w-[180px] px-3 py-2.5">Field Label</TableCell>
+                      <TableCell variant="header" className="min-w-[160px] px-3 py-2.5">Type</TableCell>
+                      <TableCell variant="header" className="min-w-[160px] px-3 py-2.5">Visibility / Requirement</TableCell>
+                      <TableCell variant="header" className="min-w-[130px] px-3 py-2.5">Variable</TableCell>
+                      <TableCell variant="header" className="w-20 px-3 py-2.5 text-center">Config</TableCell>
+                      <TableCell variant="header" className="w-16 px-3 py-2.5 text-center">Delete</TableCell>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="divide-y divide-line bg-surface text-ink-800">
+                    {fieldsDraft.map((field, idx) => {
+                      if (field.delete) return null
+                      return (
+                        <TableRow key={field.id || `draft-${idx}`} className="hover:bg-paper/40">
+                          {/* Sort / Move */}
+                          <TableCell className="px-2 py-2 text-center">
+                            <div className="flex items-center justify-center gap-0.5">
                               <button
                                 type="button"
-                                onClick={() => setConfiguringFieldIdx(idx)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-paper px-2 py-1 text-xs font-medium text-ink-700 hover:bg-surface"
-                                title="Configure field settings"
+                                disabled={idx === 0}
+                                onClick={() => moveField(idx, 'up')}
+                                className="rounded p-1 text-ink-400 hover:bg-paper hover:text-ink-700 disabled:opacity-30"
+                                title="Move Up"
                               >
-                                <Settings className="size-3" />
-                                Config
+                                <ArrowUp className="size-3" />
                               </button>
-                            </td>
+                              <button
+                                type="button"
+                                disabled={idx === fieldsDraft.length - 1}
+                                onClick={() => moveField(idx, 'down')}
+                                className="rounded p-1 text-ink-400 hover:bg-paper hover:text-ink-700 disabled:opacity-30"
+                                title="Move Down"
+                              >
+                                <ArrowDown className="size-3" />
+                              </button>
+                            </div>
+                          </TableCell>
 
-                            {/* Delete button */}
-                            <td className="px-2 py-2 text-center">
-                              {field.deletable !== false ? (
-                                <button
-                                  type="button"
-                                  onClick={() => removeField(idx)}
-                                  className="rounded p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
-                                  title="Delete field"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </button>
-                              ) : (
-                                <span className="text-xs text-ink-400" title="Protected core field">—</span>
-                              )}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          {/* Label */}
+                          <TableCell className="px-3 py-2">
+                            <input
+                              type="text"
+                              className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500"
+                              value={field.label}
+                              onChange={e => updateField(idx, 'label', e.target.value)}
+                              placeholder="e.g. Asset Tag"
+                              required
+                            />
+                          </TableCell>
+
+                          {/* Type */}
+                          <TableCell className="px-3 py-2">
+                            <Select
+                              value={field.type}
+                              onValueChange={(value) => updateField(idx, 'type', value)}
+                              disabled={field.typeEditable === false}
+                            >
+                              <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {FIELD_TYPES.map(grp => (
+                                  <SelectGroup key={grp.group}>
+                                    <SelectLabel>{grp.group}</SelectLabel>
+                                    {grp.types.map(t => (
+                                      <SelectItem key={t.value} value={t.value}>
+                                        {t.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                ))}
+                                {availableLists.length > 0 && (
+                                  <SelectGroup>
+                                    <SelectLabel>Custom Lists</SelectLabel>
+                                    {availableLists.map(l => (
+                                      <SelectItem key={`list-${l.id}`} value={`list-${l.id}`}>
+                                        List: {l.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectGroup>
+                                )}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+
+                          {/* Visibility / Requirement Mode */}
+                          <TableCell className="px-3 py-2">
+                            <Select
+                              value={field.visibilityMode || 'a'}
+                              onValueChange={(value) => updateField(idx, 'visibilityMode', value as ApiRequirementMode)}
+                            >
+                              <SelectTrigger className="w-full rounded-lg border border-line bg-paper px-2 py-1.5 text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {REQUIREMENT_MODES.map(mode => (
+                                  <SelectItem key={mode.key} value={mode.key}>
+                                    {mode.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+
+                          {/* Variable */}
+                          <TableCell className="px-3 py-2">
+                            <input
+                              type="text"
+                              className="w-full rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-xs text-ink-800 outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-60"
+                              value={field.name}
+                              onChange={e => updateField(idx, 'name', e.target.value)}
+                              placeholder="variable_name"
+                              disabled={field.nameEditable === false}
+                            />
+                          </TableCell>
+
+                          {/* Config button */}
+                          <TableCell className="px-2 py-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setConfiguringFieldIdx(idx)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line bg-paper px-2 py-1 text-xs font-medium text-ink-700 hover:bg-surface"
+                              title="Configure field settings"
+                            >
+                              <Settings className="size-3" />
+                              Config
+                            </button>
+                          </TableCell>
+
+                          {/* Delete button */}
+                          <TableCell className="px-2 py-2 text-center">
+                            {field.deletable !== false ? (
+                              <button
+                                type="button"
+                                onClick={() => removeField(idx)}
+                                className="rounded p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
+                                title="Delete field"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            ) : (
+                              <span className="text-xs text-ink-400" title="Protected core field">—</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
 
                 <button
                   type="button"
@@ -817,62 +816,60 @@ export function AdminFormsPage() {
                     No submitted entries found for this form yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-line">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-paper font-semibold text-ink-700">
-                        <tr>
-                          <th className="px-3 py-2.5">Date</th>
-                          <th className="px-3 py-2.5">Target</th>
-                          <th className="px-3 py-2.5">Submitted Values</th>
-                          <th className="px-3 py-2.5">Attachments</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line bg-surface text-ink-800">
-                        {recentEntries.map(entry => (
-                          <tr key={entry.id} className="hover:bg-paper/40">
-                            <td className="whitespace-nowrap px-3 py-2 text-ink-600">
-                              {formatDate(entry.created)}
-                            </td>
-                            <td className="px-3 py-2">
-                              <span className="rounded bg-paper px-2 py-0.5 font-mono text-[11px] text-ink-700">
-                                {entry.objectType}:{entry.objectId}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(entry.values).map(([fid, v]: [string, any]) => {
-                                  if (!v) return null
-                                  const text = typeof v === 'object' ? `${v.label || v.name}: ${v.value}` : String(v)
-                                  return (
-                                    <span key={fid} className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11px]">
-                                      {text}
-                                    </span>
-                                  )
-                                })}
+                  <Table className="w-full text-left text-xs">
+                    <TableHeader className="bg-paper font-semibold text-ink-700">
+                      <TableRow>
+                        <TableCell variant="header" className="px-3 py-2.5">Date</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Target</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Submitted Values</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Attachments</TableCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-line bg-surface text-ink-800">
+                      {recentEntries.map(entry => (
+                        <TableRow key={entry.id} className="hover:bg-paper/40">
+                          <TableCell className="whitespace-nowrap px-3 py-2 text-ink-600">
+                            {formatDate(entry.created)}
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            <span className="rounded bg-paper px-2 py-0.5 font-mono text-[11px] text-ink-700">
+                              {entry.objectType}:{entry.objectId}
+                            </span>
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {Object.entries(entry.values).map(([fid, v]: [string, any]) => {
+                                if (!v) return null
+                                const text = typeof v === 'object' ? `${v.label || v.name}: ${v.value}` : String(v)
+                                return (
+                                  <span key={fid} className="rounded-md border border-line bg-paper px-2 py-0.5 text-[11px]">
+                                    {text}
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            {entry.attachments?.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {entry.attachments.map(att => (
+                                  <span
+                                    key={att.id}
+                                    className="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700"
+                                  >
+                                    <Paperclip className="size-3" />
+                                    {att.name}
+                                  </span>
+                                ))}
                               </div>
-                            </td>
-                            <td className="px-3 py-2">
-                              {entry.attachments?.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {entry.attachments.map(att => (
-                                    <span
-                                      key={att.id}
-                                      className="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700"
-                                    >
-                                      <Paperclip className="size-3" />
-                                      {att.name}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-ink-400">—</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                            ) : (
+                              <span className="text-ink-400">—</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
               </div>
             )}
@@ -963,27 +960,27 @@ export function AdminFormsPage() {
                   </div>
 
                   <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-line bg-paper font-semibold text-ink-700">
-                        <tr>
-                          <th className="w-12 px-4 py-3 text-center">Type</th>
-                          <th className="px-4 py-3">Form Title</th>
-                          <th className="px-4 py-3">Fields</th>
-                          <th className="px-4 py-3">Help Topics</th>
-                          <th className="px-4 py-3">Submissions</th>
-                          <th className="px-4 py-3">Last Updated</th>
-                          <th className="w-24 px-4 py-3 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line text-ink-800">
+                    <Table className="w-full text-left text-xs">
+                      <TableHeader className="border-b border-line bg-paper font-semibold text-ink-700">
+                        <TableRow>
+                          <TableCell variant="header" className="w-12 px-4 py-3 text-center">Type</TableCell>
+                          <TableCell variant="header" className="px-4 py-3">Form Title</TableCell>
+                          <TableCell variant="header" className="px-4 py-3">Fields</TableCell>
+                          <TableCell variant="header" className="px-4 py-3">Help Topics</TableCell>
+                          <TableCell variant="header" className="px-4 py-3">Submissions</TableCell>
+                          <TableCell variant="header" className="px-4 py-3">Last Updated</TableCell>
+                          <TableCell variant="header" className="w-24 px-4 py-3 text-right">Action</TableCell>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody className="divide-y divide-line text-ink-800">
                         {builtInForms.map(form => (
-                          <tr key={form.id} className="hover:bg-paper/50">
-                            <td className="px-4 py-3 text-center">
+                          <TableRow key={form.id} className="hover:bg-paper/50">
+                            <TableCell className="px-4 py-3 text-center">
                               <div className="mx-auto grid size-7 place-items-center rounded-lg bg-paper">
                                 {getFormIcon(form.type)}
                               </div>
-                            </td>
-                            <td className="px-4 py-3">
+                            </TableCell>
+                            <TableCell className="px-4 py-3">
                               <button
                                 type="button"
                                 onClick={() => openEditor(form.id)}
@@ -992,13 +989,13 @@ export function AdminFormsPage() {
                                 {form.title}
                               </button>
                               <div className="mt-0.5 text-[11px] text-ink-400">{form.builtInLabel}</div>
-                            </td>
-                            <td className="px-4 py-3">
+                            </TableCell>
+                            <TableCell className="px-4 py-3">
                               <span className="inline-flex items-center gap-1 rounded-md bg-paper px-2 py-0.5 font-medium text-ink-700">
                                 {form.fieldCount} fields
                               </span>
-                            </td>
-                            <td className="px-4 py-3 text-ink-600">
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-ink-600">
                               {form.topicCount > 0 ? (
                                 <span className="rounded-md bg-brand-50 px-2 py-0.5 font-medium text-brand-700">
                                   {form.topicCount} topics
@@ -1006,14 +1003,14 @@ export function AdminFormsPage() {
                               ) : (
                                 <span className="text-ink-400">—</span>
                               )}
-                            </td>
-                            <td className="px-4 py-3 text-ink-600">
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-ink-600">
                               <span className="font-mono">{form.entryCount}</span>
-                            </td>
-                            <td className="px-4 py-3 text-ink-500">
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-ink-500">
                               {formatDate(form.updated)}
-                            </td>
-                            <td className="px-4 py-3 text-right">
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right">
                               <button
                                 type="button"
                                 onClick={() => openEditor(form.id)}
@@ -1023,11 +1020,11 @@ export function AdminFormsPage() {
                               >
                                 <Pencil className="size-3.5" />
                               </button>
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 </div>
               )}
@@ -1048,10 +1045,10 @@ export function AdminFormsPage() {
                     </div>
                   ) : (
                     <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-line bg-paper font-semibold text-ink-700">
-                          <tr>
-                            <th className="w-10 px-4 py-3 text-center">
+                      <Table className="w-full text-left text-xs">
+                        <TableHeader className="border-b border-line bg-paper font-semibold text-ink-700">
+                          <TableRow>
+                            <TableCell variant="header" className="w-10 px-4 py-3 text-center">
                               <input
                                 type="checkbox"
                                 className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
@@ -1067,21 +1064,21 @@ export function AdminFormsPage() {
                                   }
                                 }}
                               />
-                            </th>
-                            <th className="px-4 py-3">Form Title</th>
-                            <th className="px-4 py-3">Fields</th>
-                            <th className="px-4 py-3">Help Topics</th>
-                            <th className="px-4 py-3">Submissions</th>
-                            <th className="px-4 py-3">Last Updated</th>
-                            <th className="w-28 px-4 py-3 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-line text-ink-800">
+                            </TableCell>
+                            <TableCell variant="header" className="px-4 py-3">Form Title</TableCell>
+                            <TableCell variant="header" className="px-4 py-3">Fields</TableCell>
+                            <TableCell variant="header" className="px-4 py-3">Help Topics</TableCell>
+                            <TableCell variant="header" className="px-4 py-3">Submissions</TableCell>
+                            <TableCell variant="header" className="px-4 py-3">Last Updated</TableCell>
+                            <TableCell variant="header" className="w-28 px-4 py-3 text-right">Actions</TableCell>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody className="divide-y divide-line text-ink-800">
                           {customForms.map(form => {
                             const isSelected = selectedIds.includes(form.id)
                             return (
-                              <tr key={form.id} className="hover:bg-paper/50">
-                                <td className="px-4 py-3 text-center">
+                              <TableRow key={form.id} className="hover:bg-paper/50">
+                                <TableCell className="px-4 py-3 text-center">
                                   <input
                                     type="checkbox"
                                     className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
@@ -1094,8 +1091,8 @@ export function AdminFormsPage() {
                                       }
                                     }}
                                   />
-                                </td>
-                                <td className="px-4 py-3">
+                                </TableCell>
+                                <TableCell className="px-4 py-3">
                                   <button
                                     type="button"
                                     onClick={() => openEditor(form.id)}
@@ -1108,13 +1105,13 @@ export function AdminFormsPage() {
                                       {form.instructions}
                                     </div>
                                   )}
-                                </td>
-                                <td className="px-4 py-3">
+                                </TableCell>
+                                <TableCell className="px-4 py-3">
                                   <span className="inline-flex items-center gap-1 rounded-md bg-paper px-2 py-0.5 font-medium text-ink-700">
                                     {form.fieldCount} fields
                                   </span>
-                                </td>
-                                <td className="px-4 py-3 text-ink-600">
+                                </TableCell>
+                                <TableCell className="px-4 py-3 text-ink-600">
                                   {form.topicCount > 0 ? (
                                     <span className="rounded-md bg-brand-50 px-2 py-0.5 font-medium text-brand-700">
                                       {form.topicCount} topics
@@ -1122,14 +1119,14 @@ export function AdminFormsPage() {
                                   ) : (
                                     <span className="text-ink-400">None</span>
                                   )}
-                                </td>
-                                <td className="px-4 py-3 text-ink-600">
+                                </TableCell>
+                                <TableCell className="px-4 py-3 text-ink-600">
                                   <span className="font-mono">{form.entryCount}</span>
-                                </td>
-                                <td className="px-4 py-3 text-ink-500">
+                                </TableCell>
+                                <TableCell className="px-4 py-3 text-ink-500">
                                   {formatDate(form.updated)}
-                                </td>
-                                <td className="px-4 py-3 text-right">
+                                </TableCell>
+                                <TableCell className="px-4 py-3 text-right">
                                   <div className="flex items-center justify-end gap-1.5">
                                     <button
                                       type="button"
@@ -1150,12 +1147,12 @@ export function AdminFormsPage() {
                                       <Trash2 className="size-3.5" />
                                     </button>
                                   </div>
-                                </td>
-                              </tr>
+                                </TableCell>
+                              </TableRow>
                             )
                           })}
-                        </tbody>
-                      </table>
+                        </TableBody>
+                      </Table>
                     </div>
                   )}
                 </div>

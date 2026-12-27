@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Card } from '../../components/ui'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useAuth } from '../../context/AuthContext'
 import {
   checkApiSystemLogsAuth,
@@ -994,108 +995,106 @@ export function AdminSystemLogsPage() {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[52rem] text-left text-xs">
-            <thead className="border-b border-line bg-paper text-ink-600">
-              <tr>
-                {sortHeader('What happened', 'title')}
-                {sortHeader('Type', 'type', 'w-28')}
-                {sortHeader('When', 'date', 'w-44')}
-                {sortHeader('IP address', 'ip', 'w-36')}
-                {sortHeader('Source', 'logger', 'w-40')}
-                <th className="w-24 px-4 py-3 text-right font-semibold">Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-ink-500">Loading logs…</td>
-                </tr>
-              ) : (data?.logs.length ?? 0) === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-ink-500">
-                    <p className="font-medium">No logs found</p>
-                    <p className="mt-1 text-xs text-ink-400">Try adjusting the date span or log level filter above.</p>
-                  </td>
-                </tr>
-              ) : (
-                data?.logs.map((log) => (
-                  <tr key={log.id} className="transition-colors hover:bg-paper/60">
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setActiveLog(log)}
-                        className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-2"
-                        title="View log details"
-                      >
-                        {friendlyTitle(log, currentUserEmail)}
-                      </button>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
-                        {reasonForLog(log, currentUserEmail)}
-                      </p>
-                      {(() => {
-                        const kind = ticketActivityKind(log)
-                        if (kind === 'view') {
-                          return (
-                            <span className="mt-1 mr-1 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
-                              View only
-                            </span>
-                          )
-                        }
-                        if (kind === 'edit') {
-                          return (
-                            <span className="mt-1 mr-1 inline-flex items-center rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              Edited
-                            </span>
-                          )
-                        }
-                        return null
-                      })()}
-                      {log.immutable ? (
-                        <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300" title="Protected audit record">
-                          Protected audit record
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        log.type === 'Error'
-                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                          : log.type === 'Warning'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                            : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                      }`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${
-                          log.type === 'Error' ? 'bg-rose-500' : log.type === 'Warning' ? 'bg-amber-500' : 'bg-blue-500'
-                        }`} />
-                        {log.type === 'Warning' ? 'WARN' : log.type.toUpperCase()}
+        <Table className="w-full min-w-[52rem] text-left text-xs">
+          <TableHeader className="border-b border-line bg-paper text-ink-600">
+            <TableRow>
+              {sortHeader('What happened', 'title')}
+              {sortHeader('Type', 'type', 'w-28')}
+              {sortHeader('When', 'date', 'w-44')}
+              {sortHeader('IP address', 'ip', 'w-36')}
+              {sortHeader('Source', 'logger', 'w-40')}
+              <TableCell variant="header" className="w-24 px-4 py-3 text-right font-semibold">Details</TableCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-line">
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-12 text-center text-ink-500">Loading logs…</TableCell>
+              </TableRow>
+            ) : (data?.logs.length ?? 0) === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-12 text-center text-ink-500">
+                  <p className="font-medium">No logs found</p>
+                  <p className="mt-1 text-xs text-ink-400">Try adjusting the date span or log level filter above.</p>
+                </TableCell>
+              </TableRow>
+            ) : (
+              data?.logs.map((log) => (
+                <TableRow key={log.id} className="transition-colors hover:bg-paper/60">
+                  <TableCell className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveLog(log)}
+                      className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-2"
+                      title="View log details"
+                    >
+                      {friendlyTitle(log, currentUserEmail)}
+                    </button>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
+                      {reasonForLog(log, currentUserEmail)}
+                    </p>
+                    {(() => {
+                      const kind = ticketActivityKind(log)
+                      if (kind === 'view') {
+                        return (
+                          <span className="mt-1 mr-1 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            View only
+                          </span>
+                        )
+                      }
+                      if (kind === 'edit') {
+                        return (
+                          <span className="mt-1 mr-1 inline-flex items-center rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            Edited
+                          </span>
+                        )
+                      }
+                      return null
+                    })()}
+                    {log.immutable ? (
+                      <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300" title="Protected audit record">
+                        Protected audit record
                       </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(log.createdAt)}</td>
-                    <td className="whitespace-nowrap px-4 py-3"><span className="font-mono text-xs text-ink-700">{log.ipAddress || '—'}</span></td>
-                    <td className="px-4 py-3">
-                      <span className="text-[11px] font-medium text-ink-700">{friendlyLogger(log.logger)}</span>
-                      {log.logger ? <p className="break-all text-[10px] text-ink-400">{log.logger}</p> : null}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setActiveLog(log)}
-                        className="rounded-lg p-1 text-ink-500 hover:bg-paper hover:text-ink-900"
-                        title="View log details"
-                      >
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                      log.type === 'Error'
+                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                        : log.type === 'Warning'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                    }`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${
+                        log.type === 'Error' ? 'bg-rose-500' : log.type === 'Warning' ? 'bg-amber-500' : 'bg-blue-500'
+                      }`} />
+                      {log.type === 'Warning' ? 'WARN' : log.type.toUpperCase()}
+                    </span>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(log.createdAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3"><span className="font-mono text-xs text-ink-700">{log.ipAddress || '—'}</span></TableCell>
+                  <TableCell className="px-4 py-3">
+                    <span className="text-[11px] font-medium text-ink-700">{friendlyLogger(log.logger)}</span>
+                    {log.logger ? <p className="break-all text-[10px] text-ink-400">{log.logger}</p> : null}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => setActiveLog(log)}
+                      className="rounded-lg p-1 text-ink-500 hover:bg-paper hover:text-ink-900"
+                      title="View log details"
+                    >
+                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                      </svg>
+                    </button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
 
         <div className="flex flex-col items-center justify-between gap-3 border-t border-line bg-paper/50 px-4 py-3 sm:flex-row">
           <p className="text-xs text-ink-500">

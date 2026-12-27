@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from './ui/table'
 
 export function PageHeader({
   title,
@@ -91,32 +92,35 @@ export function DataTable({
           </li>
         ))}
       </ul>
-      <div className="-mx-4 hidden overflow-x-auto px-4 lg:mx-0 lg:block lg:px-0">
-        <div className="min-w-full overflow-hidden rounded-2xl border border-line bg-surface">
-          <table className="w-full min-w-[40rem] text-left text-sm">
-            <thead className="sticky top-0 bg-paper text-ink-600">
-              <tr>
-                {columns.map((col) => (
-                  <th key={col.key} className="whitespace-nowrap px-4 py-3 font-medium">
-                    {col.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={rowKey(row)} className="border-t border-line">
-                  {columns.map((col) => (
-                    <td key={col.key} className="max-w-[16rem] break-words px-4 py-3 align-top">
-                      {col.render(row)}
-                    </td>
-                  ))}
-                </tr>
+      <Table className="w-full min-w-[40rem] text-left text-sm">
+        <TableHeader className="sticky top-0 bg-paper text-ink-600">
+          <TableRow>
+            {columns.map((col) => (
+              <TableCell
+                key={col.key}
+                variant="header"
+                className="whitespace-nowrap px-4 py-3 font-medium"
+              >
+                {col.label}
+              </TableCell>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={rowKey(row)} className="border-t border-line">
+              {columns.map((col) => (
+                <TableCell
+                  key={col.key}
+                  className="max-w-[16rem] break-words px-4 py-3 align-top"
+                >
+                  {col.render(row)}
+                </TableCell>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
       {rows.length === 0 ? <p className="mt-4 text-sm text-ink-600">{empty}</p> : null}
     </>
   )

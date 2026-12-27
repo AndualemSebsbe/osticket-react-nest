@@ -3,6 +3,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -497,101 +498,97 @@ export function AdminRolesPage() {
         </Card>
       ) : (
         <>
-          <div className="-mx-4 hidden overflow-x-auto px-4 lg:mx-0 lg:block lg:px-0">
-            <div className="min-w-full overflow-hidden rounded-2xl border border-line bg-surface">
-              <table className="w-full min-w-[64rem] text-left text-sm">
-                <thead className="bg-paper text-ink-600">
-                  <tr>
-                    <th className="w-10 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all visible roles"
-                        checked={allVisibleSelected}
-                        onChange={toggleAllVisible}
-                        className="h-4 w-4 rounded border-line"
-                      />
-                    </th>
-                    <th className="px-4 py-3 font-medium">Name</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Permissions</th>
-                    <th className="px-4 py-3 font-medium">Assigned</th>
-                    <th className="px-4 py-3 font-medium">Created</th>
-                    <th className="px-4 py-3 font-medium">Last Updated</th>
-                    <th className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRoles.map(role => (
-                    <tr key={role.id} className="border-t border-line align-top">
-                      <td className="px-4 py-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${role.name}`}
-                          checked={selectedIds.includes(role.id)}
-                          onChange={() => toggleSelected(role.id)}
-                          className="h-4 w-4 rounded border-line"
-                        />
-                      </td>
-                      <td className="max-w-xs px-4 py-3">
-                        <button type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">
-                          {role.name}
+          <Table className="w-full min-w-[64rem] text-left text-sm">
+            <TableHeader className="bg-paper text-ink-600">
+              <TableRow>
+                <TableCell variant="header" className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible roles"
+                    checked={allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    className="h-4 w-4 rounded border-line"
+                  />
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Name</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Status</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Permissions</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Assigned</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Created</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Last Updated</TableCell>
+                <TableCell variant="header" className="px-4 py-3" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleRoles.map(role => (
+                <TableRow key={role.id} className="border-t border-line align-top">
+                  <TableCell className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${role.name}`}
+                      checked={selectedIds.includes(role.id)}
+                      onChange={() => toggleSelected(role.id)}
+                      className="h-4 w-4 rounded border-line"
+                    />
+                  </TableCell>
+                  <TableCell className="max-w-xs px-4 py-3">
+                    <button type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">
+                      {role.name}
+                    </button>
+                    {role.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{role.notes}</p> : null}
+                  </TableCell>
+                  <TableCell className="px-4 py-3"><StatusBadge enabled={role.enabled} /></TableCell>
+                  <TableCell className="max-w-xs px-4 py-3">
+                    <p className="font-medium text-ink-700">{role.permissionCount} {role.permissionCount === 1 ? 'permission' : 'permissions'}</p>
+                    <p className="mt-1 text-xs text-ink-500">
+                      {role.permissions.slice(0, 4).map(key => permissionTitles.get(key) || key).join(', ')}
+                      {role.permissionCount > 4 ? ` +${role.permissionCount - 4} more` : ''}
+                    </p>
+                  </TableCell>
+                  <TableCell className="max-w-xs px-4 py-3">
+                    <p className="text-ink-700">{role.primaryAgentCount} primary · {role.deptAccessCount} extended</p>
+                    <p className="mt-1 text-xs text-ink-500">
+                      {role.assignedDepartments.length ? role.assignedDepartments.join(', ') : 'No departments'}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-400">
+                      {role.assignedAgents.length
+                        ? `${role.assignedAgents.slice(0, 3).join(', ')}${role.assignedAgents.length > 3 ? ` +${role.assignedAgents.length - 3} more` : ''}`
+                        : 'Unassigned'}
+                    </p>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.created)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.updated)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        title="Edit role"
+                        aria-label={`Edit role ${role.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                        onClick={() => open(role)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      {role.canDelete ? (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          title="Delete role"
+                          aria-label={`Delete role ${role.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          onClick={() => void remove(role)}
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
-                        {role.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{role.notes}</p> : null}
-                      </td>
-                      <td className="px-4 py-3"><StatusBadge enabled={role.enabled} /></td>
-                      <td className="max-w-xs px-4 py-3">
-                        <p className="font-medium text-ink-700">{role.permissionCount} {role.permissionCount === 1 ? 'permission' : 'permissions'}</p>
-                        <p className="mt-1 text-xs text-ink-500">
-                          {role.permissions.slice(0, 4).map(key => permissionTitles.get(key) || key).join(', ')}
-                          {role.permissionCount > 4 ? ` +${role.permissionCount - 4} more` : ''}
-                        </p>
-                      </td>
-                      <td className="max-w-xs px-4 py-3">
-                        <p className="text-ink-700">{role.primaryAgentCount} primary · {role.deptAccessCount} extended</p>
-                        <p className="mt-1 text-xs text-ink-500">
-                          {role.assignedDepartments.length ? role.assignedDepartments.join(', ') : 'No departments'}
-                        </p>
-                        <p className="mt-0.5 text-xs text-ink-400">
-                          {role.assignedAgents.length
-                            ? `${role.assignedAgents.slice(0, 3).join(', ')}${role.assignedAgents.length > 3 ? ` +${role.assignedAgents.length - 3} more` : ''}`
-                            : 'Unassigned'}
-                        </p>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.created)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.updated)}</td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            title="Edit role"
-                            aria-label={`Edit role ${role.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
-                            onClick={() => open(role)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          {role.canDelete ? (
-                            <button
-                              type="button"
-                              disabled={saving}
-                              title="Delete role"
-                              aria-label={`Delete role ${role.name}`}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                              onClick={() => void remove(role)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          ) : (
-                            <span className="px-2 text-xs text-ink-400">In use</span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                      ) : (
+                        <span className="px-2 text-xs text-ink-400">In use</span>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
           <ul className="grid gap-3 lg:hidden">
             {visibleRoles.map(role => (
