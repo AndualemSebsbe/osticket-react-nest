@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ActivityChart } from '../../components/ActivityChart'
 import { Card, PageHeader, inputClass, btnPrimary, btnGhost } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from '../../components/ui/table'
 import { useAuth } from '../../context/AuthContext'
 import {
   getDashboardOverview,
@@ -556,40 +557,39 @@ export function StaffDashboardPage() {
           ) : null}
 
           {/* Statistics Table */}
-          <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[850px] text-left text-sm">
-              <thead className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-700">
-                <tr>
-                  <th className="w-1/3 px-4 py-3 font-semibold">
-                    {effectiveTab === 'dept' ? 'Department' : effectiveTab === 'topic' ? 'Help Topic' : 'Agent'}
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Opened <HelpIcon tipKey="opened" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Assigned <HelpIcon tipKey="assigned" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Overdue <HelpIcon tipKey="overdue" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Closed <HelpIcon tipKey="closed" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Reopened <HelpIcon tipKey="reopened" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Deleted <HelpIcon tipKey="deleted" />
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Service Time <HelpIcon tipKey="service_time" />
-                  </th>
-                  <th className="px-4 py-3 text-right font-semibold">
-                    Response Time <HelpIcon tipKey="response_time" />
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
+          <Table className="w-full min-w-[850px] text-left text-sm">
+            <TableHeader className="border-b border-line bg-paper text-xs uppercase tracking-wide text-ink-700">
+              <TableRow>
+                <TableCell variant="header" className="w-1/3 px-4 py-3 font-semibold">
+                  {effectiveTab === 'dept' ? 'Department' : effectiveTab === 'topic' ? 'Help Topic' : 'Agent'}
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Opened <HelpIcon tipKey="opened" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Assigned <HelpIcon tipKey="assigned" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Overdue <HelpIcon tipKey="overdue" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Closed <HelpIcon tipKey="closed" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Reopened <HelpIcon tipKey="reopened" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Deleted <HelpIcon tipKey="deleted" />
+                </TableCell>
+                <TableCell variant="header" className="px-3 py-3 text-right font-semibold">
+                  Service Time <HelpIcon tipKey="service_time" />
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-right font-semibold">
+                  Response Time <HelpIcon tipKey="response_time" />
+                </TableCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="divide-y divide-line">
                 {currentTable.data.map((row, idx) => {
                   const name = String(row[0])
                   const opened = Number(row[1])
@@ -608,11 +608,11 @@ export function StaffDashboardPage() {
                   }
 
                   return (
-                    <tr key={idx} className="transition-colors hover:bg-paper/50">
-                      <th scope="row" className="px-4 py-2.5 font-medium text-ink-800">
-                        {name}
-                      </th>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                  <TableRow key={idx} className="transition-colors hover:bg-paper/50">
+                    <TableCell variant="header" scope="row" className="px-4 py-2.5 font-medium text-ink-800">
+                      {name}
+                    </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {opened > 0 && (
                             <span
@@ -622,8 +622,8 @@ export function StaffDashboardPage() {
                           )}
                           <span>{opened}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {assigned > 0 && (
                             <span
@@ -633,8 +633,8 @@ export function StaffDashboardPage() {
                           )}
                           <span>{assigned}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {overdue > 0 && (
                             <span
@@ -644,8 +644,8 @@ export function StaffDashboardPage() {
                           )}
                           <span className={overdue > 0 ? 'font-semibold text-rose-600' : ''}>{overdue}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {closed > 0 && (
                             <span
@@ -655,8 +655,8 @@ export function StaffDashboardPage() {
                           )}
                           <span>{closed}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {reopened > 0 && (
                             <span
@@ -666,8 +666,8 @@ export function StaffDashboardPage() {
                           )}
                           <span>{reopened}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right tabular-nums">
                         <span className="inline-flex items-center justify-end gap-1.5">
                           {deleted > 0 && (
                             <span
@@ -677,43 +677,42 @@ export function StaffDashboardPage() {
                           )}
                           <span>{deleted}</span>
                         </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-ink-700">
+                      </TableCell>
+                      <TableCell className="px-3 py-2.5 text-right font-mono text-xs tabular-nums text-ink-700">
                         {serviceTime !== '0.0' ? `${serviceTime} hrs` : '0.0 hrs'}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-700">
+                      </TableCell>
+                      <TableCell className="px-4 py-2.5 text-right font-mono text-xs tabular-nums text-ink-700">
                         {responseTime !== '0.0' ? `${responseTime} hrs` : '0.0 hrs'}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   )
                 })}
 
                 {!currentTable.data.length && (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-sm text-ink-500">
+                  <TableRow>
+                    <TableCell colSpan={9} className="px-4 py-8 text-center text-sm text-ink-500">
                       No ticket statistics available for this selection.
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 )}
-              </tbody>
+              </TableBody>
 
               {currentTable.data.length > 0 && !isAgent && (
-                <tfoot className="border-t-2 border-line bg-paper/80 font-semibold text-ink-800">
-                  <tr>
-                    <td className="px-4 py-3">Total / Average</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{totals[0]}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{totals[1]}</td>
-                    <td className="px-3 py-3 text-right tabular-nums text-rose-600">{totals[2]}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{totals[3]}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{totals[4]}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{totals[5]}</td>
-                    <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">{totals[6]} hrs</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">{totals[7]} hrs</td>
-                  </tr>
-                </tfoot>
+                <TableFooter className="border-t-2 border-line bg-paper/80 font-semibold text-ink-800">
+                  <TableRow>
+                    <TableCell className="px-4 py-3">Total / Average</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums">{totals[0]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums">{totals[1]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums text-rose-600">{totals[2]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums">{totals[3]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums">{totals[4]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right tabular-nums">{totals[5]}</TableCell>
+                    <TableCell className="px-3 py-3 text-right font-mono text-xs tabular-nums">{totals[6]} hrs</TableCell>
+                    <TableCell className="px-4 py-3 text-right font-mono text-xs tabular-nums">{totals[7]} hrs</TableCell>
+                  </TableRow>
+                </TableFooter>
               )}
-            </table>
-          </div>
+            </Table>
 
           {/* Export Button */}
           <div className="flex items-center justify-between pt-1">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Card } from '../../components/ui'
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from '../../components/ui/table'
 import { getApiSystemInformation, type ApiSystemInformation } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 
@@ -364,49 +365,47 @@ export function AdminInformationPage() {
               </div>
             </div>
 
-            <div className="mt-3 overflow-x-auto rounded-xl border border-line">
-              <table className="w-full min-w-[36rem] text-left text-xs">
-                <thead className="border-b border-line bg-paper text-ink-600">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Table</th>
-                    <th className="px-3 py-2 text-right font-semibold">Rows (est.)</th>
-                    <th className="px-3 py-2 text-right font-semibold">Data</th>
-                    <th className="px-3 py-2 text-right font-semibold">Index</th>
-                    <th className="px-3 py-2 text-right font-semibold">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {tables.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-8 text-center text-ink-500">
-                        No tables match “{search}”.
-                      </td>
-                    </tr>
-                  ) : (
-                    tables.map((table) => (
-                      <tr key={table.name} className="hover:bg-paper/60">
-                        <td className="px-3 py-2 font-mono text-ink-800">{table.name}</td>
-                        <td className="px-3 py-2 text-right text-ink-600">{formatNumber(table.rowEstimate)}</td>
-                        <td className="px-3 py-2 text-right text-ink-600">{formatBytes(table.dataBytes)}</td>
-                        <td className="px-3 py-2 text-right text-ink-600">{formatBytes(table.indexBytes)}</td>
-                        <td className="px-3 py-2 text-right font-medium text-ink-800">{formatBytes(table.totalBytes)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                <tfoot className="border-t border-line bg-paper/70 text-ink-700">
-                  <tr>
-                    <td className="px-3 py-2 font-semibold">
-                      {search ? `${tables.length} of ${data.tables.length} tables` : `${data.tables.length} tables`}
-                    </td>
-                    <td className="px-3 py-2" />
-                    <td className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.dataBytes)}</td>
-                    <td className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.indexBytes)}</td>
-                    <td className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.totalBytes)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            <Table className="w-full min-w-[36rem] text-left text-xs">
+              <TableHeader className="border-b border-line bg-paper text-ink-600">
+                <TableRow>
+                  <TableCell variant="header" className="px-3 py-2 font-semibold">Table</TableCell>
+                  <TableCell variant="header" className="px-3 py-2 text-right font-semibold">Rows (est.)</TableCell>
+                  <TableCell variant="header" className="px-3 py-2 text-right font-semibold">Data</TableCell>
+                  <TableCell variant="header" className="px-3 py-2 text-right font-semibold">Index</TableCell>
+                  <TableCell variant="header" className="px-3 py-2 text-right font-semibold">Total</TableCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-line">
+                {tables.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="px-3 py-8 text-center text-ink-500">
+                      No tables match “{search}”.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  tables.map((table) => (
+                    <TableRow key={table.name} className="hover:bg-paper/60">
+                      <TableCell className="px-3 py-2 font-mono text-ink-800">{table.name}</TableCell>
+                      <TableCell className="px-3 py-2 text-right text-ink-600">{formatNumber(table.rowEstimate)}</TableCell>
+                      <TableCell className="px-3 py-2 text-right text-ink-600">{formatBytes(table.dataBytes)}</TableCell>
+                      <TableCell className="px-3 py-2 text-right text-ink-600">{formatBytes(table.indexBytes)}</TableCell>
+                      <TableCell className="px-3 py-2 text-right font-medium text-ink-800">{formatBytes(table.totalBytes)}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+              <TableFooter className="border-t border-line bg-paper/70 text-ink-700">
+                <TableRow>
+                  <TableCell className="px-3 py-2 font-semibold">
+                    {search ? `${tables.length} of ${data.tables.length} tables` : `${data.tables.length} tables`}
+                  </TableCell>
+                  <TableCell className="px-3 py-2" />
+                  <TableCell className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.dataBytes)}</TableCell>
+                  <TableCell className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.indexBytes)}</TableCell>
+                  <TableCell className="px-3 py-2 text-right font-semibold">{formatBytes(filteredTotals.totalBytes)}</TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
           </Card>
         </>
       ) : null}

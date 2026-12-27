@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { btnGhost, btnPrimary, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useAuth } from '../../context/AuthContext'
 import { useAgents } from '../../hooks/useAgents'
 import { useDb } from '../../hooks/useDb'
@@ -438,53 +439,55 @@ export function StaffQueuePage() {
       </ul>
 
       <div className="-mx-3 hidden overflow-x-auto px-3 lg:mx-0 lg:block lg:px-0">
-        <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface">
-          <table className="w-full min-w-[52rem] text-left text-sm">
-            <thead className="bg-paper text-ink-600">
-              <tr>
-                <th className="w-10 px-4 py-3">
+        <Table className="w-full min-w-[52rem] text-left text-sm">
+          <TableHeader className="bg-paper text-ink-600">
+            <TableRow>
+              <TableCell variant="header" className="w-10 px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={(event) => setSelected(event.target.checked ? tickets.map((ticket) => ticket.id) : [])}
+                  aria-label="Select all tickets on this page"
+                />
+              </TableCell>
+              {columns.map((column) => {
+                const active = activeSort?.field === column.path
+                return (
+                  <TableCell
+                    key={column.path}
+                    variant="header"
+                    className="whitespace-nowrap px-4 py-3 font-medium"
+                  >
+                    <button type="button" className={active ? 'text-brand-700' : undefined} onClick={() => changeSort(column)}>
+                      {column.label}{active ? (activeSort?.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  </TableCell>
+                )
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {tickets.map((ticket) => (
+              <TableRow key={ticket.id} className="border-t border-line align-top">
+                <TableCell className="px-4 py-3">
                   <input
                     type="checkbox"
-                    checked={allSelected}
-                    onChange={(event) => setSelected(event.target.checked ? tickets.map((ticket) => ticket.id) : [])}
-                    aria-label="Select all tickets on this page"
+                    checked={selected.includes(ticket.id)}
+                    onChange={() => toggle(ticket.id)}
+                    aria-label={`Select ticket ${ticket.number}`}
                   />
-                </th>
-                {columns.map((column) => {
-                  const active = activeSort?.field === column.path
-                  return (
-                    <th key={column.path} className="whitespace-nowrap px-4 py-3 font-medium">
-                      <button type="button" className={active ? 'text-brand-700' : undefined} onClick={() => changeSort(column)}>
-                        {column.label}{active ? (activeSort?.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                      </button>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {tickets.map((ticket) => (
-                <tr key={ticket.id} className="border-t border-line align-top">
-                  <td className="px-4 py-3">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(ticket.id)}
-                      onChange={() => toggle(ticket.id)}
-                      aria-label={`Select ticket ${ticket.number}`}
-                    />
-                  </td>
-                  {columns.map((column) => (
-                    <td key={column.path} className="max-w-[22rem] break-words px-4 py-3">
-                      {renderCell(ticket, column)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {loading && tickets.length === 0 ? <p className="px-4 py-6 text-sm text-ink-600">Loading tickets…</p> : null}
-          {!loading && tickets.length === 0 ? <p className="px-4 py-6 text-sm text-ink-600">No tickets in this queue.</p> : null}
-        </div>
+                </TableCell>
+                {columns.map((column) => (
+                  <TableCell key={column.path} className="max-w-[22rem] break-words px-4 py-3">
+                    {renderCell(ticket, column)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {loading && tickets.length === 0 ? <p className="px-4 py-6 text-sm text-ink-600">Loading tickets…</p> : null}
+        {!loading && tickets.length === 0 ? <p className="px-4 py-6 text-sm text-ink-600">No tickets in this queue.</p> : null}
       </div>
 
       {!loading && tickets.length === 0 ? <p className="mt-4 text-sm text-ink-600 lg:hidden">No tickets in this queue.</p> : null}

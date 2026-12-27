@@ -24,6 +24,7 @@ import {
 import { Link } from 'react-router-dom'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -1062,184 +1063,182 @@ export function AdminListsPage() {
 
             {/* Items Table */}
             <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
-                    <tr>
-                      <th className="w-10 px-4 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={
-                            filteredItems.length > 0 &&
-                            selectedItemIds.length === filteredItems.length
+              <Table className="w-full text-left text-sm">
+                <TableHeader className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
+                  <TableRow>
+                    <TableCell variant="header" className="w-10 px-4 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredItems.length > 0 &&
+                          selectedItemIds.length === filteredItems.length
+                        }
+                        onChange={e => {
+                          if (e.target.checked) {
+                            setSelectedItemIds(filteredItems.map(i => i.id))
+                          } else {
+                            setSelectedItemIds([])
                           }
-                          onChange={e => {
-                            if (e.target.checked) {
-                              setSelectedItemIds(filteredItems.map(i => i.id))
-                            } else {
-                              setSelectedItemIds([])
-                            }
-                          }}
-                          className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                        />
-                      </th>
-                      {currentList.sortMode === 'SortCol' && (
-                        <th className="w-20 px-3 py-3 text-center">Sort</th>
-                      )}
-                      <th className="px-4 py-3">Value</th>
-                      <th className="px-4 py-3">Abbreviation</th>
-                      <th className="px-4 py-3">Status</th>
-                      {currentList.properties.map(p => (
-                        <th key={p.id} className="px-4 py-3">
-                          {p.label}
-                        </th>
-                      ))}
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {filteredItems.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5 + (currentList.properties.length || 0)}
-                          className="px-6 py-12 text-center text-ink-500"
+                        }}
+                        className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                      />
+                    </TableCell>
+                    {currentList.sortMode === 'SortCol' && (
+                      <TableCell variant="header" className="w-20 px-3 py-3 text-center">Sort</TableCell>
+                    )}
+                    <TableCell variant="header" className="px-4 py-3">Value</TableCell>
+                    <TableCell variant="header" className="px-4 py-3">Abbreviation</TableCell>
+                    <TableCell variant="header" className="px-4 py-3">Status</TableCell>
+                    {currentList.properties.map(p => (
+                      <TableCell key={p.id} variant="header" className="px-4 py-3">
+                        {p.label}
+                      </TableCell>
+                    ))}
+                    <TableCell variant="header" className="px-4 py-3 text-right">Actions</TableCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="divide-y divide-line">
+                  {filteredItems.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={5 + (currentList.properties.length || 0)}
+                        className="px-6 py-12 text-center text-ink-500"
+                      >
+                        <Tag className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
+                        <p className="font-medium text-ink-700">No items in this list yet</p>
+                        <p className="text-xs text-ink-500 mt-1">
+                          Click &quot;Add New Item&quot; or &quot;Import Items&quot; to populate choices.
+                        </p>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredItems.map((item, idx) => {
+                      const isSelected = selectedItemIds.includes(item.id)
+                      return (
+                        <TableRow
+                          key={item.id}
+                          className={`transition-colors hover:bg-paper/40 ${
+                            !item.enabled ? 'opacity-60 bg-paper/20' : ''
+                          } ${isSelected ? 'bg-brand-50/40' : ''}`}
                         >
-                          <Tag className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
-                          <p className="font-medium text-ink-700">No items in this list yet</p>
-                          <p className="text-xs text-ink-500 mt-1">
-                            Click &quot;Add New Item&quot; or &quot;Import Items&quot; to populate choices.
-                          </p>
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredItems.map((item, idx) => {
-                        const isSelected = selectedItemIds.includes(item.id)
-                        return (
-                          <tr
-                            key={item.id}
-                            className={`transition-colors hover:bg-paper/40 ${
-                              !item.enabled ? 'opacity-60 bg-paper/20' : ''
-                            } ${isSelected ? 'bg-brand-50/40' : ''}`}
-                          >
-                            <td className="px-4 py-3 text-center">
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={e => {
-                                  if (e.target.checked) {
-                                    setSelectedItemIds(prev => [...prev, item.id])
-                                  } else {
-                                    setSelectedItemIds(prev => prev.filter(id => id !== item.id))
-                                  }
-                                }}
-                                className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                              />
-                            </td>
+                          <TableCell className="px-4 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setSelectedItemIds(prev => [...prev, item.id])
+                                } else {
+                                  setSelectedItemIds(prev => prev.filter(id => id !== item.id))
+                                }
+                              }}
+                              className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                            />
+                          </TableCell>
 
-                            {currentList.sortMode === 'SortCol' && (
-                              <td className="px-3 py-3 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={idx === 0}
-                                    onClick={() => handleMoveItem(idx, 'up')}
-                                    className="p-1 rounded text-ink-400 hover:text-ink-800 disabled:opacity-20"
-                                    title="Move item up"
-                                  >
-                                    <ArrowUp className="size-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={idx === filteredItems.length - 1}
-                                    onClick={() => handleMoveItem(idx, 'down')}
-                                    className="p-1 rounded text-ink-400 hover:text-ink-800 disabled:opacity-20"
-                                    title="Move item down"
-                                  >
-                                    <ArrowDown className="size-3.5" />
-                                  </button>
-                                </div>
-                              </td>
+                          {currentList.sortMode === 'SortCol' && (
+                            <TableCell className="px-3 py-3 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveItem(idx, 'up')}
+                                  className="p-1 rounded text-ink-400 hover:text-ink-800 disabled:opacity-20"
+                                  title="Move item up"
+                                >
+                                  <ArrowUp className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === filteredItems.length - 1}
+                                  onClick={() => handleMoveItem(idx, 'down')}
+                                  className="p-1 rounded text-ink-400 hover:text-ink-800 disabled:opacity-20"
+                                  title="Move item down"
+                                >
+                                  <ArrowDown className="size-3.5" />
+                                </button>
+                              </div>
+                            </TableCell>
+                          )}
+
+                          <TableCell className="px-4 py-3 font-medium text-ink-900">
+                            <button
+                              type="button"
+                              onClick={() => openEditItemModal(item)}
+                              className="hover:text-brand-600 hover:underline text-left"
+                            >
+                              {item.value}
+                            </button>
+                          </TableCell>
+
+                          <TableCell className="px-4 py-3 text-ink-600 text-xs">
+                            {item.extra ? (
+                              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-slate-700">
+                                {item.extra}
+                              </span>
+                            ) : (
+                              <span className="text-ink-400 italic">—</span>
                             )}
+                          </TableCell>
 
-                            <td className="px-4 py-3 font-medium text-ink-900">
+                          <TableCell className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleItemStatus(item)}
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border transition-colors ${
+                                item.enabled
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                              }`}
+                            >
+                              {item.enabled ? (
+                                <>
+                                  <CheckCircle2 className="size-3 text-emerald-600" />
+                                  Enabled
+                                </>
+                              ) : (
+                                <>
+                                  <Ban className="size-3 text-slate-500" />
+                                  Disabled
+                                </>
+                              )}
+                            </button>
+                          </TableCell>
+
+                          {currentList.properties.map(p => (
+                            <TableCell key={p.id} className="px-4 py-3 text-xs text-ink-700">
+                              {item.properties[p.name] !== undefined
+                                ? String(item.properties[p.name])
+                                : '—'}
+                            </TableCell>
+                          ))}
+
+                          <TableCell className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
                                 onClick={() => openEditItemModal(item)}
-                                className="hover:text-brand-600 hover:underline text-left"
+                                className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
+                                title="Edit item"
                               >
-                                {item.value}
+                                <Edit3 className="size-4" />
                               </button>
-                            </td>
-
-                            <td className="px-4 py-3 text-ink-600 text-xs">
-                              {item.extra ? (
-                                <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-slate-700">
-                                  {item.extra}
-                                </span>
-                              ) : (
-                                <span className="text-ink-400 italic">—</span>
-                              )}
-                            </td>
-
-                            <td className="px-4 py-3">
                               <button
                                 type="button"
-                                onClick={() => handleToggleItemStatus(item)}
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border transition-colors ${
-                                  item.enabled
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                                }`}
+                                onClick={() => handleDeleteItem(item.id, item.value)}
+                                className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
+                                title="Delete item"
                               >
-                                {item.enabled ? (
-                                  <>
-                                    <CheckCircle2 className="size-3 text-emerald-600" />
-                                    Enabled
-                                  </>
-                                ) : (
-                                  <>
-                                    <Ban className="size-3 text-slate-500" />
-                                    Disabled
-                                  </>
-                                )}
+                                <Trash2 className="size-4" />
                               </button>
-                            </td>
-
-                            {currentList.properties.map(p => (
-                              <td key={p.id} className="px-4 py-3 text-xs text-ink-700">
-                                {item.properties[p.name] !== undefined
-                                  ? String(item.properties[p.name])
-                                  : '—'}
-                              </td>
-                            ))}
-
-                            <td className="px-4 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditItemModal(item)}
-                                  className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
-                                  title="Edit item"
-                                >
-                                  <Edit3 className="size-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteItem(item.id, item.value)}
-                                  className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
-                                  title="Delete item"
-                                >
-                                  <Trash2 className="size-4" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        )
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
 
               {filteredItems.length > 0 && (
                 <div className="border-t border-line px-4 py-3 text-xs text-ink-500 flex items-center justify-between">
@@ -1279,90 +1278,88 @@ export function AdminListsPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-line bg-paper/60 text-xs font-medium uppercase text-ink-500">
-                        <tr>
-                          <th className="px-3 py-2.5">Label *</th>
-                          <th className="px-3 py-2.5">Variable Name *</th>
-                          <th className="px-3 py-2.5">Type</th>
-                          <th className="px-3 py-2.5">Hint / Help</th>
-                          <th className="w-12 px-3 py-2.5 text-center">Delete</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {propFields.map((field, idx) => {
-                          if (field.delete) return null
-                          return (
-                            <tr key={idx} className="hover:bg-paper/30">
-                              <td className="px-3 py-2.5">
-                                <input
-                                  type="text"
-                                  required
-                                  value={field.label}
-                                  onChange={e =>
-                                    handleUpdatePropertyField(idx, { label: e.target.value })
-                                  }
-                                  placeholder="e.g. Asset Tag"
-                                  className={inputClass}
-                                />
-                              </td>
-                              <td className="px-3 py-2.5">
-                                <input
-                                  type="text"
-                                  required
-                                  value={field.name}
-                                  onChange={e =>
-                                    handleUpdatePropertyField(idx, { name: e.target.value })
-                                  }
-                                  placeholder="e.g. asset_tag"
-                                  className={`${inputClass} font-mono text-xs`}
-                                />
-                              </td>
-                              <td className="px-3 py-2.5">
-                                <Select
-                                  value={field.type}
-                                  onValueChange={(v) => handleUpdatePropertyField(idx, { type: v })}
-                                >
-                                  <SelectTrigger className={inputClass}>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {PROPERTY_TYPES.map(pt => (
-                                      <SelectItem key={pt.value} value={pt.value}>
-                                        {pt.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </td>
-                              <td className="px-3 py-2.5">
-                                <input
-                                  type="text"
-                                  value={field.hint || ''}
-                                  onChange={e =>
-                                    handleUpdatePropertyField(idx, { hint: e.target.value })
-                                  }
-                                  placeholder="Optional hint"
-                                  className={inputClass}
-                                />
-                              </td>
-                              <td className="px-3 py-2.5 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePropertyField(idx)}
-                                  className="p-1 text-ink-400 hover:text-rose-600 rounded"
-                                  title="Delete property"
-                                >
-                                  <Trash2 className="size-4" />
-                                </button>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table className="w-full text-left text-sm">
+                    <TableHeader className="border-b border-line bg-paper/60 text-xs font-medium uppercase text-ink-500">
+                      <TableRow>
+                        <TableCell variant="header" className="px-3 py-2.5">Label *</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Variable Name *</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Type</TableCell>
+                        <TableCell variant="header" className="px-3 py-2.5">Hint / Help</TableCell>
+                        <TableCell variant="header" className="w-12 px-3 py-2.5 text-center">Delete</TableCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-line">
+                      {propFields.map((field, idx) => {
+                        if (field.delete) return null
+                        return (
+                          <TableRow key={idx} className="hover:bg-paper/30">
+                            <TableCell className="px-3 py-2.5">
+                              <input
+                                type="text"
+                                required
+                                value={field.label}
+                                onChange={e =>
+                                  handleUpdatePropertyField(idx, { label: e.target.value })
+                                }
+                                placeholder="e.g. Asset Tag"
+                                className={inputClass}
+                              />
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5">
+                              <input
+                                type="text"
+                                required
+                                value={field.name}
+                                onChange={e =>
+                                  handleUpdatePropertyField(idx, { name: e.target.value })
+                                }
+                                placeholder="e.g. asset_tag"
+                                className={`${inputClass} font-mono text-xs`}
+                              />
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5">
+                              <Select
+                                value={field.type}
+                                onValueChange={(v) => handleUpdatePropertyField(idx, { type: v })}
+                              >
+                                <SelectTrigger className={inputClass}>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {PROPERTY_TYPES.map(pt => (
+                                    <SelectItem key={pt.value} value={pt.value}>
+                                      {pt.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5">
+                              <input
+                                type="text"
+                                value={field.hint || ''}
+                                onChange={e =>
+                                  handleUpdatePropertyField(idx, { hint: e.target.value })
+                                }
+                                placeholder="Optional hint"
+                                className={inputClass}
+                              />
+                            </TableCell>
+                            <TableCell className="px-3 py-2.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePropertyField(idx)}
+                                className="p-1 text-ink-400 hover:text-rose-600 rounded"
+                                title="Delete property"
+                              >
+                                <Trash2 className="size-4" />
+                              </button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
 
                   <div className="flex items-center justify-between pt-3">
                     <button
@@ -1416,33 +1413,32 @@ export function AdminListsPage() {
                   </Link>
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-line bg-paper/60 text-xs font-medium uppercase text-ink-500">
-                      <tr>
-                        <th className="px-4 py-3">Form Name</th>
-                        <th className="px-4 py-3">Field Label</th>
-                        <th className="px-4 py-3">Field Variable</th>
-                        <th className="px-4 py-3">Form Type</th>
-                        <th className="px-4 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
+                <Table className="w-full text-left text-sm">
+                    <TableHeader className="border-b border-line bg-paper/60 text-xs font-medium uppercase text-ink-500">
+                      <TableRow>
+                        <TableCell variant="header" className="px-4 py-3">Form Name</TableCell>
+                        <TableCell variant="header" className="px-4 py-3">Field Label</TableCell>
+                        <TableCell variant="header" className="px-4 py-3">Field Variable</TableCell>
+                        <TableCell variant="header" className="px-4 py-3">Form Type</TableCell>
+                        <TableCell variant="header" className="px-4 py-3 text-right">Action</TableCell>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-line">
                       {currentList.formsUsing.map((fu, idx) => (
-                        <tr key={idx} className="hover:bg-paper/30">
-                          <td className="px-4 py-3 font-semibold text-ink-900">
+                        <TableRow key={idx} className="hover:bg-paper/30">
+                          <TableCell className="px-4 py-3 font-semibold text-ink-900">
                             {fu.formTitle}
-                          </td>
-                          <td className="px-4 py-3 text-ink-700">{fu.fieldLabel}</td>
-                          <td className="px-4 py-3 font-mono text-xs text-ink-500">
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-ink-700">{fu.fieldLabel}</TableCell>
+                          <TableCell className="px-4 py-3 font-mono text-xs text-ink-500">
                             {fu.fieldName}
-                          </td>
-                          <td className="px-4 py-3">
+                          </TableCell>
+                          <TableCell className="px-4 py-3">
                             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700 font-medium">
                               {fu.formType === 'G' ? 'Custom Form' : `Built-in (${fu.formType})`}
                             </span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
+                          </TableCell>
+                          <TableCell className="px-4 py-3 text-right">
                             <Link
                               to="/scp/admin/forms"
                               className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline"
@@ -1450,12 +1446,11 @@ export function AdminListsPage() {
                               <span>Edit in Forms</span>
                               <ExternalLink className="size-3" />
                             </Link>
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                  </Table>
               )}
             </Card>
           </div>
@@ -1767,162 +1762,160 @@ export function AdminListsPage() {
 
           {/* Custom Lists Table */}
           <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
-                  <tr>
-                    <th className="w-10 px-4 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={
-                          filteredLists.length > 0 &&
-                          selectedListIds.length === filteredLists.length
+            <Table className="w-full text-left text-sm">
+              <TableHeader className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
+                <TableRow>
+                  <TableCell variant="header" className="w-10 px-4 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredLists.length > 0 &&
+                        selectedListIds.length === filteredLists.length
+                      }
+                      onChange={e => {
+                        if (e.target.checked) {
+                          setSelectedListIds(filteredLists.map(l => l.id))
+                        } else {
+                          setSelectedListIds([])
                         }
-                        onChange={e => {
-                          if (e.target.checked) {
-                            setSelectedListIds(filteredLists.map(l => l.id))
-                          } else {
-                            setSelectedListIds([])
-                          }
-                        }}
-                        className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                      />
-                    </th>
-                    <th className="px-4 py-3">List Name</th>
-                    <th className="px-4 py-3">Items</th>
-                    <th className="px-4 py-3">Used in Forms</th>
-                    <th className="px-4 py-3">Sort Order</th>
-                    <th className="px-4 py-3">Created</th>
-                    <th className="px-4 py-3">Last Updated</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {filteredLists.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-ink-500">
-                        <Layers className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
-                        <p className="font-medium text-ink-700">No custom lists found</p>
-                        <p className="text-xs text-ink-500 mt-1 mb-4">
-                          Custom lists provide selectable options in custom forms and tickets.
-                        </p>
-                        <button type="button" onClick={openNewList} className={btnPrimary}>
-                          <Plus className="mr-1.5 size-4" />
-                          Add First Custom List
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredLists.map(list => {
-                      const isSelected = selectedListIds.includes(list.id)
-                      return (
-                        <tr
-                          key={list.id}
-                          className={`transition-colors hover:bg-paper/40 ${
-                            isSelected ? 'bg-brand-50/40' : ''
-                          }`}
-                        >
-                          <td className="px-4 py-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={e => {
-                                if (e.target.checked) {
-                                  setSelectedListIds(prev => [...prev, list.id])
-                                } else {
-                                  setSelectedListIds(prev => prev.filter(id => id !== list.id))
-                                }
-                              }}
-                              className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                            />
-                          </td>
+                      }}
+                      className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                    />
+                  </TableCell>
+                  <TableCell variant="header" className="px-4 py-3">List Name</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Items</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Used in Forms</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Sort Order</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Created</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Last Updated</TableCell>
+                  <TableCell variant="header" className="px-4 py-3 text-right">Actions</TableCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-line">
+                {filteredLists.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="px-6 py-12 text-center text-ink-500">
+                      <Layers className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
+                      <p className="font-medium text-ink-700">No custom lists found</p>
+                      <p className="text-xs text-ink-500 mt-1 mb-4">
+                        Custom lists provide selectable options in custom forms and tickets.
+                      </p>
+                      <button type="button" onClick={openNewList} className={btnPrimary}>
+                        <Plus className="mr-1.5 size-4" />
+                        Add First Custom List
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredLists.map(list => {
+                    const isSelected = selectedListIds.includes(list.id)
+                    return (
+                      <TableRow
+                        key={list.id}
+                        className={`transition-colors hover:bg-paper/40 ${
+                          isSelected ? 'bg-brand-50/40' : ''
+                        }`}
+                      >
+                        <TableCell className="px-4 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setSelectedListIds(prev => [...prev, list.id])
+                              } else {
+                                setSelectedListIds(prev => prev.filter(id => id !== list.id))
+                              }
+                            }}
+                            className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                          />
+                        </TableCell>
 
-                          <td className="px-4 py-3">
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => openList(list.id)}
-                                className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
-                              >
-                                {list.namePlural || list.name}
-                              </button>
-                              {list.namePlural && list.namePlural !== list.name && (
-                                <p className="text-xs text-ink-500">Singular: {list.name}</p>
-                              )}
-                              {list.notes && (
-                                <p className="mt-0.5 line-clamp-1 text-xs text-ink-500">
-                                  {list.notes}
-                                </p>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="px-4 py-3">
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800">
-                              {list.itemCount} items
-                            </span>
-                            {list.enabledItemCount !== list.itemCount && (
-                              <span className="block text-[11px] text-ink-500 mt-0.5">
-                                {list.enabledItemCount} enabled
-                              </span>
+                        <TableCell className="px-4 py-3">
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => openList(list.id)}
+                              className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
+                            >
+                              {list.namePlural || list.name}
+                            </button>
+                            {list.namePlural && list.namePlural !== list.name && (
+                              <p className="text-xs text-ink-500">Singular: {list.name}</p>
                             )}
-                          </td>
-
-                          <td className="px-4 py-3">
-                            {list.formsCount > 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
-                                {list.formsCount} form{list.formsCount > 1 ? 's' : ''}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-ink-400 italic">Not in use</span>
+                            {list.notes && (
+                              <p className="mt-0.5 line-clamp-1 text-xs text-ink-500">
+                                {list.notes}
+                              </p>
                             )}
-                          </td>
+                          </div>
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-xs text-ink-700">
-                            <span className="rounded bg-paper px-2 py-1 font-medium border border-line">
-                              {list.sortMode === 'Alpha'
-                                ? 'Alphabetical'
-                                : list.sortMode === '-Alpha'
-                                ? 'Alphabetical (Rev)'
-                                : 'Manually Sorted'}
+                        <TableCell className="px-4 py-3">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800">
+                            {list.itemCount} items
+                          </span>
+                          {list.enabledItemCount !== list.itemCount && (
+                            <span className="block text-[11px] text-ink-500 mt-0.5">
+                              {list.enabledItemCount} enabled
                             </span>
-                          </td>
+                          )}
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-xs text-ink-500">
-                            {formatDate(list.created)}
-                          </td>
+                        <TableCell className="px-4 py-3">
+                          {list.formsCount > 0 ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
+                              {list.formsCount} form{list.formsCount > 1 ? 's' : ''}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-ink-400 italic">Not in use</span>
+                          )}
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-xs text-ink-500">
-                            {formatDate(list.updated)}
-                          </td>
+                        <TableCell className="px-4 py-3 text-xs text-ink-700">
+                          <span className="rounded bg-paper px-2 py-1 font-medium border border-line">
+                            {list.sortMode === 'Alpha'
+                              ? 'Alphabetical'
+                              : list.sortMode === '-Alpha'
+                              ? 'Alphabetical (Rev)'
+                              : 'Manually Sorted'}
+                          </span>
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openList(list.id)}
-                                className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
-                                title="Edit list"
-                              >
-                                <Edit3 className="size-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteList(list.id, list.name)}
-                                className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
-                                title="Delete list"
-                              >
-                                <Trash2 className="size-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                        <TableCell className="px-4 py-3 text-xs text-ink-500">
+                          {formatDate(list.created)}
+                        </TableCell>
+
+                        <TableCell className="px-4 py-3 text-xs text-ink-500">
+                          {formatDate(list.updated)}
+                        </TableCell>
+
+                        <TableCell className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openList(list.id)}
+                              className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
+                              title="Edit list"
+                            >
+                              <Edit3 className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteList(list.id, list.name)}
+                              className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
+                              title="Delete list"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
+              </TableBody>
+            </Table>
 
             {filteredLists.length > 0 && (
               <div className="border-t border-line px-4 py-3 text-xs text-ink-500">
@@ -1986,166 +1979,164 @@ export function AdminListsPage() {
 
           {/* Ticket Statuses Table */}
           <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
-                  <tr>
-                    <th className="w-10 px-4 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={
-                          filteredStatuses.length > 0 &&
-                          selectedStatusIds.length === filteredStatuses.length
+            <Table className="w-full text-left text-sm">
+              <TableHeader className="border-b border-line bg-paper/60 text-xs font-medium uppercase tracking-wider text-ink-500">
+                <TableRow>
+                  <TableCell variant="header" className="w-10 px-4 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredStatuses.length > 0 &&
+                        selectedStatusIds.length === filteredStatuses.length
+                      }
+                      onChange={e => {
+                        if (e.target.checked) {
+                          setSelectedStatusIds(filteredStatuses.map(s => s.id))
+                        } else {
+                          setSelectedStatusIds([])
                         }
-                        onChange={e => {
-                          if (e.target.checked) {
-                            setSelectedStatusIds(filteredStatuses.map(s => s.id))
-                          } else {
-                            setSelectedStatusIds([])
-                          }
-                        }}
-                        className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                      />
-                    </th>
-                    <th className="px-4 py-3">Status Name</th>
-                    <th className="px-4 py-3">State</th>
-                    <th className="px-4 py-3">Reopening Policy</th>
-                    <th className="px-4 py-3">Active Tickets</th>
-                    <th className="px-4 py-3">Sort Order</th>
-                    <th className="px-4 py-3">Last Updated</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {filteredStatuses.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-ink-500">
-                        <ListFilter className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
-                        <p className="font-medium text-ink-700">No ticket statuses found</p>
-                        <p className="text-xs text-ink-500 mt-1 mb-4">
-                          Ticket statuses control workflow states (Open, Closed, Archived, Deleted).
-                        </p>
-                        <button type="button" onClick={openAddStatusModal} className={btnPrimary}>
-                          <Plus className="mr-1.5 size-4" />
-                          Add Ticket Status
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredStatuses.map(status => {
-                      const isSelected = selectedStatusIds.includes(status.id)
-                      return (
-                        <tr
-                          key={status.id}
-                          className={`transition-colors hover:bg-paper/40 ${
-                            isSelected ? 'bg-brand-50/40' : ''
-                          }`}
-                        >
-                          <td className="px-4 py-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={e => {
-                                if (e.target.checked) {
-                                  setSelectedStatusIds(prev => [...prev, status.id])
-                                } else {
-                                  setSelectedStatusIds(prev =>
-                                    prev.filter(id => id !== status.id)
-                                  )
-                                }
-                              }}
-                              className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                            />
-                          </td>
+                      }}
+                      className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                    />
+                  </TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Status Name</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">State</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Reopening Policy</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Active Tickets</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Sort Order</TableCell>
+                  <TableCell variant="header" className="px-4 py-3">Last Updated</TableCell>
+                  <TableCell variant="header" className="px-4 py-3 text-right">Actions</TableCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-line">
+                {filteredStatuses.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="px-6 py-12 text-center text-ink-500">
+                      <ListFilter className="mx-auto size-8 text-ink-400 mb-2 opacity-50" />
+                      <p className="font-medium text-ink-700">No ticket statuses found</p>
+                      <p className="text-xs text-ink-500 mt-1 mb-4">
+                        Ticket statuses control workflow states (Open, Closed, Archived, Deleted).
+                      </p>
+                      <button type="button" onClick={openAddStatusModal} className={btnPrimary}>
+                        <Plus className="mr-1.5 size-4" />
+                        Add Ticket Status
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredStatuses.map(status => {
+                    const isSelected = selectedStatusIds.includes(status.id)
+                    return (
+                      <TableRow
+                        key={status.id}
+                        className={`transition-colors hover:bg-paper/40 ${
+                          isSelected ? 'bg-brand-50/40' : ''
+                        }`}
+                      >
+                        <TableCell className="px-4 py-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setSelectedStatusIds(prev => [...prev, status.id])
+                              } else {
+                                setSelectedStatusIds(prev =>
+                                  prev.filter(id => id !== status.id)
+                                )
+                              }
+                            }}
+                            className="size-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                          />
+                        </TableCell>
 
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => openEditStatusModal(status)}
-                                className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
-                              >
-                                {status.name}
-                              </button>
-                              {status.isSystem && (
-                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 border border-slate-200">
-                                  System
-                                </span>
-                              )}
-                            </div>
-                            {status.description && (
-                              <p className="mt-0.5 text-xs text-ink-500 line-clamp-1">
-                                {status.description}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="px-4 py-3">{renderStateBadge(status.state)}</td>
-
-                          <td className="px-4 py-3 text-xs text-ink-700">
-                            {status.reopenable ? (
-                              <span className="text-emerald-700">Client reply reopens ticket</span>
-                            ) : (
-                              <span className="text-ink-500 italic">
-                                Client reply opens new ticket
+                        <TableCell className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditStatusModal(status)}
+                              className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
+                            >
+                              {status.name}
+                            </button>
+                            {status.isSystem && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 border border-slate-200">
+                                System
                               </span>
                             )}
-                          </td>
+                          </div>
+                          {status.description && (
+                            <p className="mt-0.5 text-xs text-ink-500 line-clamp-1">
+                              {status.description}
+                            </p>
+                          )}
+                        </TableCell>
 
-                          <td className="px-4 py-3">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                status.ticketCount > 0
-                                  ? 'bg-brand-50 text-brand-800 border border-brand-200'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {status.ticketCount} ticket{status.ticketCount === 1 ? '' : 's'}
+                        <TableCell className="px-4 py-3">{renderStateBadge(status.state)}</TableCell>
+
+                        <TableCell className="px-4 py-3 text-xs text-ink-700">
+                          {status.reopenable ? (
+                            <span className="text-emerald-700">Client reply reopens ticket</span>
+                          ) : (
+                            <span className="text-ink-500 italic">
+                              Client reply opens new ticket
                             </span>
-                          </td>
+                          )}
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-xs text-ink-700 font-mono">
-                            {status.sort}
-                          </td>
+                        <TableCell className="px-4 py-3">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              status.ticketCount > 0
+                                ? 'bg-brand-50 text-brand-800 border border-brand-200'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {status.ticketCount} ticket{status.ticketCount === 1 ? '' : 's'}
+                          </span>
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-xs text-ink-500">
-                            {formatDate(status.updated)}
-                          </td>
+                        <TableCell className="px-4 py-3 text-xs text-ink-700 font-mono">
+                          {status.sort}
+                        </TableCell>
 
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openEditStatusModal(status)}
-                                className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
-                                title="Edit status"
-                              >
-                                <Edit3 className="size-4" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={status.isSystem || status.ticketCount > 0}
-                                onClick={() => handleDeleteStatus(status)}
-                                className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors disabled:opacity-20"
-                                title={
-                                  status.isSystem
-                                    ? 'System status cannot be deleted'
-                                    : status.ticketCount > 0
-                                    ? `Cannot delete: ${status.ticketCount} ticket(s) in this status`
-                                    : 'Delete status'
-                                }
-                              >
-                                <Trash2 className="size-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                        <TableCell className="px-4 py-3 text-xs text-ink-500">
+                          {formatDate(status.updated)}
+                        </TableCell>
+
+                        <TableCell className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditStatusModal(status)}
+                              className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
+                              title="Edit status"
+                            >
+                              <Edit3 className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={status.isSystem || status.ticketCount > 0}
+                              onClick={() => handleDeleteStatus(status)}
+                              className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors disabled:opacity-20"
+                              title={
+                                status.isSystem
+                                  ? 'System status cannot be deleted'
+                                  : status.ticketCount > 0
+                                  ? `Cannot delete: ${status.ticketCount} ticket(s) in this status`
+                                  : 'Delete status'
+                              }
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
+                )}
+              </TableBody>
+            </Table>
 
             {filteredStatuses.length > 0 && (
               <div className="border-t border-line px-4 py-3 text-xs text-ink-500">

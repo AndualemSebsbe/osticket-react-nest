@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
@@ -1534,192 +1535,190 @@ export function AdminFiltersPage() {
           </ul>
 
           {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-line bg-surface lg:block">
-            <table className="w-full min-w-[52rem] text-left text-sm">
-              <thead className="bg-paper text-ink-600">
-                <tr>
-                  <th className="w-10 px-4 py-3">
+          <Table className="w-full min-w-[52rem] text-left text-sm">
+            <TableHeader className="bg-paper text-ink-600">
+              <TableRow>
+                <TableCell variant="header" className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Select all filters"
+                  />
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">
+                  <button type="button" onClick={() => toggleSort('name')} className="hover:text-ink-900">
+                    Name{sortIndicator('name')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">
+                  <button type="button" onClick={() => toggleSort('status')} className="hover:text-ink-900">
+                    Status{sortIndicator('status')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-center font-medium">
+                  <button type="button" onClick={() => toggleSort('execorder')} className="hover:text-ink-900">
+                    Order{sortIndicator('execorder')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-center font-medium">
+                  <button type="button" onClick={() => toggleSort('rules')} className="hover:text-ink-900">
+                    Rules{sortIndicator('rules')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">Actions</TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">
+                  <button type="button" onClick={() => toggleSort('target')} className="hover:text-ink-900">
+                    Target{sortIndicator('target')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">
+                  <button type="button" onClick={() => toggleSort('created')} className="hover:text-ink-900">
+                    Date Added{sortIndicator('created')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 font-medium">
+                  <button type="button" onClick={() => toggleSort('updated')} className="hover:text-ink-900">
+                    Last Updated{sortIndicator('updated')}
+                  </button>
+                </TableCell>
+                <TableCell variant="header" className="w-16 px-4 py-3 text-right font-medium"></TableCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="divide-y divide-line">
+              {visibleFilters.map((f) => (
+                <TableRow key={f.id} className="hover:bg-paper/60">
+                  <TableCell className="px-4 py-3">
                     <input
                       type="checkbox"
-                      checked={allVisibleSelected}
-                      onChange={toggleSelectAll}
-                      aria-label="Select all filters"
+                      checked={selected.has(f.id)}
+                      onChange={() => toggleSelect(f.id)}
+                      aria-label={`Select ${f.name}`}
                     />
-                  </th>
-                  <th className="px-4 py-3 font-medium">
-                    <button type="button" onClick={() => toggleSort('name')} className="hover:text-ink-900">
-                      Name{sortIndicator('name')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium">
-                    <button type="button" onClick={() => toggleSort('status')} className="hover:text-ink-900">
-                      Status{sortIndicator('status')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 text-center font-medium">
-                    <button type="button" onClick={() => toggleSort('execorder')} className="hover:text-ink-900">
-                      Order{sortIndicator('execorder')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 text-center font-medium">
-                    <button type="button" onClick={() => toggleSort('rules')} className="hover:text-ink-900">
-                      Rules{sortIndicator('rules')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
-                  <th className="px-4 py-3 font-medium">
-                    <button type="button" onClick={() => toggleSort('target')} className="hover:text-ink-900">
-                      Target{sortIndicator('target')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium">
-                    <button type="button" onClick={() => toggleSort('created')} className="hover:text-ink-900">
-                      Date Added{sortIndicator('created')}
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium">
-                    <button type="button" onClick={() => toggleSort('updated')} className="hover:text-ink-900">
-                      Last Updated{sortIndicator('updated')}
-                    </button>
-                  </th>
-                  <th className="w-16 px-4 py-3 text-right font-medium"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {visibleFilters.map((f) => (
-                  <tr key={f.id} className="hover:bg-paper/60">
-                    <td className="px-4 py-3">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(f.id)}
-                        onChange={() => toggleSelect(f.id)}
-                        aria-label={`Select ${f.name}`}
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditor(f)}
-                          className="font-medium text-brand-700 hover:underline"
-                        >
-                          {f.name}
-                        </button>
-                        {f.stopOnMatch ? (
-                          <span
-                            title="Stops processing further filters on match"
-                            className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700"
-                          >
-                            Stop
-                          </span>
-                        ) : null}
-                        {f.warnings.length > 0 ? (
-                          <span
-                            title={f.warnings.map((w) => w.message).join(' • ')}
-                            className="inline-flex text-amber-600"
-                          >
-                            <AlertTriangle className="h-4 w-4" />
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge active={f.isactive} />
-                    </td>
-                    <td className="px-4 py-3 text-center tabular-nums text-ink-700">{f.execorder}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className="tabular-nums text-ink-700">{f.ruleCount}</span>
-                      <span className="ml-1 text-[10px] uppercase text-ink-400">
-                        {f.matchAllRules ? 'All' : 'Any'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {f.actions.length === 0 ? (
-                        <span className="text-xs text-ink-400">—</span>
-                      ) : (
-                        <div className="flex max-w-xs flex-wrap gap-1">
-                          {f.actions.slice(0, 3).map((a, idx) => (
-                            <span
-                              key={a.id || `${a.type}-${idx}`}
-                              title={a.summary}
-                              className={`inline-flex rounded-md px-1.5 py-0.5 text-xs ${
-                                a.type === 'reject'
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : a.warning
-                                    ? 'bg-amber-50 text-amber-700'
-                                    : 'bg-paper text-ink-700'
-                              }`}
-                            >
-                              {a.label || a.type}
-                            </span>
-                          ))}
-                          {f.actions.length > 3 ? (
-                            <span className="text-xs text-ink-500">+{f.actions.length - 3}</span>
-                          ) : null}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-ink-700">{f.targetLabel}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.created)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.updated)}</td>
-                    <td className="px-4 py-3 text-right">
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleDeleteSingle(f)}
-                        title={`Delete ${f.name}`}
-                        aria-label={`Delete filter ${f.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600"
+                        onClick={() => openEditor(f)}
+                        className="font-medium text-brand-700 hover:underline"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {f.name}
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot className="bg-paper text-xs text-ink-500">
-                <tr>
-                  <td colSpan={10} className="px-4 py-2.5">
-                    Showing {visibleFilters.length} of {filters.length} filter{filters.length === 1 ? '' : 's'}
-                    {visibleFilters.length > 0 ? (
-                      <>
-                        {' · '}Select:{' '}
-                        <button
-                          type="button"
-                          onClick={() => setSelected(new Set(visibleFilters.map((f) => f.id)))}
-                          className="font-medium text-brand-700 hover:underline"
+                      {f.stopOnMatch ? (
+                        <span
+                          title="Stops processing further filters on match"
+                          className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700"
                         >
-                          All
-                        </button>{' '}
-                        <button
-                          type="button"
-                          onClick={() => setSelected(new Set())}
-                          className="font-medium text-brand-700 hover:underline"
+                          Stop
+                        </span>
+                      ) : null}
+                      {f.warnings.length > 0 ? (
+                        <span
+                          title={f.warnings.map((w) => w.message).join(' • ')}
+                          className="inline-flex text-amber-600"
                         >
-                          None
-                        </button>{' '}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelected((prev) => {
-                              const next = new Set(prev)
-                              for (const f of visibleFilters) {
-                                if (next.has(f.id)) next.delete(f.id)
-                                else next.add(f.id)
-                              }
-                              return next
-                            })
-                          }
-                          className="font-medium text-brand-700 hover:underline"
-                        >
-                          Toggle
-                        </button>
-                      </>
-                    ) : null}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                          <AlertTriangle className="h-4 w-4" />
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <StatusBadge active={f.isactive} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-center tabular-nums text-ink-700">{f.execorder}</TableCell>
+                  <TableCell className="px-4 py-3 text-center">
+                    <span className="tabular-nums text-ink-700">{f.ruleCount}</span>
+                    <span className="ml-1 text-[10px] uppercase text-ink-400">
+                      {f.matchAllRules ? 'All' : 'Any'}
+                    </span>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    {f.actions.length === 0 ? (
+                      <span className="text-xs text-ink-400">—</span>
+                    ) : (
+                      <div className="flex max-w-xs flex-wrap gap-1">
+                        {f.actions.slice(0, 3).map((a, idx) => (
+                          <span
+                            key={a.id || `${a.type}-${idx}`}
+                            title={a.summary}
+                            className={`inline-flex rounded-md px-1.5 py-0.5 text-xs ${
+                              a.type === 'reject'
+                                ? 'bg-rose-50 text-rose-700'
+                                : a.warning
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-paper text-ink-700'
+                            }`}
+                          >
+                            {a.label || a.type}
+                          </span>
+                        ))}
+                        {f.actions.length > 3 ? (
+                          <span className="text-xs text-ink-500">+{f.actions.length - 3}</span>
+                        ) : null}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-ink-700">{f.targetLabel}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.created)}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.updated)}</TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSingle(f)}
+                      title={`Delete ${f.name}`}
+                      aria-label={`Delete filter ${f.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <TableFooter className="bg-paper text-xs text-ink-500">
+              <TableRow>
+                <TableCell colSpan={10} className="px-4 py-2.5">
+                  Showing {visibleFilters.length} of {filters.length} filter{filters.length === 1 ? '' : 's'}
+                  {visibleFilters.length > 0 ? (
+                    <>
+                      {' · '}Select:{' '}
+                      <button
+                        type="button"
+                        onClick={() => setSelected(new Set(visibleFilters.map((f) => f.id)))}
+                        className="font-medium text-brand-700 hover:underline"
+                      >
+                        All
+                      </button>{' '}
+                      <button
+                        type="button"
+                        onClick={() => setSelected(new Set())}
+                        className="font-medium text-brand-700 hover:underline"
+                      >
+                        None
+                      </button>{' '}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelected((prev) => {
+                            const next = new Set(prev)
+                            for (const f of visibleFilters) {
+                              if (next.has(f.id)) next.delete(f.id)
+                              else next.add(f.id)
+                            }
+                            return next
+                          })
+                        }
+                        className="font-medium text-brand-700 hover:underline"
+                      >
+                        Toggle
+                      </button>
+                    </>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
         </>
       )}
     </div>

@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
 import {
   createApiSavedSearch,
@@ -770,32 +771,34 @@ export function StaffSearchPage() {
                 </div>
               </div>
 
-              <div className="-mx-4 mt-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-                <table className="w-full min-w-[48rem] text-left text-sm">
-                  <thead className="bg-paper text-ink-600">
-                    <tr>
-                      {results.columns.map((column) => {
-                        const definition = fieldByPath.get(column.path)
-                        const active = sort.field === column.path
-                        return (
-                          <th key={column.path} className="whitespace-nowrap px-4 py-3 font-medium">
-                            <button type="button" className={active ? 'text-brand-700' : ''} onClick={() => definition ? changeSort(definition) : undefined}>
-                              {column.label}{active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                            </button>
-                          </th>
-                        )
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {results.tickets.map((ticket) => (
-                      <tr key={ticket.id} className="border-t border-line align-top">
-                        {results.columns.map((column) => <td key={column.path} className="max-w-[20rem] break-words px-4 py-3">{renderCell(ticket, column)}</td>)}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table className="w-full min-w-[48rem] text-left text-sm">
+                <TableHeader className="bg-paper text-ink-600">
+                  <TableRow>
+                    {results.columns.map((column) => {
+                      const definition = fieldByPath.get(column.path)
+                      const active = sort.field === column.path
+                      return (
+                        <TableCell
+                          key={column.path}
+                          variant="header"
+                          className="whitespace-nowrap px-4 py-3 font-medium"
+                        >
+                          <button type="button" className={active ? 'text-brand-700' : ''} onClick={() => definition ? changeSort(definition) : undefined}>
+                            {column.label}{active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
+                          </button>
+                        </TableCell>
+                      )
+                    })}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {results.tickets.map((ticket) => (
+                    <TableRow key={ticket.id} className="border-t border-line align-top">
+                      {results.columns.map((column) => <TableCell key={column.path} className="max-w-[20rem] break-words px-4 py-3">{renderCell(ticket, column)}</TableCell>)}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
               {results.tickets.length === 0 ? (
                 <div className="mt-4">
                   <p className="text-sm font-medium text-ink-700">No results found.</p>

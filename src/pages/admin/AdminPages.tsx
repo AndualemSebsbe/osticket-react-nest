@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useDb } from "../../hooks/useDb";
@@ -2467,78 +2468,76 @@ function SuperAdminAccountPanel({
         </p>
       )}
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[40rem] text-sm">
-          <thead className="border-b border-line bg-paper text-ink-600">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium">Name</th>
-              <th className="px-3 py-2 text-left font-medium">Email</th>
-              <th className="px-3 py-2 text-left font-medium">Tier</th>
-              <th className="px-3 py-2 text-left font-medium">Department</th>
-              <th className="px-3 py-2 text-left font-medium">Status</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="py-6 text-center text-ink-500">
-                  Loading administrator accounts…
-                </td>
-              </tr>
-            ) : staff.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-6 text-center text-ink-500">
-                  No administrator accounts found.
-                </td>
-              </tr>
-            ) : (
-              staff.map((person) => (
-                <tr key={person.id} className="border-t border-line">
-                  <td className="px-3 py-2 font-medium">{person.name}</td>
-                  <td className="px-3 py-2 text-ink-600">{person.email}</td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${person.role === "superadmin" ? "bg-purple-100 text-purple-800" : "bg-indigo-100 text-indigo-800"}`}
-                    >
-                      {person.role === "superadmin"
-                        ? "Super administrator"
-                        : "Administrator"}
+      <Table className="mt-4 w-full min-w-[40rem] text-sm">
+        <TableHeader className="border-b border-line bg-paper text-ink-600">
+          <TableRow>
+            <TableCell variant="header" className="px-3 py-2 text-left font-medium">Name</TableCell>
+            <TableCell variant="header" className="px-3 py-2 text-left font-medium">Email</TableCell>
+            <TableCell variant="header" className="px-3 py-2 text-left font-medium">Tier</TableCell>
+            <TableCell variant="header" className="px-3 py-2 text-left font-medium">Department</TableCell>
+            <TableCell variant="header" className="px-3 py-2 text-left font-medium">Status</TableCell>
+            <TableCell variant="header" className="px-3 py-2" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading ? (
+            <TableRow>
+              <TableCell colSpan={6} className="py-6 text-center text-ink-500">
+                Loading administrator accounts…
+              </TableCell>
+            </TableRow>
+          ) : staff.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={6} className="py-6 text-center text-ink-500">
+                No administrator accounts found.
+              </TableCell>
+            </TableRow>
+          ) : (
+            staff.map((person) => (
+              <TableRow key={person.id} className="border-t border-line">
+                <TableCell className="px-3 py-2 font-medium">{person.name}</TableCell>
+                <TableCell className="px-3 py-2 text-ink-600">{person.email}</TableCell>
+                <TableCell className="px-3 py-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${person.role === "superadmin" ? "bg-purple-100 text-purple-800" : "bg-indigo-100 text-indigo-800"}`}
+                  >
+                    {person.role === "superadmin"
+                      ? "Super administrator"
+                      : "Administrator"}
+                  </span>
+                </TableCell>
+                <TableCell className="px-3 py-2 text-ink-600">
+                  {person.deptName || "—"}
+                </TableCell>
+                <TableCell className="px-3 py-2">
+                  {person.active ? "Active" : "Locked"}
+                </TableCell>
+                <TableCell className="px-3 py-2 text-right">
+                  {person.role === "superadmin" ? (
+                    <span className="text-xs text-ink-400">
+                      Managed in PostgreSQL
                     </span>
-                  </td>
-                  <td className="px-3 py-2 text-ink-600">
-                    {person.deptName || "—"}
-                  </td>
-                  <td className="px-3 py-2">
-                    {person.active ? "Active" : "Locked"}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {person.role === "superadmin" ? (
-                      <span className="text-xs text-ink-400">
-                        Managed in PostgreSQL
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        title="Edit administrator"
-                        aria-label={`Edit administrator ${person.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
-                        onClick={() => {
-                          setEditing(person);
-                          setError("");
-                          setSuccess("");
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Edit administrator"
+                      aria-label={`Edit administrator ${person.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
+                      onClick={() => {
+                        setEditing(person);
+                        setError("");
+                        setSuccess("");
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
 
       <FormModal
         open={Boolean(editing)}
@@ -3679,88 +3678,86 @@ export function AdminAgentsPage() {
                 </p>
 
                 {deptAccess.length > 0 && (
-                  <div className="mb-3 overflow-hidden rounded-xl border border-line">
-                    <table className="w-full text-sm">
-                      <thead className="bg-paper">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-medium text-ink-600">
-                            Department
-                          </th>
-                          <th className="px-3 py-2 text-left font-medium text-ink-600">
-                            Role
-                          </th>
-                          <th className="px-3 py-2 text-left font-medium text-ink-600">
-                            Alerts
-                          </th>
-                          <th className="px-3 py-2" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {deptAccess.map((da) => (
-                          <tr key={da.deptId} className="border-t border-line">
-                            <td className="px-3 py-2">{da.deptName}</td>
-                            <td className="px-3 py-2">
-                              <Select
-                                value={da.roleId}
-                                onValueChange={(value) =>
-                                  setDeptAccess((prev) =>
-                                    prev.map((x) =>
-                                      x.deptId === da.deptId
-                                        ? {
-                                            ...x,
-                                            roleId: value,
-                                            roleName:
-                                              options.roles.find(
-                                                (r) => r.id === value,
-                                              )?.name || "",
-                                          }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                              >
-                                <SelectTrigger className="rounded-lg border border-line px-2 py-1 text-sm">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {options.roles.map((r) => (
-                                    <SelectItem key={r.id} value={r.id}>
-                                      {r.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-                            <td className="px-3 py-2">
-                              <input
-                                type="checkbox"
-                                checked={da.alerts}
-                                onChange={(e) =>
-                                  setDeptAccess((prev) =>
-                                    prev.map((x) =>
-                                      x.deptId === da.deptId
-                                        ? { ...x, alerts: e.target.checked }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                                className="h-4 w-4 rounded border-line"
-                              />
-                            </td>
-                            <td className="px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => removeDeptAccess(da.deptId)}
-                                className="text-rose-600 hover:text-rose-800"
-                              >
-                                ✕
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table className="mb-3 w-full text-sm">
+                    <TableHeader className="bg-paper">
+                      <TableRow>
+                        <TableCell variant="header" className="px-3 py-2 text-left font-medium text-ink-600">
+                          Department
+                        </TableCell>
+                        <TableCell variant="header" className="px-3 py-2 text-left font-medium text-ink-600">
+                          Role
+                        </TableCell>
+                        <TableCell variant="header" className="px-3 py-2 text-left font-medium text-ink-600">
+                          Alerts
+                        </TableCell>
+                        <TableCell variant="header" className="px-3 py-2" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {deptAccess.map((da) => (
+                        <TableRow key={da.deptId} className="border-t border-line">
+                          <TableCell className="px-3 py-2">{da.deptName}</TableCell>
+                          <TableCell className="px-3 py-2">
+                            <Select
+                              value={da.roleId}
+                              onValueChange={(value) =>
+                                setDeptAccess((prev) =>
+                                  prev.map((x) =>
+                                    x.deptId === da.deptId
+                                      ? {
+                                          ...x,
+                                          roleId: value,
+                                          roleName:
+                                            options.roles.find(
+                                              (r) => r.id === value,
+                                            )?.name || "",
+                                        }
+                                      : x,
+                                  ),
+                                )
+                              }
+                            >
+                              <SelectTrigger className="rounded-lg border border-line px-2 py-1 text-sm">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {options.roles.map((r) => (
+                                  <SelectItem key={r.id} value={r.id}>
+                                    {r.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={da.alerts}
+                              onChange={(e) =>
+                                setDeptAccess((prev) =>
+                                  prev.map((x) =>
+                                    x.deptId === da.deptId
+                                      ? { ...x, alerts: e.target.checked }
+                                      : x,
+                                  ),
+                                )
+                              }
+                              className="h-4 w-4 rounded border-line"
+                            />
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => removeDeptAccess(da.deptId)}
+                              className="text-rose-600 hover:text-rose-800"
+                            >
+                              ✕
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
 
                 <div className="flex flex-wrap items-end gap-2">
@@ -3862,53 +3859,51 @@ export function AdminAgentsPage() {
                 </p>
 
                 {teamMemberships.length > 0 && (
-                  <div className="mb-3 overflow-hidden rounded-xl border border-line">
-                    <table className="w-full text-sm">
-                      <thead className="bg-paper">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-medium text-ink-600">
-                            Team
-                          </th>
-                          <th className="px-3 py-2 text-left font-medium text-ink-600">
-                            Alerts
-                          </th>
-                          <th className="px-3 py-2" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {teamMemberships.map((tm) => (
-                          <tr key={tm.teamId} className="border-t border-line">
-                            <td className="px-3 py-2">{tm.teamName}</td>
-                            <td className="px-3 py-2">
-                              <input
-                                type="checkbox"
-                                checked={tm.alerts}
-                                onChange={(e) =>
-                                  setTeamMemberships((prev) =>
-                                    prev.map((x) =>
-                                      x.teamId === tm.teamId
-                                        ? { ...x, alerts: e.target.checked }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                                className="h-4 w-4 rounded border-line"
-                              />
-                            </td>
-                            <td className="px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => removeTeam(tm.teamId)}
-                                className="text-rose-600 hover:text-rose-800"
-                              >
-                                ✕
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table className="mb-3 w-full text-sm">
+                    <TableHeader className="bg-paper">
+                      <TableRow>
+                        <TableCell variant="header" className="px-3 py-2 text-left font-medium text-ink-600">
+                          Team
+                        </TableCell>
+                        <TableCell variant="header" className="px-3 py-2 text-left font-medium text-ink-600">
+                          Alerts
+                        </TableCell>
+                        <TableCell variant="header" className="px-3 py-2" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {teamMemberships.map((tm) => (
+                        <TableRow key={tm.teamId} className="border-t border-line">
+                          <TableCell className="px-3 py-2">{tm.teamName}</TableCell>
+                          <TableCell className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={tm.alerts}
+                              onChange={(e) =>
+                                setTeamMemberships((prev) =>
+                                  prev.map((x) =>
+                                    x.teamId === tm.teamId
+                                      ? { ...x, alerts: e.target.checked }
+                                      : x,
+                                  ),
+                                )
+                              }
+                              className="h-4 w-4 rounded border-line"
+                            />
+                          </TableCell>
+                          <TableCell className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => removeTeam(tm.teamId)}
+                              className="text-rose-600 hover:text-rose-800"
+                            >
+                              ✕
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
 
                 <div className="flex items-end gap-2">
@@ -3994,130 +3989,128 @@ export function AdminAgentsPage() {
       {/* Agents table */}
       {!loading && (
         <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[50rem] text-sm">
-              <thead className="border-b border-line bg-paper text-ink-600">
-                <tr>
-                  <th className="w-10 px-4 py-3 text-center">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-line"
-                      checked={
-                        paginated.length > 0 &&
-                        paginated.every((a) => selected.has(a.id))
-                      }
-                      onChange={(e) =>
-                        e.target.checked ? selectAll() : selectNone()
-                      }
-                    />
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("name", "Name")}
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("username", "Username")}
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("status", "Status")}
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("dept", "Department")}
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("created", "Created")}
-                  </th>
-                  <th className="px-4 py-3 text-left">
-                    {colHeader("login", "Last Login")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {paginated.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-ink-400">
-                      No agents found.
-                    </td>
-                  </tr>
-                )}
-                {paginated.map((agent) => {
-                  const canManage = isSuperAdmin || !isElevatedAgent(agent);
-                  return (
-                    <tr
-                      key={agent.id}
-                      className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? "bg-brand-50" : ""}`}
-                    >
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 rounded border-line"
-                          disabled={!canManage}
-                          checked={selected.has(agent.id)}
-                          onChange={() => toggleSelect(agent.id)}
-                          title={
-                            canManage
-                              ? undefined
-                              : "Only a super administrator can manage administrator accounts"
-                          }
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          className={`font-medium ${canManage ? "text-brand-700 hover:underline" : "cursor-default text-ink-700"}`}
-                          onClick={() => {
-                            if (canManage) openEdit(agent);
-                          }}
-                        >
-                          {agent.name}
-                        </button>
-                        {isElevatedAgent(agent) && (
-                          <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">
-                            {agent.role === "superadmin"
-                              ? "super admin"
-                              : "admin"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-600">
-                        {agent.username}
-                      </td>
-                      <td className="px-4 py-3">
-                        {agent.isactive ? (
-                          <span className="text-green-700">
-                            Active
-                            {agent.onvacation && (
-                              <em className="ml-1 text-ink-400">(vacation)</em>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="font-semibold text-rose-700">
-                            Locked
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-600">
-                        {agent.deptName || (
-                          <span className="text-ink-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-500">
-                        {agent.created
-                          ? new Date(agent.created).toLocaleDateString()
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-ink-500">
-                        {agent.lastlogin ? (
-                          new Date(agent.lastlogin).toLocaleDateString()
-                        ) : (
-                          <span className="text-ink-400">Never</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Table className="w-full min-w-[50rem] text-sm">
+            <TableHeader className="border-b border-line bg-paper text-ink-600">
+              <TableRow>
+                <TableCell variant="header" className="w-10 px-4 py-3 text-center">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-line"
+                    checked={
+                      paginated.length > 0 &&
+                      paginated.every((a) => selected.has(a.id))
+                    }
+                    onChange={(e) =>
+                      e.target.checked ? selectAll() : selectNone()
+                    }
+                  />
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("name", "Name")}
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("username", "Username")}
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("status", "Status")}
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("dept", "Department")}
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("created", "Created")}
+                </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  {colHeader("login", "Last Login")}
+                </TableCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {paginated.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={7} className="py-8 text-center text-ink-400">
+                    No agents found.
+                  </TableCell>
+                </TableRow>
+              )}
+              {paginated.map((agent) => {
+                const canManage = isSuperAdmin || !isElevatedAgent(agent);
+                return (
+                  <TableRow
+                    key={agent.id}
+                    className={`border-t border-line hover:bg-paper/50 ${selected.has(agent.id) ? "bg-brand-50" : ""}`}
+                  >
+                    <TableCell className="px-4 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-line"
+                        disabled={!canManage}
+                        checked={selected.has(agent.id)}
+                        onChange={() => toggleSelect(agent.id)}
+                        title={
+                          canManage
+                            ? undefined
+                            : "Only a super administrator can manage administrator accounts"
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
+                      <button
+                        type="button"
+                        className={`font-medium ${canManage ? "text-brand-700 hover:underline" : "cursor-default text-ink-700"}`}
+                        onClick={() => {
+                          if (canManage) openEdit(agent);
+                        }}
+                      >
+                        {agent.name}
+                      </button>
+                      {isElevatedAgent(agent) && (
+                        <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">
+                          {agent.role === "superadmin"
+                            ? "super admin"
+                            : "admin"}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-ink-600">
+                      {agent.username}
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
+                      {agent.isactive ? (
+                        <span className="text-green-700">
+                          Active
+                          {agent.onvacation && (
+                            <em className="ml-1 text-ink-400">(vacation)</em>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-rose-700">
+                          Locked
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-ink-600">
+                      {agent.deptName || (
+                        <span className="text-ink-400">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-ink-500">
+                      {agent.created
+                        ? new Date(agent.created).toLocaleDateString()
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-ink-500">
+                      {agent.lastlogin ? (
+                        new Date(agent.lastlogin).toLocaleDateString()
+                      ) : (
+                        <span className="text-ink-400">Never</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
 
           {/* Pagination */}
           {totalPages > 1 && (
