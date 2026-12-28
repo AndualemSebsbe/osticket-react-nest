@@ -75,7 +75,7 @@ export function ThemeToggle({
           aria-checked={isDark}
           aria-label="Toggle dark mode"
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
             isDark ? 'bg-blue-400' : 'bg-white/30'
           }`}
         >
@@ -108,7 +108,7 @@ export function ThemeToggle({
           aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
           title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
             isDark ? 'bg-blue-500' : 'bg-white/25'
           }`}
         >
@@ -147,7 +147,7 @@ export function ThemeToggle({
           aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
           title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-blue-500 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-blue-500 ${
             isDark ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
           }`}
         >
@@ -185,7 +185,7 @@ export function ThemeToggle({
         aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
         title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
         onClick={toggle}
-        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-brand-500 ${
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-brand-500 ${
           isDark ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-700'
         }`}
       >
