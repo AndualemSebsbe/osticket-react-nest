@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../../components/ui/button'
 
-import { Download, Inbox, MessageSquareText, Paperclip, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Inbox, MessageSquareText, Paperclip, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { RichTextEditor } from '../../components/RichTextEditor'
+import { AttachmentsCard } from '../../components/AttachmentsCard'
 import {
   CANNED_VARIABLE_GROUPS,
   buildSampleCannedContext,
@@ -27,9 +28,11 @@ import {
   closeApiTask,
   createApiCannedResponse,
   deleteApiCannedResponse,
+  deleteApiKbCannedAttachment,
   fetchApiCannedAttachmentFile,
   listApiCannedResponses,
   updateApiCannedResponse,
+  uploadApiKbCannedAttachments,
   createApiFaqArticle,
   createApiTask,
   deleteApiFaqArticle,
@@ -311,14 +314,13 @@ export function StaffTasksPage() {
             <Field label="Due">
               <input name="dueAt" type="datetime-local" required className={inputClass} />
             </Field>
-            <Field label="Attachments">
-              <input
-                type="file"
-                multiple
-                onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                className="block w-full text-sm text-ink-600"
+            <div className="sm:col-span-2">
+              <AttachmentsCard
+                id="staff-new-task-attachments"
+                files={files}
+                onFilesChange={setFiles}
               />
-            </Field>
+            </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
               <Button variant="outline" type="button" className={btnGhost} disabled={busy === 'create'} onClick={() => { setAdding(false); setFiles([]) }}>Cancel</Button>
               <Button variant="default" className={btnPrimary} disabled={busy === 'create'}>{busy === 'create' ? 'Creating...' : 'Create task'}</Button>
@@ -1225,13 +1227,6 @@ function isCannedHtmlEmpty(html: string): boolean {
   return htmlToPlainText(html).length === 0 && !/<img|<iframe|<video|<audio/i.test(html || '')
 }
 
-function formatCannedBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
 export function StaffCannedPage() {
   const db = useDb()
   const { user } = useAuth()
@@ -1253,6 +1248,8 @@ export function StaffCannedPage() {
   const [activeTokenGroup, setActiveTokenGroup] = useState('Ticket')
   const [showTokenPicker, setShowTokenPicker] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
+  const [existingAttachments, setExistingAttachments] = useState<NonNullable<CannedResponse['attachments']>>([])
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
 
   useEffect(() => {
     let active = true
@@ -1329,6 +1326,8 @@ export function StaffCannedPage() {
     setSharedWithAllValue(user?.role === 'superadmin')
     setShowTokenPicker(false)
     setShowPreview(false)
+    setExistingAttachments([])
+    setPendingFiles([])
     setModalOpen(true)
   }
 
@@ -1345,6 +1344,8 @@ export function StaffCannedPage() {
     setSharedWithAllValue(canned.sharedWithAll !== false)
     setShowTokenPicker(false)
     setShowPreview(false)
+    setExistingAttachments(canned.attachments || [])
+    setPendingFiles([])
     setModalOpen(true)
   }
 
@@ -1385,16 +1386,25 @@ export function StaffCannedPage() {
     setError('')
     setNotice('')
     try {
+      let savedCanned: CannedResponse
       if (editing) {
         const res = await updateApiCannedResponse(editing.id, payload)
-        const updated = res.canned
-        replaceCanned((db.canned as CannedResponse[]).map((item) => (item.id === updated.id ? updated : item)))
+        savedCanned = res.canned
+        replaceCanned((db.canned as CannedResponse[]).map((item) => (item.id === savedCanned.id ? savedCanned : item)))
         setNotice('Canned response updated.')
       } else {
         const res = await createApiCannedResponse(payload)
-        replaceCanned([...(db.canned as CannedResponse[]), res.canned])
+        savedCanned = res.canned
+        replaceCanned([...(db.canned as CannedResponse[]), savedCanned])
         setNotice('Canned response created.')
       }
+      if (user?.role === 'superadmin' && pendingFiles.length > 0) {
+        await uploadApiKbCannedAttachments(savedCanned.id, pendingFiles)
+        const refreshed = await listApiCannedResponses()
+        replaceCanned(Array.isArray(refreshed?.canned) ? refreshed.canned : [])
+      }
+      setPendingFiles([])
+      setExistingAttachments([])
       setModalOpen(false)
       setEditing(null)
     } catch (err: unknown) {
@@ -1783,53 +1793,64 @@ export function StaffCannedPage() {
             )}
           </div>
 
-          {editing?.attachments && editing.attachments.length > 0 ? (
-            <div className="rounded-xl border border-line bg-paper/50 p-3 dark:bg-slate-900/30">
-              <div className="flex items-center gap-2 text-sm font-medium text-ink-800 dark:text-slate-200">
-                <Paperclip className="h-4 w-4 text-ink-500" />
-                Attachments ({editing.attachments.length})
-              </div>
-              <ul className="mt-2 space-y-1.5">
-                {editing.attachments.map((att) => (
-                  <li
-                    key={att.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="font-medium text-ink-800 dark:text-slate-200">{att.name}</span>
-                      <span className="ml-2 text-xs text-ink-500">{formatCannedBytes(att.size)}</span>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      title="Download attachment"
-                      aria-label={`Download ${att.name}`}
-                      className="h-7 w-7 text-ink-500 hover:text-brand-700"
-                      onClick={() => {
-                        void fetchApiCannedAttachmentFile(editing.id, att)
-                          .then((file) => {
-                            const url = URL.createObjectURL(file)
-                            const a = document.createElement('a')
-                            a.href = url
-                            a.download = file.name
-                            document.body.appendChild(a)
-                            a.click()
-                            a.remove()
-                            URL.revokeObjectURL(url)
-                          })
-                          .catch((err) => {
-                            setError(err instanceof Error ? err.message : 'Could not download attachment.')
-                          })
-                      }}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <AttachmentsCard
+            id="staff-canned-attachments"
+            files={pendingFiles}
+            onFilesChange={setPendingFiles}
+            existingAttachments={existingAttachments}
+            disabled={saving || user?.role !== 'superadmin'}
+            hint={
+              user?.role === 'superadmin'
+                ? 'PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files (8 MB each, 15 MB combined) stored in database'
+                : 'Uploading and removing canned response attachments is restricted to superadmins.'
+            }
+            onDownloadExisting={(att) => {
+              if (!editing) return
+              const match = existingAttachments.find((item) => item.id === att.id)
+              if (!match) return
+              void fetchApiCannedAttachmentFile(editing.id, match)
+                .then((file) => {
+                  const url = URL.createObjectURL(file)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = file.name
+                  document.body.appendChild(a)
+                  a.click()
+                  a.remove()
+                  URL.revokeObjectURL(url)
+                })
+                .catch((err) => {
+                  setError(err instanceof Error ? err.message : 'Could not download attachment.')
+                })
+            }}
+            onDeleteExisting={
+              user?.role === 'superadmin' && editing
+                ? (att) => {
+                    void (async () => {
+                      const ok = await confirm({
+                        title: 'Remove attachment',
+                        description: `Remove "${att.name}" from this canned response?`,
+                        confirmLabel: 'Remove',
+                      })
+                      if (!ok) return
+                      try {
+                        await deleteApiKbCannedAttachment(editing.id, att.id)
+                        setExistingAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                        replaceCanned(
+                          (db.canned as CannedResponse[]).map((item) =>
+                            item.id === editing.id
+                              ? { ...item, attachments: (item.attachments || []).filter((a) => a.id !== att.id) }
+                              : item,
+                          ),
+                        )
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Could not remove attachment.')
+                      }
+                    })()
+                  }
+                : undefined
+            }
+          />
 
           {user?.role === 'superadmin' ? (
             <button
@@ -2869,10 +2890,7 @@ export function StaffTaskPage() {
                 <Field label={tab === 'note' ? 'Internal note' : 'Reply'}>
                   <textarea name="message" required rows={4} placeholder={tab === 'note' ? 'Visible to agents only' : 'Posted to the task thread'} className={inputClass} />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Attachments">
-                    <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} className="block w-full text-sm text-ink-600" />
-                  </Field>
+                <div className="space-y-4">
                   {permissions.canClose ? (
                     <Field label="Status">
                       <Select name="status" defaultValue="__none__">
@@ -2887,6 +2905,11 @@ export function StaffTaskPage() {
                       </Select>
                     </Field>
                   ) : null}
+                  <AttachmentsCard
+                    id="staff-task-reply-attachments"
+                    files={files}
+                    onFilesChange={setFiles}
+                  />
                 </div>
                 <Button variant="default" className={btnPrimary} disabled={busy === 'post'}>{busy === 'post' ? 'Posting...' : tab === 'note' ? 'Add note' : 'Post reply'}</Button>
               </form>

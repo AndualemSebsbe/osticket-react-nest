@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState, DragEvent } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -12,14 +12,13 @@ import type { Priority } from "../types";
 import { FormModal } from "../components/FormModal";
 import { inputClass, btnPrimary, btnGhost } from "../components/ui";
 import { RichTextEditor } from "../components/RichTextEditor";
+import { AttachmentsCard } from "../components/AttachmentsCard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import {
   AlertCircle,
   CheckCircle2,
   FileText,
   HelpCircle,
-  Paperclip,
-  Upload,
   X,
   User,
   Mail,
@@ -28,18 +27,6 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from '../components/ui/button'
-
-const ALLOWED_EXTENSIONS = new Set([
-  "pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "csv", "doc", "docx", "xls", "xlsx", "zip"
-]);
-const MAX_FILES = 5;
-const MAX_FILE_SIZE = 8 * 1024 * 1024; // 8 MB
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export function OpenTicketPage() {
   const { user } = useAuth();
@@ -54,8 +41,6 @@ export function OpenTicketPage() {
   const [body, setBody] = useState("");
   const [customValues, setCustomValues] = useState<Record<string, Record<string, string>>>({});
   const [attachments, setAttachments] = useState<File[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -210,57 +195,6 @@ export function OpenTicketPage() {
         delete next.body;
         return next;
       });
-    }
-  };
-
-  const handleFilesAdded = (files: FileList | File[]) => {
-    setError("");
-    const newFiles: File[] = [];
-    const arrayFiles = Array.from(files);
-
-    if (attachments.length + arrayFiles.length > MAX_FILES) {
-      setError(`You can attach up to ${MAX_FILES} files in total.`);
-      return;
-    }
-
-    for (const file of arrayFiles) {
-      if (file.size > MAX_FILE_SIZE) {
-        setError(`File "${file.name}" exceeds the maximum limit of 8 MB.`);
-        return;
-      }
-      const ext = file.name.split(".").pop()?.toLowerCase() || "";
-      if (!ALLOWED_EXTENSIONS.has(ext)) {
-        setError(`File "${file.name}" has an unsupported extension.`);
-        return;
-      }
-      newFiles.push(file);
-    }
-
-    setAttachments((prev) => [...prev, ...newFiles]);
-  };
-
-  const handleRemoveFile = (index: number) => {
-    setAttachments((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFilesAdded(e.dataTransfer.files);
     }
   };
 
@@ -790,91 +724,12 @@ export function OpenTicketPage() {
         )}
 
         {/* Attachments Card */}
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-line pb-3">
-            <div className="flex items-center gap-2">
-              <Paperclip className="h-5 w-5 text-brand-600 dark:text-brand-400" />
-              <h2 className="text-base font-semibold text-ink-800 dark:text-slate-100">Attachments</h2>
-            </div>
-            <span className="text-xs text-ink-500 dark:text-slate-400">
-              {attachments.length} / {MAX_FILES} files
-            </span>
-          </div>
-
-          {/* Drag and Drop Box */}
-          <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition focus-within:ring-2 focus-within:ring-brand-500 ${
-              isDragging
-                ? "border-brand-500 bg-brand-50/50 dark:bg-brand-950/20"
-                : "border-line bg-paper/50 dark:bg-slate-900/40 hover:bg-paper"
-            }`}
-          >
-            <Upload className="h-8 w-8 text-ink-400 dark:text-slate-500 mb-2" />
-            <span className="text-sm text-ink-600 dark:text-slate-300">
-              Drag &amp; drop files here, or click to attach
-            </span>
-            <Button variant="ghost"
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                fileInputRef.current?.click();
-              }}
-              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-            >
-              <Paperclip className="h-4 w-4" /> Attach files
-            </Button>
-            <span className="mt-2 text-xs text-ink-400 dark:text-slate-500">
-              PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each
-            </span>
-            <input
-              ref={fileInputRef}
-              id="client-ticket-attachments"
-              type="file"
-              multiple
-              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip"
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => {
-                if (e.target.files) handleFilesAdded(e.target.files);
-                e.target.value = "";
-              }}
-              className="hidden"
-            />
-          </div>
-
-          {/* List of chosen files */}
-          {attachments.length > 0 && (
-            <ul className="space-y-2 pt-1">
-              {attachments.map((file, idx) => (
-                <li
-                  key={`${file.name}-${idx}`}
-                  className="flex items-center justify-between rounded-xl border border-line bg-paper px-3 py-2 text-sm"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Paperclip className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
-                    <span className="truncate font-medium text-ink-800 dark:text-slate-200">
-                      {file.name}
-                    </span>
-                    <span className="shrink-0 text-xs text-ink-400 dark:text-slate-500">
-                      ({formatFileSize(file.size)})
-                    </span>
-                  </div>
-                  <Button variant="ghost"
-                    type="button"
-                    onClick={() => handleRemoveFile(idx)}
-                    className="p-1 rounded-lg text-ink-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                    title="Remove file"
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <AttachmentsCard
+          id="client-ticket-attachments"
+          files={attachments}
+          onFilesChange={setAttachments}
+          onError={setError}
+        />
 
         {/* Submit Actions */}
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2">

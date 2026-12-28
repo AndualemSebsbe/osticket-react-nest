@@ -1,14 +1,12 @@
 import {
-  DragEvent,
   FormEvent,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Paperclip, Upload, X } from "lucide-react";
+import { AttachmentsCard } from "../../components/AttachmentsCard";
 import { FormModal } from "../../components/FormModal";
 import { btnGhost, btnPrimary, Field, inputClass } from "../../components/ui";
 import {
@@ -40,32 +38,6 @@ import {
 import type { Priority, User } from "../../types";
 import { Button } from "../../components/ui/button";
 
-const ALLOWED_EXTENSIONS = new Set([
-  "pdf",
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "txt",
-  "csv",
-  "doc",
-  "docx",
-  "xls",
-  "xlsx",
-  "zip",
-]);
-const ATTACHMENT_ACCEPT =
-  ".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip";
-const MAX_FILES = 5;
-const MAX_FILE_SIZE = 8 * 1024 * 1024;
-
-function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function StaffOpenTicketPage() {
   const db = useDb();
   const { user } = useAuth();
@@ -94,9 +66,6 @@ export function StaffOpenTicketPage() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [attachmentError, setAttachmentError] = useState("");
-  const [isDragging, setIsDragging] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState("");
   const [userQuery, setUserQuery] = useState("");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -297,57 +266,6 @@ export function StaffOpenTicketPage() {
     (issueDetailsField?.configuration?.placeholder as string) ||
     "Please provide full details, error messages, and steps to reproduce ...";
   const isBodyHtml = issueDetailsField?.configuration?.html !== false;
-
-  const addAttachments = (files: FileList | File[]) => {
-    setAttachmentError("");
-    const incoming = Array.from(files);
-    if (!incoming.length) return;
-    if (attachments.length + incoming.length > MAX_FILES) {
-      setAttachmentError(`You can attach up to ${MAX_FILES} files in total.`);
-      return;
-    }
-    const accepted: File[] = [];
-    for (const file of incoming) {
-      if (file.size > MAX_FILE_SIZE) {
-        setAttachmentError(
-          `File "${file.name}" exceeds the maximum limit of 8 MB.`,
-        );
-        return;
-      }
-      const ext = file.name.split(".").pop()?.toLowerCase() || "";
-      if (!ALLOWED_EXTENSIONS.has(ext)) {
-        setAttachmentError(`File "${file.name}" has an unsupported extension.`);
-        return;
-      }
-      accepted.push(file);
-    }
-    setAttachments((prev) => [...prev, ...accepted]);
-  };
-
-  const handleAttachmentInput = (event: ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files) addAttachments(event.target.files);
-    event.target.value = "";
-  };
-
-  const handleAttachmentDragOver = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(true);
-  };
-
-  const handleAttachmentDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(false);
-  };
-
-  const handleAttachmentDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(false);
-    if (event.dataTransfer.files?.length)
-      addAttachments(event.dataTransfer.files);
-  };
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -704,94 +622,11 @@ export function StaffOpenTicketPage() {
             </div>
           </div>
           <div className="min-w-0 sm:col-span-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-ink-800">
-                Attachments
-              </span>
-              <span className="text-xs text-ink-500">
-                {attachments.length} / {MAX_FILES} files
-              </span>
-            </div>
-            <div
-              onDragOver={handleAttachmentDragOver}
-              onDragLeave={handleAttachmentDragLeave}
-              onDrop={handleAttachmentDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`relative mt-1 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
-                isDragging
-                  ? "border-brand-500 bg-brand-50/50"
-                  : "border-line bg-paper/50 hover:bg-paper"
-              }`}
-            >
-              <Upload className="mb-2 h-7 w-7 text-ink-400" />
-              <p className="text-sm text-ink-600">
-                Drag &amp; drop files here, or
-              </p>
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  fileInputRef.current?.click();
-                }}
-                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-              >
-                <Paperclip className="h-4 w-4" /> Attach files
-              </Button>
-              <input
-                ref={fileInputRef}
-                id="staff-ticket-attachments"
-                type="file"
-                multiple
-                accept={ATTACHMENT_ACCEPT}
-                onClick={(e) => e.stopPropagation()}
-                onChange={handleAttachmentInput}
-                className="hidden"
-              />
-              <p className="mt-2 text-xs text-ink-400">
-                PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP Â· Up to 5
-                files, 8 MB each
-              </p>
-            </div>
-            {attachmentError ? (
-              <p role="alert" className="mt-1 text-xs text-rose-600">
-                {attachmentError}
-              </p>
-            ) : null}
-            {attachments.length > 0 ? (
-              <ul className="mt-2 space-y-2">
-                {attachments.map((file, idx) => (
-                  <li
-                    key={`${file.name}-${idx}`}
-                    className="flex items-center justify-between rounded-xl border border-line bg-paper px-3 py-2 text-sm"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Paperclip className="h-4 w-4 shrink-0 text-brand-600" />
-                      <span className="truncate font-medium text-ink-800">
-                        {file.name}
-                      </span>
-                      <span className="shrink-0 text-xs text-ink-400">
-                        ({formatFileSize(file.size)})
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      onClick={() =>
-                        setAttachments((prev) =>
-                          prev.filter((_, i) => i !== idx),
-                        )
-                      }
-                      className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
-                      title="Remove file"
-                      aria-label={`Remove ${file.name}`}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <AttachmentsCard
+              id="staff-ticket-attachments"
+              files={attachments}
+              onFilesChange={setAttachments}
+            />
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
             <Button
