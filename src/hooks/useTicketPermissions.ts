@@ -2,7 +2,7 @@
 import { useAuth } from '../context/AuthContext'
 import { useDialogs } from '../context/DialogContext'
 import { ApiRequestError } from '../lib/api'
-import { canTicketPermission, ticketPermissionLabel, type TicketPermission, type TicketPermissionContext } from '../lib/permissions'
+import { canTicketPermission, ticketPermissionLabel, type StaffPermission, type TicketPermissionContext } from '../lib/permissions'
 
 export function useTicketPermissions() {
   const { authorization, user, refreshAuthorization } = useAuth() as any
@@ -15,14 +15,14 @@ export function useTicketPermissions() {
     })
   }, [dialogs])
 
-  const can = useCallback((permission: TicketPermission, ticket?: TicketPermissionContext | null, authOverride?: any) => {
+  const can = useCallback((permission: StaffPermission, ticket?: TicketPermissionContext | null, authOverride?: any) => {
     const effectiveAuth = authOverride ?? authorization
     // Fallback: superadmin role should never be blocked by missing/stale auth payload.
     if (!effectiveAuth && user?.role === 'superadmin') return true
     return canTicketPermission(effectiveAuth, permission, ticket, user?.id)
   }, [authorization, user?.id, user?.role])
 
-  const requirePermission = useCallback(async (permission: TicketPermission, ticket?: TicketPermissionContext | null, action?: string) => {
+  const requirePermission = useCallback(async (permission: StaffPermission, ticket?: TicketPermissionContext | null, action?: string) => {
     if (can(permission, ticket)) return true
     // Role/permission may have been updated recently; refresh once before denying.
     const refreshed = typeof refreshAuthorization === 'function' ? await refreshAuthorization() : null

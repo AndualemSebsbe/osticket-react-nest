@@ -156,7 +156,7 @@ export function StaffLayout() {
   const staffLogoUrl = useLogo('staff')
   const helpdeskName = db.settings.helpdeskName || 'IT Ticket Management System'
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(() =>
-    inAdmin ? adminGroupForPath(location.pathname).id : agentGroupForPath(location.pathname).id,
+    inAdmin ? adminGroupForPath(location.pathname).id : agentGroupForPath(location.pathname, user?.role).id,
   )
 
   const toggleSidebar = () => {
@@ -214,7 +214,7 @@ export function StaffLayout() {
   )
 
   const activeAdminGroup = useMemo(() => adminGroupForPath(location.pathname), [location.pathname])
-  const activeAgentGroup = useMemo(() => agentGroupForPath(location.pathname), [location.pathname])
+  const activeAgentGroup = useMemo(() => agentGroupForPath(location.pathname, user?.role), [location.pathname, user?.role])
 
   const groups = inAdmin ? filteredAdmin : filteredAgent
   const activeGroupId = inAdmin ? activeAdminGroup.id : activeAgentGroup.id

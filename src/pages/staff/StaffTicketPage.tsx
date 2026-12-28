@@ -13,6 +13,7 @@ import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
 import { Button } from "../../components/ui/button";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
+import { Button } from "../../components/ui/button";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
@@ -316,6 +317,7 @@ export function StaffTicketPage() {
     };
   }, [user?.id, user?.role]);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskDueAt, setTaskDueAt] = useState("");
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>(
     [],
   );
@@ -1121,16 +1123,25 @@ export function StaffTicketPage() {
   async function onAddTask(e: FormEvent) {
     e.preventDefault();
     if (!taskTitle.trim() || !db.settings.tasksEnabled) return;
+    if (!taskDueAt) {
+      setToast("Due date is required.");
+      return;
+    }
+    if (!(await requirePermission("task.create", current, "create tasks")))
+      return;
     try {
       await createTask({
         title: taskTitle.trim(),
         deptId: current.deptId,
         ticketId: current.id,
-        assigneeId: actor.id,
+        assigneeId: can("task.assign", current) ? actor.id : undefined,
+        dueAt: new Date(taskDueAt).toISOString(),
       });
       setTaskTitle("");
+      setTaskDueAt("");
       setToast("Task created.");
     } catch (error) {
+      if (await handleError(error, "create tasks")) return;
       setToast(
         error instanceof Error ? error.message : "Could not create the task.",
       );
@@ -2263,7 +2274,7 @@ export function StaffTicketPage() {
               </Link>
             ) : null}
           </section>
-          {db.settings.tasksEnabled && isAdminRole(actor.role) ? (
+          {db.settings.tasksEnabled && (can("task.create", current) || linkedTasks.length > 0) ? (
             <section className="rounded-2xl border border-line bg-surface p-4 text-sm">
               <h2 className="font-semibold">Tasks</h2>
               <ul className="mt-2 space-y-1">
@@ -2282,17 +2293,30 @@ export function StaffTicketPage() {
                   <li className="text-ink-400">No linked tasks.</li>
                 ) : null}
               </ul>
-              <form onSubmit={onAddTask} className="mt-3 flex gap-2">
-                <input
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="New task title"
-                  className={inputClass + " flex-1"}
-                />
-                <button type="submit" className={btnPrimary}>
-                  Add
-                </button>
-              </form>
+              {can("task.create", current) ? (
+                <form onSubmit={onAddTask} className="mt-3 space-y-2">
+                  <input
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder="New task title"
+                    required
+                    className={inputClass}
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="datetime-local"
+                      value={taskDueAt}
+                      onChange={(e) => setTaskDueAt(e.target.value)}
+                      required
+                      aria-label="Task due date"
+                      className={inputClass + " flex-1"}
+                    />
+                    <button type="submit" className={btnPrimary}>
+                      Add
+                    </button>
+                  </div>
+                </form>
+              ) : null}
             </section>
           ) : null}
         </aside>
