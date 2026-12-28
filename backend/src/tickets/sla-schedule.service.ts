@@ -395,7 +395,7 @@ export class SlaScheduleService implements OnModuleInit {
     for (const row of rows) {
       const due = await this.estimateDueDate({
         slaId: row.sla_id,
-        start: row.created,
+        start: row.sla_start ?? row.created,
         departmentId: row.dept_id,
       });
       if (due) {
@@ -429,7 +429,7 @@ export class SlaScheduleService implements OnModuleInit {
         status_id: { in: openStatusIds },
         closed: null,
       },
-      select: { ticket_id: true, number: true, dept_id: true, created: true, duedate: true, est_duedate: true, isoverdue: true },
+      select: { ticket_id: true, number: true, dept_id: true, created: true, sla_start: true, duedate: true, est_duedate: true, isoverdue: true, overdue_at: true },
     });
 
     const now = new Date();
@@ -437,7 +437,7 @@ export class SlaScheduleService implements OnModuleInit {
     for (const row of rows) {
       const estimated = await this.estimateDueDate({
         slaId: id,
-        start: row.created,
+        start: row.sla_start ?? row.created,
         departmentId: row.dept_id,
       });
       const effectiveDue = row.duedate && estimated
@@ -446,10 +446,17 @@ export class SlaScheduleService implements OnModuleInit {
       const nextOverdue = effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
       const prevTime = row.est_duedate ? row.est_duedate.getTime() : null;
       const nextTime = estimated ? estimated.getTime() : null;
-      if (prevTime !== nextTime || Number(row.isoverdue || 0) !== nextOverdue) {
+      const nextOverdueAt = nextOverdue
+        ? (Number(row.isoverdue || 0) && row.overdue_at ? row.overdue_at : now)
+        : null;
+      if (
+        prevTime !== nextTime ||
+        Number(row.isoverdue || 0) !== nextOverdue ||
+        (row.overdue_at ? row.overdue_at.getTime() : null) !== (nextOverdueAt ? nextOverdueAt.getTime() : null)
+      ) {
         await this.prisma.ticket.update({
           where: { ticket_id: row.ticket_id },
-          data: { est_duedate: estimated, isoverdue: nextOverdue, updated: now },
+          data: { est_duedate: estimated, isoverdue: nextOverdue, overdue_at: nextOverdueAt, updated: now },
         });
         if (prevTime !== nextTime) {
           const data = await this.prisma.ticketCdata.findUnique({

@@ -19,7 +19,7 @@ import type {
   User,
 } from '../types'
 import { seed } from './seed'
-import { isAdminRole, isStaffRole, type StaffRole } from './roles'
+import { isAdminRole, isStaffRole, isSuperAdminRole, type StaffRole } from './roles'
 import {
   ApiRequestError,
   banApiTicketEmail,
@@ -48,6 +48,12 @@ import {
   listApiCannedResponses,
   lockApiTicket,
   mergeApiTicket,
+  unmergeApiTicket,
+  linkApiTicket,
+  unlinkApiTicket,
+  referApiTicket,
+  setApiTicketAnswered,
+  updateApiTicketMessage,
   mirrorReply,
   mirrorTicket,
   registerApiUser,
@@ -697,7 +703,7 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
   const cacheKey = `${effectiveRole}:${user.id}`
   if (!force && workspaceHydratedKey === cacheKey) return
 
-  if (isAdminRole(effectiveRole)) {
+  if (isSuperAdminRole(effectiveRole)) {
     const settled = await Promise.allSettled([
       getApiAppState(token),
       listApiDirectoryUsers(token),
@@ -779,22 +785,49 @@ export async function hydrateStaffWorkspaceFromApi(token: string, _role: User['r
       hydratingAppState = false
     }
     emit()
-  } else {
+  } else if (isAdminRole(effectiveRole)) {
+    // Non-superadmin administrators cannot read organizations or the rest of
+    // the superadmin workspace API. Load only the endpoints they can access.
     const settled = await Promise.allSettled([
       listApiDirectoryUsers(token),
-      listApiOrganizations(token),
       listApiStaffDepartments(token),
       listApiPublicHelpTopics(),
       listApiCannedResponses(token),
     ])
     const failure = firstRejected(settled)
     if (failure) throw failure
-    const [usersRes, orgsRes, deptRes, topicsRes, cannedRes] = settled as Array<PromiseFulfilledResult<any>>
+    const [usersRes, deptRes, topicsRes, cannedRes] = settled as Array<PromiseFulfilledResult<any>>
     const db = load()
     hydratingAppState = true
     try {
       applyDirectoryUsers(db, usersRes.value?.users || [])
-      db.organizations = mapOrganizations(orgsRes.value?.organizations || [])
+      db.departments = (deptRes.value?.departments || []).map((dept: any) => ({
+        id: String(dept?.id ?? ''),
+        name: String(dept?.name ?? ''),
+        active: dept?.active !== undefined ? Boolean(dept.active) : dept?.status ? dept.status === 'active' : true,
+      }))
+      db.topics = mapPublicTopics(topicsRes.value?.topics || [])
+      db.canned = Array.isArray(cannedRes.value?.canned) ? cannedRes.value.canned : []
+      cleanupPollutedState(db)
+      persist(db)
+    } finally {
+      hydratingAppState = false
+    }
+    emit()
+  } else {
+    const settled = await Promise.allSettled([
+      listApiDirectoryUsers(token),
+      listApiStaffDepartments(token),
+      listApiPublicHelpTopics(),
+      listApiCannedResponses(token),
+    ])
+    const failure = firstRejected(settled)
+    if (failure) throw failure
+    const [usersRes, deptRes, topicsRes, cannedRes] = settled as Array<PromiseFulfilledResult<any>>
+    const db = load()
+    hydratingAppState = true
+    try {
+      applyDirectoryUsers(db, usersRes.value?.users || [])
       db.departments = (deptRes.value?.departments || []).map((dept: any) => ({
         id: String(dept?.id ?? ''),
         name: String(dept?.name ?? ''),
@@ -1529,11 +1562,19 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       overdue: row.overdue,
+      overdueAt: row.overdueAt,
+      answered: row.answered,
       parentTicketId: row.parentTicketId,
+      parentTicket: (row as any).parentTicket,
       mergedTicketIds: row.mergedTicketIds,
+      mergedTickets: (row as any).mergedTickets,
+      linkedTicketIds: (row as any).linkedTicketIds,
+      linkedTickets: (row as any).linkedTickets,
+      referrals: (row as any).referrals,
       dueAt: row.dueAt,
       duedate: row.duedate,
       estDueAt: row.estDueAt,
+      slaStartedAt: row.slaStartedAt ?? old?.slaStartedAt,
       slaId: row.slaId ? String(row.slaId) : old?.slaId,
       slaName: row.slaName || old?.slaName,
       lockedBy: row.lockedBy,
@@ -1581,6 +1622,13 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       attachmentFiles: row.attachmentFiles,
       recipients: row.recipients || [],
       createdAt: row.createdAt,
+      updatedAt: (row as any).updatedAt,
+      editorId: (row as any).editorId,
+      editorType: (row as any).editorType,
+      edited: (row as any).edited,
+      mergedTicketNumber: (row as any).mergedTicketNumber,
+      mergedTicketId: (row as any).mergedTicketId,
+      mergedFromChild: (row as any).mergedFromChild,
     }]
   })
   if (replaceAll) {
@@ -2163,9 +2211,29 @@ export async function setTicketCollaborators(ticketId: string, collaborators: Ar
 
 export async function bulkTickets(ids: string[], patch: { status?: TicketStatus; assigneeId?: string | null }, actor: User) {
   const db = load()
-  const updated: Ticket[] = []
+  const targets = ids.map((ticketId) => db.tickets.find((t) => t.id === ticketId)).filter((t): t is Ticket => Boolean(t))
+  if (targets.length === 0) return
+
+  // Apply API updates first so permission failures don't mutate local state.
+  const results = await Promise.allSettled(targets.map((ticket) => {
+    const assignee = patch.assigneeId !== undefined
+      ? (patch.assigneeId ? db.users.find((person) => person.id === patch.assigneeId) : undefined)
+      : undefined
+    return updateApiTicket(ticket.number, {
+      ...(patch.status ? { status: patch.status } : {}),
+      ...(patch.assigneeId !== undefined ? { assignee: assignee?.name ?? '', assigneeEmail: assignee?.email ?? '' } : {}),
+    })
+  }))
+  const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+  if (failures.length > 0) {
+    // Surface the first failure (e.g. 403) to caller.
+    throw failures[0].reason
+  }
+
+  // Re-load to avoid stale state and apply local mutation for updated tickets.
+  const db2 = load()
   for (const ticketId of ids) {
-    const ticket = db.tickets.find((t) => t.id === ticketId)
+    const ticket = db2.tickets.find((t) => t.id === ticketId)
     if (!ticket) continue
     if (patch.status) {
       ticket.status = patch.status
@@ -2174,9 +2242,8 @@ export async function bulkTickets(ids: string[], patch: { status?: TicketStatus;
     }
     if (patch.assigneeId !== undefined) ticket.assigneeId = patch.assigneeId || undefined
     ticket.updatedAt = now()
-    updated.push(ticket)
   }
-  db.audits.unshift({
+  db2.audits.unshift({
     id: id(),
     createdAt: now(),
     actorId: actor.id,
@@ -2186,15 +2253,8 @@ export async function bulkTickets(ids: string[], patch: { status?: TicketStatus;
     action: 'bulk',
     details: `Updated ${ids.length} ticket(s): ${JSON.stringify(patch)}`,
   })
-  save(db)
+  save(db2)
   emit()
-  await Promise.allSettled(updated.map((ticket) => {
-    const assignee = ticket.assigneeId ? db.users.find((person) => person.id === ticket.assigneeId) : undefined
-    return updateApiTicket(ticket.number, {
-      ...(patch.status ? { status: patch.status } : {}),
-      ...(patch.assigneeId !== undefined ? { assignee: assignee?.name ?? '', assigneeEmail: assignee?.email ?? '' } : {}),
-    })
-  }))
 }
 
 export function searchHelpdesk(query: string) {
@@ -2350,10 +2410,15 @@ export async function markOverdue(ticketId: string, actor: User, overdue = true)
   const ticket = db.tickets.find((t) => t.id === ticketId)
   if (!ticket) return
   await updateApiTicket(ticket.number, { overdue })
-  ticket.overdue = overdue
-  ticket.updatedAt = now()
-  db.messages.push(ticketEvent(ticketId, `${actor.name} marked ticket ${overdue ? 'overdue' : 'not overdue'}.`))
-  save(db)
+  if (/^\d+$/.test(ticket.id)) {
+    await hydrateTicketDetailFromApi(ticket.number)
+  } else {
+    ticket.overdue = overdue
+    ticket.updatedAt = now()
+  }
+  const latest = load()
+  latest.messages.push(ticketEvent(ticketId, `${actor.name} marked ticket ${overdue ? 'overdue' : 'not overdue'}.`))
+  save(latest)
   emit()
 }
 
@@ -2417,15 +2482,36 @@ export async function banEmailFromTicket(ticketId: string, actor: User) {
   emit()
 }
 
-export async function mergeTickets(primaryId: string, secondaryNumber: string, actor: User) {
+export interface MergeTicketsOptions {
+  participants?: 'all' | 'user'
+  mergeType?: 'combine' | 'separate'
+  deleteChild?: boolean
+  moveTasks?: boolean
+}
+
+export async function unmergeTickets(primaryId: string, secondaryNumber: string, _actor: User) {
+  const db = load()
+  const primary = db.tickets.find((t) => t.id === primaryId)
+  const secondary = db.tickets.find((t) => t.number === secondaryNumber.trim())
+  if (!primary || !secondary) throw new Error('Ticket not found.')
+  if (/^\d+$/.test(primary.id) && /^\d+$/.test(secondary.id)) {
+    await unmergeApiTicket(primary.number, secondary.number)
+    await hydrateTicketDetailFromApi(primary.id)
+    await hydrateTicketDetailFromApi(secondary.id).catch(() => undefined)
+    return
+  }
+  throw new Error('Unmerge is only supported for server-backed tickets.')
+}
+
+export async function mergeTickets(primaryId: string, secondaryNumber: string, actor: User, options: MergeTicketsOptions = {}) {
   const db = load()
   const primary = db.tickets.find((t) => t.id === primaryId)
   const secondary = db.tickets.find((t) => t.number === secondaryNumber.trim())
   if (!primary || !secondary || primary.id === secondary.id) throw new Error('Select a different ticket number to merge.')
   if (/^\d+$/.test(primary.id) && /^\d+$/.test(secondary.id)) {
-    await mergeApiTicket(primary.number, secondary.number)
+    await mergeApiTicket(primary.number, secondary.number, options)
     await hydrateTicketDetailFromApi(primary.id)
-    await hydrateTicketDetailFromApi(secondary.id)
+    if (!options.deleteChild) await hydrateTicketDetailFromApi(secondary.id).catch(() => undefined)
     return
   }
   const moved = db.messages.filter((m) => m.ticketId === secondary.id)
@@ -2441,6 +2527,48 @@ export async function mergeTickets(primaryId: string, secondaryNumber: string, a
   )
   save(db)
   emit()
+}
+
+export async function linkTickets(primaryId: string, secondaryNumber: string, _actor: User) {
+  const db = load()
+  const primary = db.tickets.find((t) => t.id === primaryId)
+  const secondary = db.tickets.find((t) => t.number === secondaryNumber.trim())
+  if (!primary || !secondary || primary.id === secondary.id) throw new Error('Select a different ticket number to link.')
+  await linkApiTicket(primary.number, secondary.number)
+  await hydrateTicketDetailFromApi(primary.id)
+  await hydrateTicketDetailFromApi(secondary.id)
+}
+
+export async function unlinkTicket(ticketId: string, secondaryNumber: string | undefined, _actor: User) {
+  const db = load()
+  const ticket = db.tickets.find((t) => t.id === ticketId)
+  if (!ticket) throw new Error('Ticket not found.')
+  await unlinkApiTicket(ticket.number, secondaryNumber)
+  await hydrateTicketDetailFromApi(ticket.id)
+}
+
+export async function referTicket(ticketId: string, input: { targetType: 'staff' | 'team' | 'department'; targetId: string }, _actor: User) {
+  const db = load()
+  const ticket = db.tickets.find((t) => t.id === ticketId)
+  if (!ticket) throw new Error('Ticket not found.')
+  await referApiTicket(ticket.number, input)
+  await hydrateTicketDetailFromApi(ticket.id)
+}
+
+export async function setTicketAnswered(ticketId: string, answered: boolean, _actor: User) {
+  const db = load()
+  const ticket = db.tickets.find((t) => t.id === ticketId)
+  if (!ticket) throw new Error('Ticket not found.')
+  await setApiTicketAnswered(ticket.number, answered)
+  await hydrateTicketDetailFromApi(ticket.id)
+}
+
+export async function editTicketMessage(ticketId: string, messageId: string, body: string, _actor: User) {
+  const db = load()
+  const ticket = db.tickets.find((t) => t.id === ticketId)
+  if (!ticket) throw new Error('Ticket not found.')
+  await updateApiTicketMessage(ticket.number, messageId, body)
+  await hydrateTicketDetailFromApi(ticket.id)
 }
 
 export async function reopenTicket(ticketId: string, actor: User) {

@@ -1,12 +1,16 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApiRequestError, apiClientLogin, apiCurrentSession, apiLogout, apiStaffLogin } from '../lib/api'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ApiRequestError, apiClientLogin, apiCurrentSession, apiLogout, apiStaffLogin, type ApiStaffAuthorization } from '../lib/api'
 import { accountSessionToken, currentUser, establishApiSession, hydrateAssignableStaffFromApi, hydratePublicAppStateFromApi, hydrateStaffWorkspaceFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
+import { canTicketPermission, type TicketPermission, type TicketPermissionContext } from '../lib/permissions'
 import { isStaffRole } from '../lib/roles'
 import type { User } from '../types'
 
 interface AuthValue {
   user: User | null
   ready: boolean
+  authorization: ApiStaffAuthorization | null
+  can: (permission: TicketPermission, ticket?: TicketPermissionContext | null) => boolean
+  refreshAuthorization: () => Promise<ApiStaffAuthorization | null>
   login: (email: string, password: string) => Promise<{ user?: User; error?: string }>
   loginClient: (email: string, password: string) => Promise<{ user?: User; error?: string }>
   register: (input: { name: string; email: string; password: string; phone?: string; employeeId?: string; branchId?: string }) => Promise<User>
@@ -18,6 +22,7 @@ const AuthContext = createContext<AuthValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
+  const [authorization, setAuthorization] = useState<ApiStaffAuthorization | null>(null)
   const [ready, setReady] = useState(false)
   const authRevision = useRef(0)
 
@@ -37,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // user object would fall back to the client branch and briefly demote a
         // signed-in agent/admin to a client record on every revalidation.
         const next = establishApiSession({ ...result.user, role: result.role })
+        setAuthorization((result as any).authorization ?? null)
         const token = accountSessionToken() || ''
         if (isStaffRole(result.role)) {
           try {
@@ -81,7 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             console.warn('[auth-session] API rejected the session; clearing it', { status: error.status, message: error.message })
           }
           doLogout()
-          if (alive) setUser(null)
+          if (alive) {
+            setUser(null)
+            setAuthorization(null)
+          }
         } else {
           console.error('[auth-session] validation request failed without an auth rejection; keeping session', error)
           if (alive) setUser(saved)
@@ -116,11 +125,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((prev) => (prev ? { ...prev, ...patch } : null))
   }
 
+  const can = useMemo(() => {
+    return (permission: TicketPermission, ticket?: TicketPermissionContext | null) =>
+      canTicketPermission(authorization, permission, ticket, user?.id)
+  }, [authorization, user?.id])
+
+  const refreshAuthorization = useCallback(async () => {
+    try {
+      const result = await apiCurrentSession()
+      const nextAuth = (result as any).authorization ?? null
+      setAuthorization(nextAuth)
+      return nextAuth as ApiStaffAuthorization | null
+    } catch {
+      return null
+    }
+  }, [])
+
   const value = useMemo<AuthValue>(
     () => ({
       user,
       updateUser,
       ready,
+      authorization,
+      can,
+      refreshAuthorization,
       login: async (email, password) => {
         console.info('[staff-login] starting API sign-in', { identifierProvided: Boolean(email.trim()), passwordProvided: Boolean(password) })
         // Invalidate any in-flight mount validation so a stale 401 cannot clear
@@ -132,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const next = establishApiSession(result.user)
           setReady(true)
           console.info('[staff-login] browser session stored', { userId: next.id, role: next.role })
+          setAuthorization(result.authorization ?? null)
           setUser(next)
           void (async () => {
             const token = accountSessionToken() || ''
@@ -179,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (result.status !== 'approved' || !result.user) return { error: 'The account service could not verify this account.' }
             const next = establishApiSession({ ...result.user, role: 'client' })
             setReady(true)
+            setAuthorization(null)
             setUser(next)
             try {
               const token = accountSessionToken() || ''
@@ -205,9 +235,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void apiLogout().catch((error) => console.warn('[auth-session] logout request failed', error))
         doLogout()
         setUser(null)
+        setAuthorization(null)
       },
     }),
-    [user, ready],
+    [user, ready, authorization, can, refreshAuthorization],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

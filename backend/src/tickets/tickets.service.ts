@@ -1,14 +1,37 @@
-import { Inject, BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import { PrismaService } from '../prisma/prisma.service';
-import { ApiSecurityService } from '../common/api-security.service';
-import { MailService } from '../mail/mail.service';
-import { BUILTIN_TICKET_QUEUES } from './queue-defaults';
-import { SlaScheduleService } from './sla-schedule.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { FiltersService } from '../admin/filters.service';
-import { SyslogLogTypeEnum } from '@prisma/client';
-import { TICKET_DELETION_LOGGER } from '../common/audit-log.constants';
+import {
+  Inject,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+import { PrismaService } from "../prisma/prisma.service";
+import { ApiSecurityService } from "../common/api-security.service";
+import { MailService } from "../mail/mail.service";
+import { BUILTIN_TICKET_QUEUES } from "./queue-defaults";
+import { SlaScheduleService } from "./sla-schedule.service";
+import { NotificationsService } from "../notifications/notifications.service";
+import { FiltersService } from "../admin/filters.service";
+import { SyslogLogTypeEnum } from "@prisma/client";
+import { TICKET_DELETION_LOGGER } from "../common/audit-log.constants";
+import {
+  assertDeptTicketPermission,
+  assertGlobalTicketPermission,
+  assertTicketPermission,
+  loadTicketActor,
+  ticketPermissionDenied,
+  type TicketActor,
+  type TicketPermission,
+} from "./ticket-authorization";
 
 type TicketDeleteActor = {
   staffId: number | bigint | string;
@@ -19,16 +42,49 @@ type TicketDeleteActor = {
 };
 
 const bi = (v: unknown) => BigInt(String(v || 0));
-const idOrZero = (v: unknown) => /^\d+$/.test(String(v ?? '')) ? BigInt(String(v)) : 0n;
-const parse = (s?: string | null) => { try { return JSON.parse(s || '{}'); } catch { return {}; } };
-function encodePassword(password: string) { const salt = randomBytes(16); return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(password, salt, 64).toString('base64url'); }
+const idOrZero = (v: unknown) =>
+  /^\d+$/.test(String(v ?? "")) ? BigInt(String(v)) : 0n;
+const parse = (s?: string | null) => {
+  try {
+    return JSON.parse(s || "{}");
+  } catch {
+    return {};
+  }
+};
+function encodePassword(password: string) {
+  const salt = randomBytes(16);
+  return (
+    "scrypt$" +
+    salt.toString("base64url") +
+    "$" +
+    scryptSync(password, salt, 64).toString("base64url")
+  );
+}
 const parseDueDate = (value: unknown) => {
-  if (value === null || value === undefined || value === '') return null;
+  if (value === null || value === undefined || value === "") return null;
   const date = new Date(String(value));
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
 const TOPIC_FLAG_CUSTOM_NUMBERS = 0x0001;
+const TICKET_FLAG_COMBINE_THREADS = 0x0001;
+const TICKET_FLAG_SEPARATE_THREADS = 0x0002;
+const TICKET_FLAG_LINKED = 0x0008;
+const TICKET_FLAG_PARENT = 0x0010;
+const THREAD_ENTRY_FLAG_CHILD = 0x0400n;
+const THREAD_EVENT_CREATED = 1n;
+const THREAD_EVENT_CLOSED = 2n;
+const THREAD_EVENT_REOPENED = 3n;
+const THREAD_EVENT_ASSIGNED = 4n;
+const THREAD_EVENT_RELEASED = 5n;
+const THREAD_EVENT_TRANSFERRED = 6n;
+const THREAD_EVENT_REFERRED = 7n;
+const THREAD_EVENT_OVERDUE = 8n;
+const THREAD_EVENT_EDITED = 9n;
+const THREAD_EVENT_MERGED = 13n;
+const THREAD_EVENT_DELETED = 14n;
+const THREAD_EVENT_LINKED = 15n;
+const THREAD_EVENT_UNLINKED = 16n;
 
 function sequenceDigitCount(format: string) {
   return (format.match(/(?<!\\)#/g) || []).length;
@@ -38,200 +94,650 @@ function sequenceDigitCount(format: string) {
  * Mirrors osTicket's Sequence::format(). Hash groups are replaced with digits
  * from the (left-padded) sequence value. Escaped hashes (\#) are literal.
  */
-function formatSequenceNumber(format: string, value: string, padding = '0') {
-  const source = format || '######';
+function formatSequenceNumber(format: string, value: string, padding = "0") {
+  const source = format || "######";
   const groups = Array.from(source.matchAll(/(?<!\\)(#+)/g));
   const total = groups.reduce((sum, match) => sum + match[1].length, 0);
-  const pad = padding || '0';
+  const pad = padding || "0";
   let padded = String(value);
   while (padded.length < total) padded = pad + padded;
 
-  let output = '';
+  let output = "";
   let start = 0;
   let offset = 0;
   for (const group of groups) {
     const index = group.index ?? 0;
     const size = group[1].length;
-    output += source.slice(start, index).replace(/\\#/g, '#');
+    output += source.slice(start, index).replace(/\\#/g, "#");
     output += padded.slice(offset, offset + size);
     start = index + size;
     offset += size;
   }
   if (padded.length > offset) output += padded.slice(offset);
-  output += source.slice(start).replace(/\\#/g, '#');
+  output += source.slice(start).replace(/\\#/g, "#");
   return output;
 }
 
 function randomSequenceNumber(digits: number) {
-  let value = '';
+  let value = "";
   for (let index = 0; index < digits; index++) {
-    value += String(index === 0 ? 1 + Math.floor(Math.random() * 9) : Math.floor(Math.random() * 10));
+    value += String(
+      index === 0
+        ? 1 + Math.floor(Math.random() * 9)
+        : Math.floor(Math.random() * 10),
+    );
   }
-  return BigInt(value || '0');
+  return BigInt(value || "0");
 }
 
 @Injectable()
 export class TicketsService {
-  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(ApiSecurityService) private security: ApiSecurityService, @Inject(MailService) private mail: MailService, @Inject(SlaScheduleService) private slaSchedule: SlaScheduleService, @Inject(NotificationsService) private notifications: NotificationsService, @Inject(FiltersService) private filters: FiltersService) {}
+  constructor(
+    @Inject(PrismaService) private prisma: PrismaService,
+    @Inject(ApiSecurityService) private security: ApiSecurityService,
+    @Inject(MailService) private mail: MailService,
+    @Inject(SlaScheduleService) private slaSchedule: SlaScheduleService,
+    @Inject(NotificationsService) private notifications: NotificationsService,
+    @Inject(FiltersService) private filters: FiltersService,
+  ) {}
+
+  private async relatedTicketSummary(row: any) {
+    const [data, status, department, staff] = await Promise.all([
+      this.prisma.ticketCdata.findUnique({
+        where: { ticket_id: row.ticket_id },
+        select: { subject: true, priority: true },
+      }),
+      this.prisma.ticketStatus.findUnique({
+        where: { id: row.status_id },
+        select: { name: true, state: true },
+      }),
+      row.dept_id
+        ? this.prisma.department.findUnique({
+            where: { id: row.dept_id },
+            select: { name: true },
+          })
+        : Promise.resolve(null),
+      row.staff_id
+        ? this.prisma.staff.findUnique({
+            where: { staff_id: Number(row.staff_id) },
+            select: { firstname: true, lastname: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const rawState = String(
+      status?.state || status?.name || "open",
+    ).toLowerCase();
+    const state = ["open", "pending", "closed"].includes(rawState)
+      ? rawState
+      : "open";
+    return {
+      id: String(row.ticket_id),
+      number: row.number || String(row.ticket_id),
+      subject: data?.subject || "(no subject)",
+      status: state,
+      statusName: status?.name || status?.state || "Open",
+      priority: (data?.priority || "normal").toLowerCase(),
+      department: department?.name || "",
+      assignee: staff
+        ? [staff.firstname, staff.lastname].filter(Boolean).join(" ")
+        : "",
+      createdAt: row.created.toISOString(),
+    };
+  }
 
   private async view(row: any) {
-    const [data, userEmail, user, dept, topic, status, staff, thread, sla] = await Promise.all([
-      this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } }),
-      this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
-      this.prisma.user.findUnique({ where: { id: row.user_id } }),
-      this.prisma.department.findUnique({ where: { id: row.dept_id } }),
-      this.prisma.helpTopic.findUnique({ where: { topic_id: row.topic_id } }),
-      this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } }),
-      row.staff_id ? this.prisma.staff.findUnique({ where: { staff_id: Number(row.staff_id) } }) : null,
-      this.prisma.thread.findUnique({ where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } } }),
-      Number(row.sla_id) > 0 ? this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null,
-    ]);
-    const entries = thread ? await this.prisma.threadEntry.findMany({ where: { thread_id: thread.id }, orderBy: { created: 'asc' } }) : [];
-    const entryStaffIds = Array.from(new Set(entries.map(e => Number(e.staff_id || 0)).filter(id => id > 0)));
-    const entryUserIds = Array.from(new Set(entries.map(e => Number(e.user_id || 0)).filter(id => id > 0)));
-    const [entryStaffRows, entryUserEmailRows, attachments] = await Promise.all([
-      entryStaffIds.length ? this.prisma.staff.findMany({ where: { staff_id: { in: entryStaffIds } }, select: { staff_id: true, email: true } }) : Promise.resolve([]),
-      entryUserIds.length ? this.prisma.userEmail.findMany({ where: { user_id: { in: entryUserIds.map(id => BigInt(id)) } }, select: { user_id: true, address: true }, orderBy: { id: 'asc' } }) : Promise.resolve([]),
-      entries.length ? this.prisma.attachment.findMany({ where: { object_id: { in: entries.map(entry => entry.id) }, type: 'H' } }) : Promise.resolve([]),
-    ]);
-    const entryStaffEmail = new Map<number, string>(entryStaffRows.map((s: { staff_id: number; email: string | null }): [number, string] => [Number(s.staff_id), s.email || '']))
+    const [data, userEmail, user, dept, topic, status, staff, thread, sla] =
+      await Promise.all([
+        this.prisma.ticketCdata.findUnique({
+          where: { ticket_id: row.ticket_id },
+        }),
+        this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
+        this.prisma.user.findUnique({ where: { id: row.user_id } }),
+        this.prisma.department.findUnique({ where: { id: row.dept_id } }),
+        this.prisma.helpTopic.findUnique({ where: { topic_id: row.topic_id } }),
+        this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } }),
+        row.staff_id
+          ? this.prisma.staff.findUnique({
+              where: { staff_id: Number(row.staff_id) },
+            })
+          : null,
+        this.prisma.thread.findUnique({
+          where: {
+            object_id_object_type: {
+              object_id: row.ticket_id,
+              object_type: "T",
+            },
+          },
+        }),
+        Number(row.sla_id) > 0
+          ? this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } })
+          : null,
+      ]);
+    const entries = thread
+      ? await this.prisma.threadEntry.findMany({
+          where: { thread_id: thread.id },
+          orderBy: { created: "asc" },
+        })
+      : [];
+    const entryStaffIds = Array.from(
+      new Set(
+        entries.map((e) => Number(e.staff_id || 0)).filter((id) => id > 0),
+      ),
+    );
+    const entryUserIds = Array.from(
+      new Set(
+        entries.map((e) => Number(e.user_id || 0)).filter((id) => id > 0),
+      ),
+    );
+    const [entryStaffRows, entryUserEmailRows, attachments] = await Promise.all(
+      [
+        entryStaffIds.length
+          ? this.prisma.staff.findMany({
+              where: { staff_id: { in: entryStaffIds } },
+              select: { staff_id: true, email: true },
+            })
+          : Promise.resolve([]),
+        entryUserIds.length
+          ? this.prisma.userEmail.findMany({
+              where: { user_id: { in: entryUserIds.map((id) => BigInt(id)) } },
+              select: { user_id: true, address: true },
+              orderBy: { id: "asc" },
+            })
+          : Promise.resolve([]),
+        entries.length
+          ? this.prisma.attachment.findMany({
+              where: {
+                object_id: { in: entries.map((entry) => entry.id) },
+                type: "H",
+              },
+            })
+          : Promise.resolve([]),
+      ],
+    );
+    const entryStaffEmail = new Map<number, string>(
+      entryStaffRows.map(
+        (s: { staff_id: number; email: string | null }): [number, string] => [
+          Number(s.staff_id),
+          s.email || "",
+        ],
+      ),
+    );
     const entryUserEmail = new Map<number, string>();
-    for (const row of entryUserEmailRows as Array<{ user_id: bigint; address: string }>) {
+    for (const row of entryUserEmailRows as Array<{
+      user_id: bigint;
+      address: string;
+    }>) {
       const key = Number(row.user_id);
-      if (!entryUserEmail.has(key)) entryUserEmail.set(key, row.address || '');
+      if (!entryUserEmail.has(key)) entryUserEmail.set(key, row.address || "");
     }
-    const files = await Promise.all(attachments.map(async a=>({id:String(a.id),entryId:String(a.object_id),name:a.name||'',file:await this.prisma.file.findUnique({where:{id:a.file_id}})}))); 
-    const collaborators = thread ? await this.prisma.threadCollaborator.findMany({ where: { thread_id: Number(thread.id) } }) : [];
-    const branch = data?.branch_id ? await this.prisma.branch.findUnique({ where: { id: data.branch_id } }) : null;
-    const threadExtra = parse(thread?.extra);
-    const collaboratorViews = await Promise.all(collaborators.map(async c => {
-      const email = await this.prisma.userEmail.findFirst({ where: { user_id: bi(c.user_id) } });
-      const userRow = email ? await this.prisma.user.findUnique({ where: { id: email.user_id } }) : null;
-      return { name: userRow?.name || email?.address || '', email: email?.address || '', active: Boolean(c.flags & 1), userId: String(c.user_id) };
-    }));
-    const statusName = status?.name || status?.state || 'Open';
-    const rawState = String(status?.state || status?.name || 'open').toLowerCase();
-    const statusState = ['open', 'pending', 'closed'].includes(rawState) ? rawState : 'open';
-    const priorityName = (data?.priority || 'normal').toLowerCase();
-    const calculatedEstDue = Number(row.sla_id) > 0 && sla && (Number(sla.flags) & 1) && Number(sla.grace_period || 0) > 0
-      ? await this.slaSchedule.estimateDueDate({ slaId: row.sla_id, start: row.created, departmentId: row.dept_id })
+    const files = await Promise.all(
+      attachments.map(async (a) => ({
+        id: String(a.id),
+        entryId: String(a.object_id),
+        name: a.name || "",
+        file: await this.prisma.file.findUnique({ where: { id: a.file_id } }),
+      })),
+    );
+    const collaborators = thread
+      ? await this.prisma.threadCollaborator.findMany({
+          where: { thread_id: Number(thread.id) },
+        })
+      : [];
+    const branch = data?.branch_id
+      ? await this.prisma.branch.findUnique({ where: { id: data.branch_id } })
       : null;
+    const threadExtra = parse(thread?.extra);
+    const collaboratorViews = await Promise.all(
+      collaborators.map(async (c) => {
+        const email = await this.prisma.userEmail.findFirst({
+          where: { user_id: bi(c.user_id) },
+        });
+        const userRow = email
+          ? await this.prisma.user.findUnique({ where: { id: email.user_id } })
+          : null;
+        return {
+          name: userRow?.name || email?.address || "",
+          email: email?.address || "",
+          active: Boolean(c.flags & 1),
+          userId: String(c.user_id),
+        };
+      }),
+    );
+    const statusName = status?.name || status?.state || "Open";
+    const rawState = String(
+      status?.state || status?.name || "open",
+    ).toLowerCase();
+    const statusState = ["open", "pending", "closed"].includes(rawState)
+      ? rawState
+      : "open";
+    const priorityName = (data?.priority || "normal").toLowerCase();
+    const calculatedEstDue =
+      Number(row.sla_id) > 0 &&
+      sla &&
+      Number(sla.flags) & 1 &&
+      Number(sla.grace_period || 0) > 0
+        ? await this.slaSchedule.estimateDueDate({
+            slaId: row.sla_id,
+            start: row.sla_start ?? row.created,
+            departmentId: row.dept_id,
+          })
+        : null;
     const estDueAt = calculatedEstDue ?? row.est_duedate ?? null;
-    const dueAt = row.duedate && estDueAt
-      ? (row.duedate.getTime() > estDueAt.getTime() ? row.duedate : estDueAt)
-      : (row.duedate || estDueAt || null);
-    const overdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(dueAt) && dueAt.getTime() <= Date.now());
+    const dueAt =
+      row.duedate && estDueAt
+        ? row.duedate.getTime() > estDueAt.getTime()
+          ? row.duedate
+          : estDueAt
+        : row.duedate || estDueAt || null;
+    const overdue =
+      Boolean(row.isoverdue) ||
+      (statusState !== "closed" &&
+        Boolean(dueAt) &&
+        dueAt.getTime() <= Date.now());
     const accessHash = parse(thread?.extra).accessHash;
     let lockInfo: any = null;
     if (row.lock_id && Number(row.lock_id) > 0) {
-      const lock = await this.prisma.lock.findUnique({ where: { lock_id: Number(row.lock_id) } });
+      const lock = await this.prisma.lock.findUnique({
+        where: { lock_id: Number(row.lock_id) },
+      });
       if (lock && (!lock.expire || lock.expire.getTime() > Date.now())) {
-        const lockStaff = lock.staff_id ? await this.prisma.staff.findUnique({ where: { staff_id: lock.staff_id } }) : null;
-        lockInfo = { lock_id: lock.lock_id, staff_id: lock.staff_id, staff_name: lockStaff ? [lockStaff.firstname, lockStaff.lastname].filter(Boolean).join(' ') : '', expire: lock.expire?.toISOString() };
+        const lockStaff = lock.staff_id
+          ? await this.prisma.staff.findUnique({
+              where: { staff_id: lock.staff_id },
+            })
+          : null;
+        lockInfo = {
+          lock_id: lock.lock_id,
+          staff_id: lock.staff_id,
+          staff_name: lockStaff
+            ? [lockStaff.firstname, lockStaff.lastname]
+                .filter(Boolean)
+                .join(" ")
+            : "",
+          expire: lock.expire?.toISOString(),
+        };
       }
     }
-    const children = await this.prisma.ticket.findMany({ where: { ticket_pid: row.ticket_id }, select: { ticket_id: true } });
+    const children = await this.prisma.ticket.findMany({
+      where: { ticket_pid: row.ticket_id },
+      orderBy: [{ sort: "asc" }, { ticket_id: "asc" }],
+    });
+    const linkedChildren = children.filter(
+      (c) => (Number(c.flags || 0) & TICKET_FLAG_LINKED) !== 0,
+    );
+    const mergedChildren = children.filter(
+      (c) => (Number(c.flags || 0) & TICKET_FLAG_LINKED) === 0,
+    );
+    const parentRow = row.ticket_pid
+      ? await this.prisma.ticket.findUnique({
+          where: { ticket_id: row.ticket_pid },
+        })
+      : null;
+    const [linkedTickets, mergedTickets, parentSummary] = await Promise.all([
+      Promise.all(linkedChildren.map((child) => this.relatedTicketSummary(child))),
+      Promise.all(mergedChildren.map((child) => this.relatedTicketSummary(child))),
+      parentRow ? this.relatedTicketSummary(parentRow) : Promise.resolve(null),
+    ]);
     const parentId = row.ticket_pid ? String(row.ticket_pid) : null;
+    const parentRelation = parentRow
+      ? (Number(row.flags || 0) & TICKET_FLAG_LINKED) !== 0
+        ? "linked"
+        : "merged"
+      : undefined;
+    const linkedTicketIds = linkedChildren.map((c) => String(c.ticket_id));
+    const mergedTicketIds = mergedChildren.map((c) => String(c.ticket_id));
+    const referralEvents = thread
+      ? await this.prisma.threadEvent.findMany({
+          where: {
+            thread_id: thread.id,
+            event_id: THREAD_EVENT_REFERRED,
+            annulled: 0,
+          },
+          orderBy: { timestamp: "desc" },
+        })
+      : [];
+    const referrals = referralEvents
+      .map((event) => {
+        const payload = parse(event.data);
+        return {
+          id: String(event.id),
+          targetType: String(payload.targetType || ""),
+          targetId: String(payload.targetId || ""),
+          targetName: String(payload.targetName || ""),
+          by: event.username || "",
+          at: event.timestamp.toISOString(),
+        };
+      })
+      .filter((r) => r.targetType && r.targetId && r.targetName);
     return {
-      id: String(row.ticket_id), number: row.number || String(row.ticket_id), subject: data?.subject || '(no subject)',
-      requesterName: user?.name || '', requesterEmail: userEmail?.address || '', requesterUserId: String(row.user_id || ''), status: statusState, statusId: status ? String(status.id) : '', statusName,
-      priority: priorityName, department: dept?.name || '', departmentId: String(row.dept_id),
-      topic: topic?.topic || '', topicId: String(row.topic_id), branchId: String(data?.branch_id || ''),
-      branchName: branch?.name || '', assignee: staff ? [staff.firstname, staff.lastname].filter(Boolean).join(' ') : '',
-      assigneeEmail: staff?.email || '', assigneeStaffId: String(row.staff_id || ''),
-      overdue, createdAt: row.created.toISOString(), updatedAt: row.updated.toISOString(),
-      collaborators: collaboratorViews, accessHash, fromEmail: threadExtra.fromEmail || '', collaboratorNotice: threadExtra.collaboratorNotice || 'all',
-      source: row.source || 'WEB', employeeId: data?.employee_id || '',
+      id: String(row.ticket_id),
+      number: row.number || String(row.ticket_id),
+      subject: data?.subject || "(no subject)",
+      requesterName: user?.name || "",
+      requesterEmail: userEmail?.address || "",
+      requesterUserId: String(row.user_id || ""),
+      status: statusState,
+      statusId: status ? String(status.id) : "",
+      statusName,
+      priority: priorityName,
+      department: dept?.name || "",
+      departmentId: String(row.dept_id),
+      topic: topic?.topic || "",
+      topicId: String(row.topic_id),
+      branchId: String(data?.branch_id || ""),
+      branchName: branch?.name || "",
+      assignee: staff
+        ? [staff.firstname, staff.lastname].filter(Boolean).join(" ")
+        : "",
+      assigneeEmail: staff?.email || "",
+      assigneeStaffId: String(row.staff_id || ""),
+      overdue,
+      overdueAt: row.overdue_at ? row.overdue_at.toISOString() : undefined,
+      createdAt: row.created.toISOString(),
+      updatedAt: row.updated.toISOString(),
+      collaborators: collaboratorViews,
+      accessHash,
+      fromEmail: threadExtra.fromEmail || "",
+      collaboratorNotice: threadExtra.collaboratorNotice || "all",
+      source: row.source || "WEB",
+      employeeId: data?.employee_id || "",
+      answered: Boolean(Number(row.isanswered || 0)),
       parentTicketId: parentId || undefined,
-      mergedTicketIds: children.map(c => String(c.ticket_id)),
-      lock: lockInfo, lockedBy: lockInfo?.staff_id ? String(lockInfo.staff_id) : undefined, lockedByName: lockInfo?.staff_name || undefined, lockExpires: lockInfo?.expire,
+      parentTicket: parentSummary
+        ? { ...parentSummary, relation: parentRelation }
+        : undefined,
+      mergedTicketIds,
+      mergedTickets,
+      linkedTicketIds,
+      linkedTickets,
+      referrals,
+      lock: lockInfo,
+      lockedBy: lockInfo?.staff_id ? String(lockInfo.staff_id) : undefined,
+      lockedByName: lockInfo?.staff_name || undefined,
+      lockExpires: lockInfo?.expire,
       dueAt: dueAt ? dueAt.toISOString() : undefined,
       duedate: row.duedate ? row.duedate.toISOString() : undefined,
       estDueAt: estDueAt ? estDueAt.toISOString() : undefined,
-      slaId: String(row.sla_id || 0), slaName: sla?.name || '',
-      messages: entries.map(e => {
-        const attached = files.filter(f => f.entryId === String(e.id));
-        const staffIdNum = Number(e.staff_id || 0);
-        const userIdNum = Number(e.user_id || 0);
-        const authorEmail = staffIdNum > 0
-          ? entryStaffEmail.get(staffIdNum) || ''
-          : userIdNum > 0
-            ? entryUserEmail.get(userIdNum) || ''
-            : '';
-        return { id: String(e.id), author: e.poster, authorEmail, kind: e.type === 'R' ? 'agent' : e.type === 'N' ? 'note' : 'client', internal: e.type === 'N', body: e.body, attachments: attached.map(f => f.name), attachmentFiles: attached.map(f => ({ id: f.id, name: f.name })), recipients: parse(e.recipients).list || [], createdAt: e.created.toISOString() };
-      }),
+      slaStartedAt: (row.sla_start ?? row.created).toISOString(),
+      slaId: String(row.sla_id || 0),
+      slaName: sla?.name || "",
+      messages: (() => {
+        const mapped = entries.map((e) => {
+          const attached = files.filter((f) => f.entryId === String(e.id));
+          const staffIdNum = Number(e.staff_id || 0);
+          const userIdNum = Number(e.user_id || 0);
+          const authorEmail =
+            staffIdNum > 0
+              ? entryStaffEmail.get(staffIdNum) || ""
+              : userIdNum > 0
+                ? entryUserEmail.get(userIdNum) || ""
+                : "";
+          const editorId = e.editor ? String(e.editor) : "";
+          const editorType = e.editor_type || "";
+          const updatedAt = e.updated?.toISOString?.() || e.created.toISOString();
+          const edited = Boolean(
+            editorId &&
+            e.updated &&
+            e.created &&
+            e.updated.getTime() > e.created.getTime(),
+          );
+          const entryExtra = parse(e.extra);
+          const mergeInfo = entryExtra?.merge && typeof entryExtra.merge === "object" ? entryExtra.merge : null;
+          const isMergedChildEntry = (BigInt(e.flags || 0) & THREAD_ENTRY_FLAG_CHILD) !== 0n;
+          const inferredMerged =
+            !mergeInfo &&
+            !isMergedChildEntry &&
+            mergedChildren.length > 0 &&
+            thread?.created &&
+            e.created &&
+            e.created.getTime() < thread.created.getTime();
+          return {
+            id: String(e.id),
+            author: e.poster,
+            authorEmail,
+            kind: e.type === "R" ? "agent" : e.type === "N" ? "note" : "client",
+            type: e.type,
+            internal: e.type === "N",
+            body: e.body,
+            attachments: attached.map((f) => f.name),
+            attachmentFiles: attached.map((f) => ({ id: f.id, name: f.name })),
+            recipients: parse(e.recipients).list || [],
+            createdAt: e.created.toISOString(),
+            updatedAt,
+            editorId,
+            editorType,
+            edited,
+            mergedTicketNumber: mergeInfo?.ticketNumber ? String(mergeInfo.ticketNumber) : undefined,
+            mergedTicketId: mergeInfo?.ticketId ? String(mergeInfo.ticketId) : undefined,
+            mergedFromChild: isMergedChildEntry || Boolean(mergeInfo) || inferredMerged,
+          };
+        });
+        const knownMergedNumbers = new Set(mapped.map((m) => m.mergedTicketNumber).filter(Boolean));
+        const fallbackNumbers = mergedChildren
+          .map((c) => String((c).number || (c).ticket_id || ""))
+          .filter((n) => n && !knownMergedNumbers.has(n));
+        const fallback = fallbackNumbers.length === 1 ? fallbackNumbers[0] : undefined;
+        return mapped.map((m) => {
+          if (m.mergedTicketNumber || !m.mergedFromChild) return m;
+          return { ...m, mergedTicketNumber: fallback || m.mergedTicketNumber };
+        });
+      })(),
     };
   }
 
   async listApi(staffId?: number) {
-    let rows = await this.prisma.ticket.findMany({ orderBy: { updated: 'desc' }, take: 1000 });
-    if (typeof staffId === 'number') {
+    let rows = await this.prisma.ticket.findMany({
+      orderBy: { updated: "desc" },
+      take: 1000,
+    });
+    let notificationTicketIds = new Set<string>();
+    if (typeof staffId === "number") {
+      const notifications = await this.prisma.notification.findMany({
+        where: {
+          recipient_type: "staff",
+          recipient_id: BigInt(staffId),
+          OR: [
+            { ticket_id: { not: null } },
+            { ticket_number: { not: null } },
+          ],
+        },
+        select: { ticket_id: true, ticket_number: true },
+      });
+      notificationTicketIds = new Set(
+        notifications
+          .flatMap((notification) => [
+            notification.ticket_id ? `id:${notification.ticket_id}` : '',
+            notification.ticket_number ? `number:${notification.ticket_number}` : '',
+          ])
+          .filter(Boolean),
+      );
+      const presentIds = new Set(rows.map((row) => `id:${row.ticket_id}`));
+      const missingNotificationIds = [...notificationTicketIds]
+        .filter((key) => key.startsWith('id:') && !presentIds.has(key))
+        .map((key) => BigInt(key.slice(3)));
+      if (missingNotificationIds.length) {
+        const notifiedTickets = await this.prisma.ticket.findMany({
+          where: { ticket_id: { in: missingNotificationIds } },
+        });
+        rows.push(...notifiedTickets);
+      }
       const scope = await this.ticketScope(staffId);
       if (!scope.isSuperadmin) {
-        rows = rows.filter(row => {
+        rows = rows.filter((row) => {
+          if (
+            notificationTicketIds.has(`id:${row.ticket_id}`) ||
+            notificationTicketIds.has(`number:${row.number || ''}`)
+          ) return true;
           if (scope.isAdmin) {
             return scope.deptIds.has(Number(row.dept_id));
           }
-          const mine = Number(row.staff_id) === scope.staffId ||
-            (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
+          const mine =
+            Number(row.staff_id) === scope.staffId ||
+            (Number(row.team_id) !== 0 &&
+              scope.teamIds.has(Number(row.team_id)));
           if (scope.assignedOnly) return mine;
           // Agents see tickets related to them, plus unassigned tickets in their
           // department that they can claim. Tickets outside their jurisdiction
           // (including other departments / unrelated help topics) are hidden.
-          return mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
+          return (
+            mine ||
+            (Number(row.staff_id) === 0 &&
+              scope.deptIds.has(Number(row.dept_id)))
+          );
         });
       }
     }
-    return Promise.all(rows.map(async t => { const v=await this.view(t); const {accessHash,...safe}=v; return safe; }));
+    return Promise.all(
+      rows.map(async (t) => {
+        const v = await this.view(t);
+        const { accessHash, ...safe } = v;
+        return safe;
+      }),
+    );
   }
 
   private async ticketScope(staffId: number) {
-    const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
-    if (!staff || !Number(staff.isactive)) throw new UnauthorizedException('Active staff session required.');
+    const staff = await this.prisma.staff.findUnique({
+      where: { staff_id: staffId },
+    });
+    if (!staff || !Number(staff.isactive))
+      throw new UnauthorizedException("Active staff session required.");
     const isSuperadmin = Boolean(Number(staff.issuperadmin));
     const isAdmin = isSuperadmin || Boolean(Number(staff.isadmin));
-    const deptAccess = await this.prisma.staffDeptAccess.findMany({ where: { staff_id: staffId } });
-    const teamMembers = await this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) } });
+    const deptAccess = await this.prisma.staffDeptAccess.findMany({
+      where: { staff_id: staffId },
+    });
+    const teamMembers = await this.prisma.teamMember.findMany({
+      where: { staff_id: BigInt(staffId) },
+    });
     // Administrators are fixed to the department assigned by the superadmin.
     const deptIds = isAdmin
       ? new Set<number>([Number(staff.dept_id)].filter(Boolean))
-      : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
-    const teamIds = new Set<number>(teamMembers.map(member => Number(member.team_id)));
+      : new Set<number>(
+          [
+            Number(staff.dept_id),
+            ...deptAccess.map((access) => Number(access.dept_id)),
+          ].filter(Boolean),
+        );
+    const teamIds = new Set<number>(
+      teamMembers.map((member) => Number(member.team_id)),
+    );
     // Administrators see every ticket in their department, even when the
     // account has the agent-only assigned-tickets preference set.
-    return { isSuperadmin, isAdmin, deptIds, teamIds, assignedOnly: !isAdmin && Boolean(Number(staff.assigned_only)), staffId };
+    return {
+      isSuperadmin,
+      isAdmin,
+      deptIds,
+      teamIds,
+      assignedOnly: !isAdmin && Boolean(Number(staff.assigned_only)),
+      staffId,
+    };
   }
 
   async assertStaffTicketAccess(number: string, staffId: number) {
     const { row } = await this.get(number);
+    // Merged child tickets follow the parent ticket's department/permissions.
+    const accessRow = await this.effectivePermissionTicket(row);
     const scope = await this.ticketScope(staffId);
-    if (scope.isSuperadmin) return;
+    if (scope.isSuperadmin) return row;
+    // Ticket notifications are addressed to specific staff members. Keep their
+    // links usable even when the ticket is unassigned or outside their normal
+    // queue scope (for example, an overdue notification sent to active staff).
+    const notification = await this.prisma.notification.findFirst({
+      where: {
+        recipient_type: "staff",
+        recipient_id: BigInt(staffId),
+        OR: [
+          { ticket_id: row.ticket_id },
+          ...(row.number ? [{ ticket_number: row.number }] : []),
+          { ticket_id: accessRow.ticket_id },
+          ...(accessRow.number ? [{ ticket_number: accessRow.number }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (notification) return row;
     if (scope.isAdmin) {
-      if (!scope.deptIds.has(Number(row.dept_id))) {
-        throw new ForbiddenException('That ticket is outside your department jurisdiction.');
+      if (!scope.deptIds.has(Number(accessRow.dept_id))) {
+        throw new ForbiddenException(
+          "That ticket is outside your department jurisdiction.",
+        );
       }
       return row;
     }
-    const mine = Number(row.staff_id) === scope.staffId || (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
+    const mine =
+      Number(accessRow.staff_id) === scope.staffId ||
+      (Number(accessRow.team_id) !== 0 && scope.teamIds.has(Number(accessRow.team_id)));
     const allowed = scope.assignedOnly
       ? mine
-      : mine || (Number(row.staff_id) === 0 && scope.deptIds.has(Number(row.dept_id)));
-    if (!allowed) throw new ForbiddenException('That ticket is outside your department jurisdiction.');
+      : mine ||
+        (Number(accessRow.staff_id) === 0 && scope.deptIds.has(Number(accessRow.dept_id)));
+    if (!allowed)
+      throw new ForbiddenException(
+        "That ticket is outside your department jurisdiction.",
+      );
+    return row;
+  }
+
+  private async ticketActor(staffId: number): Promise<TicketActor> {
+    return loadTicketActor(this.prisma, staffId);
+  }
+
+  private async assertStaffTicketPermission(
+    number: string,
+    staffId: number,
+    permission: TicketPermission,
+    action: string,
+  ) {
+    // Role/permission is checked before the action is carried out.
+    const actor = await this.ticketActor(staffId);
+    const row = await this.assertStaffTicketAccess(number, staffId);
+    const effective = await this.effectivePermissionTicket(row);
+    assertTicketPermission(actor, effective, permission, action);
+    return { row, actor, effective };
+  }
+
+  private async effectivePermissionTicket(row: any) {
+    // Merged child tickets inherit permissions from their parent ticket.
+    if (row?.ticket_pid && (Number(row.flags || 0) & TICKET_FLAG_LINKED) === 0) {
+      const parent = await this.prisma.ticket.findUnique({
+        where: { ticket_id: row.ticket_pid },
+      });
+      if (parent) return parent;
+    }
     return row;
   }
 
   async queueDefinitions() {
-    const [queues, columns, sorts, links, sortLinks, saved] = await Promise.all([
-      this.prisma.queue.findMany({ orderBy: [{ sort: 'asc' }, { title: 'asc' }] }),
-      this.prisma.queueColumn.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
-      this.prisma.queueSort.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
-      this.prisma.queueColumns.findMany({ orderBy: [{ queue_id: 'asc' }, { sort: 'asc' }] }),
-      this.prisma.queueSorts.findMany({ orderBy: [{ queue_id: 'asc' }, { sort: 'asc' }] }),
-      this.prisma.config.findMany({ where: { namespace: 'react_app_state', key: 'queues' } }),
-    ]);
+    const [queues, columns, sorts, links, sortLinks, saved] = await Promise.all(
+      [
+        this.prisma.queue.findMany({
+          orderBy: [{ sort: "asc" }, { title: "asc" }],
+        }),
+        this.prisma.queueColumn.findMany({
+          orderBy: [{ sort: "asc" }, { id: "asc" }],
+        }),
+        this.prisma.queueSort.findMany({
+          orderBy: [{ sort: "asc" }, { id: "asc" }],
+        }),
+        this.prisma.queueColumns.findMany({
+          orderBy: [{ queue_id: "asc" }, { sort: "asc" }],
+        }),
+        this.prisma.queueSorts.findMany({
+          orderBy: [{ queue_id: "asc" }, { sort: "asc" }],
+        }),
+        this.prisma.config.findMany({
+          where: { namespace: "react_app_state", key: "queues" },
+        }),
+      ],
+    );
     let custom: any[] = [];
-    try { custom = JSON.parse(saved[0]?.value || '[]'); } catch { /* Ignore malformed optional app queue settings. */ }
-    const builtinQueues = BUILTIN_TICKET_QUEUES.map(queue => ({
+    try {
+      custom = JSON.parse(saved[0]?.value || "[]");
+    } catch {
+      /* Ignore malformed optional app queue settings. */
+    }
+    const builtinQueues = BUILTIN_TICKET_QUEUES.map((queue) => ({
       id: queue.id,
       title: queue.title,
       parentId: queue.parentId,
@@ -239,46 +745,155 @@ export class TicketsService {
       root: queue.root,
       sort: queue.sort,
       flags: queue.flags,
-      staffId: '0',
+      staffId: "0",
       builtin: true,
-      columns: queue.columns.map((column, index) => ({ id: `${queue.id}-${column.path}`, heading: column.label, field: column.path, width: String(column.width || ''), sort: index + 1 })),
-      sorting: [{ id: `${queue.id}-sort`, name: queue.sortBy.field, field: queue.sortBy.field, sort: 0, direction: queue.sortBy.direction }],
+      columns: queue.columns.map((column, index) => ({
+        id: `${queue.id}-${column.path}`,
+        heading: column.label,
+        field: column.path,
+        width: String(column.width || ""),
+        sort: index + 1,
+      })),
+      sorting: [
+        {
+          id: `${queue.id}-sort`,
+          name: queue.sortBy.field,
+          field: queue.sortBy.field,
+          sort: 0,
+          direction: queue.sortBy.direction,
+        },
+      ],
     }));
     return {
       queues: [
         ...builtinQueues,
-        ...queues.map(queue => ({ id: String(queue.id), title: queue.title || 'Untitled queue', parentId: String(queue.parent_id || ''), filter: queue.filter || '', root: queue.root || '', sort: Number(queue.sort), flags: Number(queue.flags || 0), staffId: String(queue.staff_id || 0), columns: links.filter(link => link.queue_id === queue.id).map(link => { const column = columns.find(item => item.id === link.column_id); return column && { id: String(column.id), heading: column.heading || column.name || '', field: column.name || '', width: column.width || '', sort: Number(link.sort) }; }).filter(Boolean), sorting: sortLinks.filter(link => link.queue_id === queue.id).map(link => { const sort = sorts.find(item => item.id === link.sort_id); return sort && { id: String(sort.id), name: sort.name || '', field: sort.field || '', sort: Number(link.sort) }; }).filter(Boolean) })),
+        ...queues.map((queue) => ({
+          id: String(queue.id),
+          title: queue.title || "Untitled queue",
+          parentId: String(queue.parent_id || ""),
+          filter: queue.filter || "",
+          root: queue.root || "",
+          sort: Number(queue.sort),
+          flags: Number(queue.flags || 0),
+          staffId: String(queue.staff_id || 0),
+          columns: links
+            .filter((link) => link.queue_id === queue.id)
+            .map((link) => {
+              const column = columns.find((item) => item.id === link.column_id);
+              return (
+                column && {
+                  id: String(column.id),
+                  heading: column.heading || column.name || "",
+                  field: column.name || "",
+                  width: column.width || "",
+                  sort: Number(link.sort),
+                }
+              );
+            })
+            .filter(Boolean),
+          sorting: sortLinks
+            .filter((link) => link.queue_id === queue.id)
+            .map((link) => {
+              const sort = sorts.find((item) => item.id === link.sort_id);
+              return (
+                sort && {
+                  id: String(sort.id),
+                  name: sort.name || "",
+                  field: sort.field || "",
+                  sort: Number(link.sort),
+                }
+              );
+            })
+            .filter(Boolean),
+        })),
       ],
       customQueues: Array.isArray(custom) ? custom : [],
     };
   }
 
   async advancedSearch(input: any) {
-    const q = String(input.q || '').trim();
-    const filters = input.filters && typeof input.filters === 'object' ? input.filters : {};
-    const rows = await this.prisma.ticket.findMany({ orderBy: { updated: 'desc' } });
+    const q = String(input.q || "").trim();
+    const filters =
+      input.filters && typeof input.filters === "object" ? input.filters : {};
+    const rows = await this.prisma.ticket.findMany({
+      orderBy: { updated: "desc" },
+    });
     const matched: any[] = [];
     const keyword = q.toLocaleLowerCase();
     const entriesCache = new Map<string, string>();
     for (const row of rows) {
       const v = await this.view(row);
-      const values: Record<string, string> = { number: v.number, subject: v.subject, status: v.status, priority: v.priority, department: v.department, topic: v.topic, requester: v.requesterName, email: v.requesterEmail, assignee: v.assignee || '', source: String((row as any).source || ''), created: v.createdAt.slice(0,10), updated: v.updatedAt.slice(0,10) };
-      let ok = !keyword || Object.values(values).some(x => x.toLocaleLowerCase().includes(keyword));
+      const values: Record<string, string> = {
+        number: v.number,
+        subject: v.subject,
+        status: v.status,
+        priority: v.priority,
+        department: v.department,
+        topic: v.topic,
+        requester: v.requesterName,
+        email: v.requesterEmail,
+        assignee: v.assignee || "",
+        source: String((row as any).source || ""),
+        created: v.createdAt.slice(0, 10),
+        updated: v.updatedAt.slice(0, 10),
+      };
+      let ok =
+        !keyword ||
+        Object.values(values).some((x) =>
+          x.toLocaleLowerCase().includes(keyword),
+        );
       if (keyword && !ok) {
-        const thread = await this.prisma.thread.findUnique({ where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } } });
+        const thread = await this.prisma.thread.findUnique({
+          where: {
+            object_id_object_type: {
+              object_id: row.ticket_id,
+              object_type: "T",
+            },
+          },
+        });
         if (thread) {
           let content = entriesCache.get(String(row.ticket_id));
-          if (content === undefined) { content = (await this.prisma.threadEntry.findMany({ where: { thread_id: thread.id }, select: { body: true, title: true } })).map(e => `${e.title || ''} ${e.body}`).join(' ').toLocaleLowerCase(); entriesCache.set(String(row.ticket_id), content); }
+          if (content === undefined) {
+            content = (
+              await this.prisma.threadEntry.findMany({
+                where: { thread_id: thread.id },
+                select: { body: true, title: true },
+              })
+            )
+              .map((e) => `${e.title || ""} ${e.body}`)
+              .join(" ")
+              .toLocaleLowerCase();
+            entriesCache.set(String(row.ticket_id), content);
+          }
           ok = content.includes(keyword);
         }
       }
       for (const [field, expected] of Object.entries(filters)) {
-        if (expected === '' || expected == null) continue;
+        if (expected === "" || expected == null) continue;
         const actual = values[field];
-        if (['createdFrom','createdTo','updatedFrom','updatedTo'].includes(field)) {
-          const dateField = field.startsWith('created') ? 'created' : 'updated';
-          if (field.endsWith('From') ? values[dateField] < String(expected) : values[dateField] > String(expected)) { ok = false; break; }
-        } else if (actual == null || !actual.toLocaleLowerCase().includes(String(expected).toLocaleLowerCase())) { ok = false; break; }
+        if (
+          ["createdFrom", "createdTo", "updatedFrom", "updatedTo"].includes(
+            field,
+          )
+        ) {
+          const dateField = field.startsWith("created") ? "created" : "updated";
+          if (
+            field.endsWith("From")
+              ? values[dateField] < String(expected)
+              : values[dateField] > String(expected)
+          ) {
+            ok = false;
+            break;
+          }
+        } else if (
+          actual == null ||
+          !actual
+            .toLocaleLowerCase()
+            .includes(String(expected).toLocaleLowerCase())
+        ) {
+          ok = false;
+          break;
+        }
       }
       if (ok) matched.push(v);
     }
@@ -286,23 +901,57 @@ export class TicketsService {
   }
 
   async listForClient(email: string, userId?: string) {
-    const addresses = await this.prisma.userEmail.findMany({ where: { user_id: userId ? bi(userId) : undefined } });
-    const threadIds = await this.prisma.threadCollaborator.findMany({ where: { user_id: { in: addresses.map(a => Number(a.user_id)) }, flags: { not: 0 } } });
-    const thread = await this.prisma.thread.findMany({ where: { id: { in: threadIds.map(c => bi(c.thread_id)) }, object_type: 'T' } });
-    const rows = await this.prisma.ticket.findMany({ where: { OR: [{ user_id: userId ? bi(userId) : undefined }, { user_email_id: { in: addresses.map(a => a.id) } }, { ticket_id: { in: thread.map(t => t.object_id) } }] }, orderBy: { updated: 'desc' }, take: 500 });
-    return Promise.all(rows.map(async t => { const v=await this.view(t); const {accessHash,requesterEmail,...safe}=v; return safe; }));
+    const addresses = await this.prisma.userEmail.findMany({
+      where: { user_id: userId ? bi(userId) : undefined },
+    });
+    const threadIds = await this.prisma.threadCollaborator.findMany({
+      where: {
+        user_id: { in: addresses.map((a) => Number(a.user_id)) },
+        flags: { not: 0 },
+      },
+    });
+    const thread = await this.prisma.thread.findMany({
+      where: {
+        id: { in: threadIds.map((c) => bi(c.thread_id)) },
+        object_type: "T",
+      },
+    });
+    const rows = await this.prisma.ticket.findMany({
+      where: {
+        OR: [
+          { user_id: userId ? bi(userId) : undefined },
+          { user_email_id: { in: addresses.map((a) => a.id) } },
+          { ticket_id: { in: thread.map((t) => t.object_id) } },
+        ],
+      },
+      orderBy: { updated: "desc" },
+      take: 500,
+    });
+    return Promise.all(
+      rows.map(async (t) => {
+        const v = await this.view(t);
+        const { accessHash, requesterEmail, ...safe } = v;
+        return safe;
+      }),
+    );
   }
 
   async getForClient(ticketNumber: string, userId: string) {
     const { row, view } = await this.get(ticketNumber);
     // Verify the authenticated client owns or collaborates on this ticket
-    const userEmails = await this.prisma.userEmail.findMany({ where: { user_id: bi(userId) } });
-    const emailAddresses = userEmails.map(e => e.address.toLowerCase());
-    const isRequester = emailAddresses.includes(view.requesterEmail.toLowerCase());
+    const userEmails = await this.prisma.userEmail.findMany({
+      where: { user_id: bi(userId) },
+    });
+    const emailAddresses = userEmails.map((e) => e.address.toLowerCase());
+    const isRequester = emailAddresses.includes(
+      view.requesterEmail.toLowerCase(),
+    );
     let isCollaborator = false;
     if (!isRequester) {
       const thread = await this.prisma.thread.findUnique({
-        where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } },
+        where: {
+          object_id_object_type: { object_id: row.ticket_id, object_type: "T" },
+        },
       });
       if (thread) {
         const collaborators = await this.prisma.threadCollaborator.findMany({
@@ -312,55 +961,110 @@ export class TicketsService {
       }
     }
     if (!isRequester && !isCollaborator) {
-      throw new UnauthorizedException('You do not have access to this ticket.');
+      throw new UnauthorizedException("You do not have access to this ticket.");
     }
     const { accessHash, requesterEmail, ...safe } = view;
     return {
       ticket: safe,
-      messages: safe.messages.filter(m => !m.internal).map(m => ({ ...m, ticketNumber: safe.number })),
+      messages: safe.messages
+        .filter((m) => !m.internal)
+        .map((m) => ({ ...m, ticketNumber: safe.number })),
     };
   }
 
-  async getAttachment(number:string, attachmentId:string, includeInternal = false) {
-    const {row}=await this.get(number); const thread=await this.threadFor(row.ticket_id); const entries=await this.prisma.threadEntry.findMany({where:{thread_id:thread.id,...(includeInternal?{}:{type:{not:'N'}})},select:{id:true}}); const scope={object_id:{in:entries.map(e=>e.id)},type:'H' as const}; const attachment=attachmentId.startsWith('name:')?await this.prisma.attachment.findFirst({where:{...scope,name:attachmentId.slice(5)}}):await this.prisma.attachment.findFirst({where:{...scope,id:bi(attachmentId)}}); if(!attachment) throw new NotFoundException('Attachment not found.'); const file=await this.prisma.file.findUnique({where:{id:attachment.file_id}}); if(!file) throw new NotFoundException('Attachment not found.'); const chunks=await this.prisma.fileChunk.findMany({where:{file_id:file.id},orderBy:{chunk_id:'asc'}}); return {name:attachment.name||file.name,type:file.type||'application/octet-stream',data:Buffer.concat(chunks.map(chunk=>Buffer.from(chunk.filedata)))};
+  async getAttachment(
+    number: string,
+    attachmentId: string,
+    includeInternal = false,
+  ) {
+    const { row } = await this.get(number);
+    const thread = await this.threadFor(row.ticket_id);
+    const entries = await this.prisma.threadEntry.findMany({
+      where: {
+        thread_id: thread.id,
+        ...(includeInternal ? {} : { type: { not: "N" } }),
+      },
+      select: { id: true },
+    });
+    const scope = {
+      object_id: { in: entries.map((e) => e.id) },
+      type: "H" as const,
+    };
+    const attachment = attachmentId.startsWith("name:")
+      ? await this.prisma.attachment.findFirst({
+          where: { ...scope, name: attachmentId.slice(5) },
+        })
+      : await this.prisma.attachment.findFirst({
+          where: { ...scope, id: bi(attachmentId) },
+        });
+    if (!attachment) throw new NotFoundException("Attachment not found.");
+    const file = await this.prisma.file.findUnique({
+      where: { id: attachment.file_id },
+    });
+    if (!file) throw new NotFoundException("Attachment not found.");
+    const chunks = await this.prisma.fileChunk.findMany({
+      where: { file_id: file.id },
+      orderBy: { chunk_id: "asc" },
+    });
+    return {
+      name: attachment.name || file.name,
+      type: file.type || "application/octet-stream",
+      data: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.filedata))),
+    };
   }
 
   async get(number: string) {
-    const row = await this.prisma.ticket.findFirst({ where: { OR: [{ number }, ...( /^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : [])] } });
-    if (!row) throw new NotFoundException('Ticket not found.');
+    const row = await this.prisma.ticket.findFirst({
+      where: {
+        OR: [
+          { number },
+          ...(/^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : []),
+        ],
+      },
+    });
+    if (!row) throw new NotFoundException("Ticket not found.");
     return { row, view: await this.view(row) };
   }
 
   private async threadFor(ticketId: bigint) {
-    return this.prisma.thread.upsert({ where: { object_id_object_type: { object_id: ticketId, object_type: 'T' } }, create: { object_id: ticketId, object_type: 'T', created: new Date() }, update: {} });
+    return this.prisma.thread.upsert({
+      where: {
+        object_id_object_type: { object_id: ticketId, object_type: "T" },
+      },
+      create: { object_id: ticketId, object_type: "T", created: new Date() },
+      update: {},
+    });
   }
 
   private async ensureReopenedStatus() {
     const existing = await this.prisma.ticketStatus.findFirst({
-      where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+      where: { name: { equals: "Reopened", mode: "insensitive" } },
     });
     if (existing) return existing;
     const last = await this.prisma.ticketStatus.findFirst({
-      orderBy: [{ sort: 'desc' }, { id: 'desc' }],
+      orderBy: [{ sort: "desc" }, { id: "desc" }],
       select: { sort: true },
     });
     const now = new Date();
     try {
       return await this.prisma.ticketStatus.create({
         data: {
-          name: 'Reopened',
-          state: 'open',
+          name: "Reopened",
+          state: "open",
           mode: 3,
           flags: 0,
           sort: BigInt(Number(last?.sort || 0) + 1),
-          properties: JSON.stringify({ reopenable: true, description: 'Reopened tickets.' }),
+          properties: JSON.stringify({
+            reopenable: true,
+            description: "Reopened tickets.",
+          }),
           created: now,
           updated: now,
         },
       });
     } catch {
       return this.prisma.ticketStatus.findFirst({
-        where: { name: { equals: 'Reopened', mode: 'insensitive' } },
+        where: { name: { equals: "Reopened", mode: "insensitive" } },
       });
     }
   }
@@ -369,26 +1073,26 @@ export class TicketsService {
     const existing = await this.prisma.ticketStatus.findFirst({
       where: {
         OR: [
-          { name: { equals: 'Pending', mode: 'insensitive' } },
-          { state: { equals: 'pending', mode: 'insensitive' } },
+          { name: { equals: "Pending", mode: "insensitive" } },
+          { state: { equals: "pending", mode: "insensitive" } },
         ],
       },
     });
     if (existing) return existing;
     const last = await this.prisma.ticketStatus.findFirst({
-      orderBy: [{ sort: 'desc' }, { id: 'desc' }],
+      orderBy: [{ sort: "desc" }, { id: "desc" }],
       select: { sort: true },
     });
     const now = new Date();
     try {
       return await this.prisma.ticketStatus.create({
         data: {
-          name: 'Pending',
-          state: 'pending',
+          name: "Pending",
+          state: "pending",
           mode: 3,
           flags: 0,
           sort: BigInt(Number(last?.sort || 0) + 1),
-          properties: JSON.stringify({ description: 'Pending tickets.' }),
+          properties: JSON.stringify({ description: "Pending tickets." }),
           created: now,
           updated: now,
         },
@@ -397,8 +1101,8 @@ export class TicketsService {
       return this.prisma.ticketStatus.findFirst({
         where: {
           OR: [
-            { name: { equals: 'Pending', mode: 'insensitive' } },
-            { state: { equals: 'pending', mode: 'insensitive' } },
+            { name: { equals: "Pending", mode: "insensitive" } },
+            { state: { equals: "pending", mode: "insensitive" } },
           ],
         },
       });
@@ -406,132 +1110,1141 @@ export class TicketsService {
   }
 
   private async resolveStatus(statusId: unknown, statusValue: unknown) {
-    const rawId = statusId !== undefined && statusId !== null ? String(statusId) : '';
-    const value = String(statusValue ?? '').trim();
+    const rawId =
+      statusId !== undefined && statusId !== null ? String(statusId) : "";
+    const value = String(statusValue ?? "").trim();
     if (rawId && /^\d+$/.test(rawId)) {
-      const status = await this.prisma.ticketStatus.findUnique({ where: { id: BigInt(rawId) } });
-      if (!status) throw new BadRequestException('Choose a valid ticket status.');
+      const status = await this.prisma.ticketStatus.findUnique({
+        where: { id: BigInt(rawId) },
+      });
+      if (!status)
+        throw new BadRequestException("Choose a valid ticket status.");
       return status;
     }
-    if (!value) throw new BadRequestException('Choose a valid ticket status.');
-    const byName = await this.prisma.ticketStatus.findFirst({ where: { name: { equals: value, mode: 'insensitive' } } });
+    if (!value) throw new BadRequestException("Choose a valid ticket status.");
+    const byName = await this.prisma.ticketStatus.findFirst({
+      where: { name: { equals: value, mode: "insensitive" } },
+    });
     if (byName) return byName;
-    if (value.toLowerCase() === 'reopened' || value.toLowerCase() === 'reopen') {
+    if (
+      value.toLowerCase() === "reopened" ||
+      value.toLowerCase() === "reopen"
+    ) {
       const reopened = await this.ensureReopenedStatus();
       if (reopened) return reopened;
     }
-    if (value.toLowerCase() === 'pending') {
+    if (value.toLowerCase() === "pending") {
       const pending = await this.ensurePendingStatus();
       if (pending) return pending;
     }
-    const byState = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: value, mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
-    if (!byState) throw new BadRequestException('Choose a valid ticket status.');
+    const byState = await this.prisma.ticketStatus.findFirst({
+      where: { state: { equals: value, mode: "insensitive" } },
+      orderBy: [{ sort: "asc" }, { id: "asc" }],
+    });
+    if (!byState)
+      throw new BadRequestException("Choose a valid ticket status.");
     return byState;
   }
 
   async getForStaff(number: string, staffId?: number) {
-    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
+    if (typeof staffId === "number")
+      await this.assertStaffTicketAccess(number, staffId);
     const { view } = await this.get(number);
     const { accessHash: _accessHash, ...ticket } = view;
-    return { ticket, messages: ticket.messages.map(message => ({ ...message, ticketNumber: ticket.number })) };
+    return {
+      ticket,
+      messages: ticket.messages.map((message) => ({
+        ...message,
+        ticketNumber: ticket.number,
+      })),
+    };
   }
 
-  async merge(primaryNumber: string, secondaryNumber: string, staffId: number, staffName: string) {
-    await this.assertStaffTicketAccess(primaryNumber, staffId);
-    await this.assertStaffTicketAccess(secondaryNumber, staffId);
+  async merge(
+    primaryNumber: string,
+    secondaryInput: string | string[],
+    staffId: number,
+    staffName: string,
+    options: {
+      participants?: "all" | "user";
+      mergeType?: "combine" | "separate" | "0" | "1";
+      deleteChild?: boolean;
+      moveTasks?: boolean;
+      childStatusId?: string;
+      parentStatusId?: string;
+    } = {},
+  ) {
+    // Role/permission is checked first for every action.
+    const actor = await this.ticketActor(staffId);
+    const { row: primary } = await this.get(primaryNumber);
+    const primaryEffective = await this.effectivePermissionTicket(primary);
+    assertTicketPermission(actor, primaryEffective, "ticket.merge", "merge tickets");
+
+    const secondaryNumbers = (Array.isArray(secondaryInput) ? secondaryInput : [secondaryInput])
+      .flatMap((value) => String(value || "").split(/[,\s]+/))
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (!secondaryNumbers.length) {
+      throw new BadRequestException("Select a ticket number to merge.");
+    }
+
+    const participants = options.participants === "user" ? "user" : "all";
+    const mergeTypeRaw = String(options.mergeType ?? "combine").toLowerCase();
+    const mergeType = mergeTypeRaw === "1" || mergeTypeRaw === "separate" ? "separate" : "combine";
+    const deleteChild = Boolean(options.deleteChild);
+    const moveTasks = Boolean(options.moveTasks || deleteChild);
+
+    if ((Number(primary.flags || 0) & TICKET_FLAG_LINKED) === 0 && primary.ticket_pid) {
+      throw new ConflictException(
+        "Ticket #" + primary.number + " is a merged child and cannot receive another merge.",
+      );
+    }
+    if ((Number(primary.flags || 0) & TICKET_FLAG_LINKED) !== 0 && primary.ticket_pid) {
+      throw new ConflictException("A linked ticket cannot be the merge parent. Unlink it first.");
+    }
+
+    const children: any[] = [];
+    const seen = new Set<string>([String(primary.ticket_id)]);
+    for (const secondaryNumber of secondaryNumbers) {
+      const { row: secondary } = await this.get(secondaryNumber);
+      const secondaryEffective = await this.effectivePermissionTicket(secondary);
+      assertTicketPermission(actor, secondaryEffective, "ticket.merge", "merge tickets");
+      if (deleteChild) {
+        assertTicketPermission(actor, secondaryEffective, "ticket.delete", "delete merged child tickets");
+      }
+      if (seen.has(String(secondary.ticket_id))) {
+        throw new BadRequestException("Select a different ticket number to merge.");
+      }
+      seen.add(String(secondary.ticket_id));
+      if (secondary.ticket_pid) {
+        throw new ConflictException(
+          "Ticket #" + secondary.number + " is already linked or merged into another ticket.",
+        );
+      }
+      if ((Number(secondary.flags || 0) & TICKET_FLAG_PARENT) !== 0) {
+        const childCount = await this.prisma.ticket.count({ where: { ticket_pid: secondary.ticket_id } });
+        if (childCount) {
+          throw new ConflictException(
+            "Unmerge or unlink the child tickets of #" + secondary.number + " first.",
+          );
+        }
+      }
+      children.push(secondary);
+    }
+
+    const now = new Date();
+    const closed = await this.prisma.ticketStatus.findFirst({
+      where: { state: { equals: "closed", mode: "insensitive" } },
+      orderBy: [{ sort: "asc" }, { id: "asc" }],
+    });
+    const primaryThread = await this.threadFor(primary.ticket_id);
+    const primaryUserEmail = primary.user_email_id
+      ? await this.prisma.userEmail.findUnique({ where: { id: primary.user_email_id } })
+      : null;
+    const primaryUserId = Number(primary.user_id || 0);
+
+    const mergedChildren: any[] = [];
+    for (const secondary of children) {
+      await this.prisma.$transaction(async (tx) => {
+        const secondaryThread = await tx.thread.findUnique({
+          where: {
+            object_id_object_type: {
+              object_id: secondary.ticket_id,
+              object_type: "T",
+            },
+          },
+        });
+
+        const movedTaskIds = moveTasks
+          ? (await tx.task.findMany({ where: { object_id: secondary.ticket_id, object_type: "T" }, select: { id: true } })).map((t) => String(t.id))
+          : [];
+
+        if (secondaryThread) {
+          const entries = await tx.threadEntry.findMany({
+            where: { thread_id: secondaryThread.id },
+            select: { id: true, extra: true, flags: true },
+          });
+          const movedEntryIds = entries.map((e) => String(e.id));
+          const movedEventIds = (await tx.threadEvent.findMany({ where: { thread_id: secondaryThread.id }, select: { id: true } })).map((e) => String(e.id));
+
+          // Snapshot for unmerge/undo.
+          const threadExtra = parse(secondaryThread.extra);
+          threadExtra.mergeSnapshot = {
+            parentTicketId: String(primary.ticket_id),
+            parentTicketNumber: String(primary.number || primary.ticket_id),
+            childTicketId: String(secondary.ticket_id),
+            childTicketNumber: String(secondary.number || secondary.ticket_id),
+            mergeType,
+            participants,
+            moveTasks,
+            deleteChild,
+            movedTaskIds,
+            movedEntryIds,
+            movedEventIds,
+            childThreadId: String(secondaryThread.id),
+            parentThreadId: String(primaryThread.id),
+            previous: {
+              status_id: String(secondary.status_id || 0),
+              closed: secondary.closed ? secondary.closed.toISOString() : null,
+              isoverdue: Number(secondary.isoverdue || 0),
+              overdue_at: secondary.overdue_at ? secondary.overdue_at.toISOString() : null,
+              flags: String(secondary.flags || 0),
+              duedate: secondary.duedate ? secondary.duedate.toISOString() : null,
+              est_duedate: secondary.est_duedate ? secondary.est_duedate.toISOString() : null,
+            },
+            mergedAt: now.toISOString(),
+          };
+          threadExtra.mergedInto = {
+            ticketId: String(primary.ticket_id),
+            ticketNumber: String(primary.number || primary.ticket_id),
+            type: mergeType,
+          };
+          await tx.thread.update({ where: { id: secondaryThread.id }, data: { extra: JSON.stringify(threadExtra) } });
+
+          for (const entry of entries) {
+            const extra = parse(entry.extra);
+            extra.merge = {
+              ticketId: String(secondary.ticket_id),
+              ticketNumber: String(secondary.number || secondary.ticket_id),
+              parentTicketId: String(primary.ticket_id),
+              parentTicketNumber: String(primary.number || primary.ticket_id),
+              type: mergeType,
+            };
+            await tx.threadEntry.update({
+              where: { id: entry.id },
+              data: {
+                thread_id: primaryThread.id,
+                flags: BigInt(entry.flags || 0) | THREAD_ENTRY_FLAG_CHILD,
+                extra: JSON.stringify(extra),
+              },
+            });
+          }
+          await tx.threadEvent.updateMany({
+            where: { thread_id: secondaryThread.id },
+            data: { thread_id: primaryThread.id },
+          });
+
+          // Copy collaborators to parent (osTicket: user + optionally collaborators).
+          const secondaryCollaborators = await tx.threadCollaborator.findMany({
+            where: { thread_id: Number(secondaryThread.id) },
+          });
+          const toCopy = [...secondaryCollaborators];
+          if (Number(secondary.user_id || 0) > 0) {
+            toCopy.push({
+              id: 0,
+              flags: 1,
+              thread_id: Number(secondaryThread.id),
+              user_id: Number(secondary.user_id),
+              role: "M",
+              created: now,
+              updated: now,
+            } as any);
+          }
+          for (const collaborator of toCopy) {
+            if (participants !== "all" && Number(collaborator.user_id) !== Number(secondary.user_id || 0)) {
+              // "User only" keeps only ticket owner.
+              if (Number(collaborator.user_id) !== Number(secondary.user_id || 0)) continue;
+            }
+            if (!collaborator.user_id) continue;
+            if (Number(collaborator.user_id) === primaryUserId) continue;
+            const collabEmail = await tx.userEmail.findFirst({ where: { user_id: BigInt(collaborator.user_id) } });
+            if (primaryUserEmail?.address && collabEmail?.address && primaryUserEmail.address.toLowerCase() === collabEmail.address.toLowerCase()) {
+              continue;
+            }
+            const existing = await tx.threadCollaborator.findFirst({
+              where: {
+                thread_id: Number(primaryThread.id),
+                user_id: collaborator.user_id,
+              },
+            });
+            if (!existing) {
+              await tx.threadCollaborator.create({
+                data: {
+                  thread_id: Number(primaryThread.id),
+                  user_id: collaborator.user_id,
+                  flags: Number(collaborator.flags || 1) || 1,
+                  role: collaborator.role || "M",
+                  created: collaborator.created || now,
+                  updated: now,
+                },
+              });
+            }
+          }
+        }
+
+        // Move child tasks to parent when requested.
+        if (moveTasks && movedTaskIds.length) {
+          await tx.task.updateMany({
+            where: { id: { in: movedTaskIds.map((id) => BigInt(id)) } },
+            data: { object_id: primary.ticket_id, updated: now },
+          });
+        }
+
+        const mergeFlag = mergeType === "separate" ? TICKET_FLAG_SEPARATE_THREADS : TICKET_FLAG_COMBINE_THREADS;
+        const childFlags =
+          (BigInt(Number(secondary.flags || 0)) & ~BigInt(TICKET_FLAG_LINKED | TICKET_FLAG_PARENT | TICKET_FLAG_COMBINE_THREADS | TICKET_FLAG_SEPARATE_THREADS)) |
+          BigInt(mergeFlag);
+        const parentFlags =
+          (BigInt(Number(primary.flags || 0)) & ~BigInt(TICKET_FLAG_LINKED)) |
+          BigInt(TICKET_FLAG_PARENT | mergeFlag);
+
+        await tx.ticket.update({
+          where: { ticket_id: secondary.ticket_id },
+          data: {
+            ticket_pid: primary.ticket_id,
+            flags: childFlags,
+            ...(closed ? { status_id: closed.id } : {}),
+            closed: now,
+            isoverdue: 0,
+            overdue_at: null,
+            updated: now,
+          },
+        });
+        await tx.ticket.update({
+          where: { ticket_id: primary.ticket_id },
+          data: { flags: parentFlags, updated: now },
+        });
+
+        const dataForParent = JSON.stringify({
+          ticket: "Ticket #" + (secondary.number || secondary.ticket_id),
+          id: String(secondary.ticket_id),
+          type: mergeType,
+        });
+        const dataForChild = JSON.stringify({
+          ticket: "Ticket #" + (primary.number || primary.ticket_id),
+          id: String(primary.ticket_id),
+          type: mergeType,
+        });
+
+        await tx.threadEvent.create({
+          data: {
+            thread_id: primaryThread.id,
+            thread_type: "T",
+            event_id: THREAD_EVENT_MERGED,
+            staff_id: BigInt(staffId || 0),
+            team_id: primary.team_id,
+            dept_id: primary.dept_id,
+            topic_id: primary.topic_id,
+            username: staffName || actor.name || "SYSTEM",
+            uid: BigInt(staffId || 0),
+            uid_type: "S",
+            data: dataForParent.slice(0, 1024),
+            timestamp: now,
+          },
+        });
+        if (secondaryThread) {
+          await tx.threadEvent.create({
+            data: {
+              thread_id: secondaryThread.id,
+              thread_type: "T",
+              event_id: THREAD_EVENT_MERGED,
+              staff_id: BigInt(staffId || 0),
+              team_id: secondary.team_id,
+              dept_id: secondary.dept_id,
+              topic_id: secondary.topic_id,
+              username: staffName || actor.name || "SYSTEM",
+              uid: BigInt(staffId || 0),
+              uid_type: "S",
+              data: dataForChild.slice(0, 1024),
+              timestamp: now,
+            },
+          });
+        }
+
+        // Cross-department merge: refer parent to child department (no ticket.refer permission required).
+        if (Number(primary.dept_id || 0) !== Number(secondary.dept_id || 0) && Number(secondary.dept_id || 0) > 0) {
+          const dept = await tx.department.findUnique({ where: { id: secondary.dept_id } });
+          const deptName = dept?.name || `Department #${String(secondary.dept_id)}`;
+          const referralData = JSON.stringify({
+            targetType: "department",
+            targetId: String(secondary.dept_id),
+            targetName: deptName,
+            source: "merge",
+            fromTicketId: String(secondary.ticket_id),
+            fromTicketNumber: String(secondary.number || secondary.ticket_id),
+          });
+          await tx.threadEvent.create({
+            data: {
+              thread_id: primaryThread.id,
+              thread_type: "T",
+              event_id: THREAD_EVENT_REFERRED,
+              staff_id: BigInt(staffId || 0),
+              team_id: primary.team_id,
+              dept_id: primary.dept_id,
+              topic_id: primary.topic_id,
+              data: referralData.slice(0, 1024),
+              username: staffName || actor.name || "SYSTEM",
+              uid: BigInt(staffId || 0),
+              uid_type: "S",
+              timestamp: now,
+            },
+          });
+        }
+
+        if (deleteChild) {
+          // Entries/events were moved to parent; delete remaining child shell safely.
+          if (secondaryThread) {
+            await tx.threadCollaborator.deleteMany({ where: { thread_id: Number(secondaryThread.id) } });
+            // Any leftover entries/attachments would be unexpected after move; keep cleanup defensive.
+            const leftoverEntries = await tx.threadEntry.findMany({ where: { thread_id: secondaryThread.id }, select: { id: true } });
+            const leftoverIds = leftoverEntries.map((e) => e.id);
+            if (leftoverIds.length) {
+              const atts = await tx.attachment.findMany({ where: { object_id: { in: leftoverIds } }, select: { file_id: true } });
+              await tx.attachment.deleteMany({ where: { object_id: { in: leftoverIds } } });
+              await tx.threadEntry.deleteMany({ where: { id: { in: leftoverIds } } });
+              for (const fileId of [...new Set(atts.map((a) => a.file_id.toString()))].map((v) => BigInt(v))) {
+                if (!(await tx.attachment.count({ where: { file_id: fileId } }))) {
+                  await tx.fileChunk.deleteMany({ where: { file_id: fileId } });
+                  await tx.file.deleteMany({ where: { id: fileId } });
+                }
+              }
+            }
+            await tx.threadEvent.deleteMany({ where: { thread_id: secondaryThread.id } });
+            await tx.thread.deleteMany({ where: { id: secondaryThread.id } });
+          }
+          await tx.notification.deleteMany({
+            where: {
+              OR: [
+                { ticket_id: secondary.ticket_id },
+                ...(secondary.number ? [{ ticket_id: null, ticket_number: secondary.number }] : []),
+              ],
+            },
+          });
+          await tx.task.deleteMany({ where: { object_id: secondary.ticket_id, object_type: "T" } });
+          await tx.ticketCdata.deleteMany({ where: { ticket_id: secondary.ticket_id } });
+          await tx.ticket.delete({ where: { ticket_id: secondary.ticket_id } });
+        }
+      });
+
+      const childRow = deleteChild
+        ? null
+        : await this.prisma.ticket.findUnique({ where: { ticket_id: secondary.ticket_id } });
+      if (childRow) mergedChildren.push(childRow);
+    }
+
+    const parent = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: primary.ticket_id },
+    });
+    const mergedViews = await Promise.all(mergedChildren.map((child) => this.view(child)));
+    return {
+      ticket: await this.view(parent),
+      merged: mergedViews[0] || null,
+      mergedTickets: mergedViews,
+      deletedChild: deleteChild,
+      mergeType,
+      participants,
+    };
+  }
+
+  async unmerge(
+    primaryNumber: string,
+    secondaryNumber: string,
+    staffId: number,
+    staffName: string,
+  ) {
+    // Role/permission check first for every action.
+    const actor = await this.ticketActor(staffId);
     const { row: primary } = await this.get(primaryNumber);
     const { row: secondary } = await this.get(secondaryNumber);
-    if (primary.ticket_id === secondary.ticket_id) throw new BadRequestException('Select a different ticket number to merge.');
-    if (secondary.ticket_pid) throw new ConflictException('Ticket #' + secondary.number + ' is already merged into another ticket.');
-    if (primary.ticket_pid) throw new ConflictException('A merged ticket cannot receive another merge.');
-    const children = await this.prisma.ticket.count({ where: { ticket_pid: secondary.ticket_id } });
-    if (children) throw new ConflictException('Unmerge the child tickets of #' + secondary.number + ' first.');
-    const now = new Date();
-    const closed = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: 'closed', mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+    const primaryEffective = await this.effectivePermissionTicket(primary);
+    const secondaryEffective = await this.effectivePermissionTicket(secondary);
+    assertTicketPermission(actor, primaryEffective, "ticket.merge", "unmerge tickets");
+    assertTicketPermission(actor, secondaryEffective, "ticket.merge", "unmerge tickets");
+
+    const isMergedChild = secondary.ticket_pid && String(secondary.ticket_pid) === String(primary.ticket_id) && (Number(secondary.flags || 0) & TICKET_FLAG_LINKED) === 0;
+    if (!isMergedChild) {
+      throw new ConflictException("That ticket is not a merged child of this ticket.");
+    }
+
     const primaryThread = await this.threadFor(primary.ticket_id);
-    await this.prisma.$transaction(async tx => {
-      const secondaryThread = await tx.thread.findUnique({ where: { object_id_object_type: { object_id: secondary.ticket_id, object_type: 'T' } } });
-      if (secondaryThread) {
-        await tx.threadEntry.updateMany({ where: { thread_id: secondaryThread.id }, data: { thread_id: primaryThread.id } });
-        await tx.threadEvent.updateMany({ where: { thread_id: secondaryThread.id }, data: { thread_id: primaryThread.id } });
-        const collaborators = await tx.threadCollaborator.findMany({ where: { thread_id: Number(secondaryThread.id) } });
-        for (const collaborator of collaborators) {
-          const existing = await tx.threadCollaborator.findFirst({ where: { thread_id: Number(primaryThread.id), user_id: collaborator.user_id } });
-          if (!existing) await tx.threadCollaborator.create({ data: { thread_id: Number(primaryThread.id), user_id: collaborator.user_id, flags: collaborator.flags, role: collaborator.role, created: collaborator.created, updated: now } });
-        }
-        await tx.threadCollaborator.deleteMany({ where: { thread_id: Number(secondaryThread.id) } });
-        await tx.thread.delete({ where: { id: secondaryThread.id } });
-      }
-      await tx.ticket.update({ where: { ticket_id: secondary.ticket_id }, data: { ticket_pid: primary.ticket_id, ...(closed ? { status_id: closed.id } : {}), closed: now, isoverdue: 0, updated: now } });
-      await tx.ticket.update({ where: { ticket_id: primary.ticket_id }, data: { updated: now } });
-      await tx.threadEvent.create({ data: { thread_id: primaryThread.id, thread_type: 'T', event_id: 13n, staff_id: BigInt(staffId || 0), team_id: primary.team_id, dept_id: primary.dept_id, topic_id: primary.topic_id, username: staffName || 'SYSTEM', uid: BigInt(staffId || 0), uid_type: 'S', timestamp: now } });
+    const secondaryThread = await this.prisma.thread.findUnique({
+      where: { object_id_object_type: { object_id: secondary.ticket_id, object_type: "T" } },
     });
+    if (!secondaryThread) {
+      throw new ConflictException("Cannot unmerge because the child thread record is missing.");
+    }
+    const threadExtra = parse(secondaryThread.extra);
+    const snapshot = threadExtra.mergeSnapshot || {};
+    const movedTaskIds: string[] = Array.isArray(snapshot.movedTaskIds) ? snapshot.movedTaskIds.map((v: any) => String(v)) : [];
+    const movedEntryIds: string[] = Array.isArray(snapshot.movedEntryIds) ? snapshot.movedEntryIds.map((v: any) => String(v)) : [];
+    const movedEventIds: string[] = Array.isArray(snapshot.movedEventIds) ? snapshot.movedEventIds.map((v: any) => String(v)) : [];
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      // Move merged entries back to child thread.
+      const mergedEntries = await tx.threadEntry.findMany({ where: { thread_id: primaryThread.id } });
+      for (const entry of mergedEntries) {
+        const extra = parse(entry.extra);
+        const merge = extra?.merge;
+        const belongs = (merge && String(merge.ticketId || "") === String(secondary.ticket_id)) || movedEntryIds.includes(String(entry.id));
+        if (!belongs) continue;
+        if (extra && extra.merge) delete extra.merge;
+        await tx.threadEntry.update({
+          where: { id: entry.id },
+          data: {
+            thread_id: secondaryThread.id,
+            flags: BigInt(entry.flags || 0) & ~THREAD_ENTRY_FLAG_CHILD,
+            extra: Object.keys(extra || {}).length ? JSON.stringify(extra) : null,
+          },
+        });
+      }
+
+      // Move events back when we know IDs (best effort).
+      if (movedEventIds.length) {
+        await tx.threadEvent.updateMany({
+          where: { id: { in: movedEventIds.map((id) => BigInt(id)) } },
+          data: { thread_id: secondaryThread.id },
+        });
+      }
+
+      // Undo task moves.
+      if (movedTaskIds.length) {
+        await tx.task.updateMany({
+          where: { id: { in: movedTaskIds.map((id) => BigInt(id)) } },
+          data: { object_id: secondary.ticket_id, updated: now },
+        });
+      } else if (snapshot.moveTasks) {
+        // Fallback for incomplete snapshots: move tasks currently on parent that were not original? skip unsafe.
+      }
+
+      const previous = snapshot.previous || {};
+      const prevFlags = previous.flags !== undefined ? BigInt(String(previous.flags)) : (BigInt(Number(secondary.flags || 0)) & ~BigInt(TICKET_FLAG_COMBINE_THREADS | TICKET_FLAG_SEPARATE_THREADS));
+      await tx.ticket.update({
+        where: { ticket_id: secondary.ticket_id },
+        data: {
+          ticket_pid: null,
+          flags: prevFlags & ~BigInt(TICKET_FLAG_LINKED),
+          status_id: previous.status_id ? BigInt(String(previous.status_id)) : secondary.status_id,
+          closed: previous.closed ? new Date(previous.closed) : null,
+          isoverdue: previous.isoverdue ? 1 : 0,
+          overdue_at: previous.overdue_at ? new Date(previous.overdue_at) : null,
+          updated: now,
+        },
+      });
+
+      const remaining = await tx.ticket.count({ where: { ticket_pid: primary.ticket_id } });
+      if (!remaining) {
+        await tx.ticket.update({
+          where: { ticket_id: primary.ticket_id },
+          data: {
+            flags: BigInt(Number(primary.flags || 0)) & ~BigInt(TICKET_FLAG_PARENT | TICKET_FLAG_COMBINE_THREADS | TICKET_FLAG_SEPARATE_THREADS),
+            updated: now,
+          },
+        });
+      } else {
+        await tx.ticket.update({ where: { ticket_id: primary.ticket_id }, data: { updated: now } });
+      }
+
+      // Clear snapshot.
+      delete threadExtra.mergeSnapshot;
+      delete threadExtra.mergedInto;
+      await tx.thread.update({ where: { id: secondaryThread.id }, data: { extra: JSON.stringify(threadExtra) } });
+
+      const dataForParent = JSON.stringify({ ticket: "Ticket #" + (secondary.number || secondary.ticket_id), id: String(secondary.ticket_id), action: "unmerged" });
+      const dataForChild = JSON.stringify({ ticket: "Ticket #" + (primary.number || primary.ticket_id), id: String(primary.ticket_id), action: "unmerged" });
+      await tx.threadEvent.create({ data: { thread_id: primaryThread.id, thread_type: "T", event_id: THREAD_EVENT_UNLINKED, staff_id: BigInt(staffId || 0), team_id: primary.team_id, dept_id: primary.dept_id, topic_id: primary.topic_id, username: staffName || actor.name || "SYSTEM", uid: BigInt(staffId || 0), uid_type: "S", data: dataForParent.slice(0, 1024), timestamp: now } });
+      await tx.threadEvent.create({ data: { thread_id: secondaryThread.id, thread_type: "T", event_id: THREAD_EVENT_UNLINKED, staff_id: BigInt(staffId || 0), team_id: secondary.team_id, dept_id: secondary.dept_id, topic_id: secondary.topic_id, username: staffName || actor.name || "SYSTEM", uid: BigInt(staffId || 0), uid_type: "S", data: dataForChild.slice(0, 1024), timestamp: now } });
+    });
+
     const parent = await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: primary.ticket_id } });
     const child = await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: secondary.ticket_id } });
-    return { ticket: await this.view(parent), merged: await this.view(child) };
+    return { ticket: await this.view(parent), unmerged: await this.view(child) };
+  }
+
+  async link(
+    primaryNumber: string,
+    secondaryNumber: string,
+    staffId: number,
+    staffName: string,
+  ) {
+    const { row: primary, actor } = await this.assertStaffTicketPermission(
+      primaryNumber,
+      staffId,
+      "ticket.link",
+      "link tickets",
+    );
+    const { row: secondary } = await this.assertStaffTicketPermission(
+      secondaryNumber,
+      staffId,
+      "ticket.link",
+      "link tickets",
+    );
+    if (primary.ticket_id === secondary.ticket_id)
+      throw new BadRequestException("Select a different ticket to link.");
+    if (secondary.ticket_pid)
+      throw new ConflictException(
+        "Ticket #" +
+          secondary.number +
+          " is already linked or merged into another ticket.",
+      );
+    if (primary.ticket_pid)
+      throw new ConflictException(
+        "A linked or merged ticket cannot receive another link.",
+      );
+    const now = new Date();
+    const primaryThread = await this.threadFor(primary.ticket_id);
+    const secondaryThread = await this.threadFor(secondary.ticket_id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ticket.update({
+        where: { ticket_id: secondary.ticket_id },
+        data: {
+          ticket_pid: primary.ticket_id,
+          flags:
+            (BigInt(Number(secondary.flags || 0)) &
+              ~BigInt(0x0001 | 0x0002 | 0x0010)) |
+            BigInt(TICKET_FLAG_LINKED),
+          updated: now,
+        },
+      });
+      await tx.ticket.update({
+        where: { ticket_id: primary.ticket_id },
+        data: {
+          flags:
+            BigInt(Number(primary.flags || 0)) |
+            BigInt(TICKET_FLAG_LINKED | TICKET_FLAG_PARENT),
+          updated: now,
+        },
+      });
+      const dataForParent = JSON.stringify({
+        ticket: "Ticket #" + secondary.number,
+        id: String(secondary.ticket_id),
+      });
+      const dataForChild = JSON.stringify({
+        ticket: "Ticket #" + primary.number,
+        id: String(primary.ticket_id),
+      });
+      await tx.threadEvent.create({
+        data: {
+          thread_id: primaryThread.id,
+          thread_type: "T",
+          event_id: THREAD_EVENT_LINKED,
+          staff_id: BigInt(staffId || 0),
+          team_id: primary.team_id,
+          dept_id: primary.dept_id,
+          topic_id: primary.topic_id,
+          username: staffName || actor.name || "SYSTEM",
+          uid: BigInt(staffId || 0),
+          uid_type: "S",
+          data: dataForParent.slice(0, 1024),
+          timestamp: now,
+        },
+      });
+      await tx.threadEvent.create({
+        data: {
+          thread_id: secondaryThread.id,
+          thread_type: "T",
+          event_id: THREAD_EVENT_LINKED,
+          staff_id: BigInt(staffId || 0),
+          team_id: secondary.team_id,
+          dept_id: secondary.dept_id,
+          topic_id: secondary.topic_id,
+          username: staffName || actor.name || "SYSTEM",
+          uid: BigInt(staffId || 0),
+          uid_type: "S",
+          data: dataForChild.slice(0, 1024),
+          timestamp: now,
+        },
+      });
+    });
+    const parent = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: primary.ticket_id },
+    });
+    const child = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: secondary.ticket_id },
+    });
+    return { ticket: await this.view(parent), linked: await this.view(child) };
+  }
+
+  async unlink(
+    primaryNumber: string,
+    staffId: number,
+    staffName: string,
+    secondaryNumber?: string,
+  ) {
+    const { row: primary, actor } = await this.assertStaffTicketPermission(
+      primaryNumber,
+      staffId,
+      "ticket.link",
+      "unlink tickets",
+    );
+    const now = new Date();
+    const primaryThread = await this.threadFor(primary.ticket_id);
+
+    // If this ticket is a child, unlink it from its parent.
+    const parentForChild = primary.ticket_pid
+      ? await this.prisma.ticket.findUnique({
+          where: { ticket_id: primary.ticket_pid },
+        })
+      : null;
+    const unlinkParent =
+      primary.ticket_pid &&
+      (!secondaryNumber ||
+        String(primary.ticket_pid) === String(secondaryNumber) ||
+        (parentForChild &&
+          String(parentForChild.number || "") === String(secondaryNumber)));
+    if (unlinkParent) {
+      const isMergedChild = (Number(primary.flags || 0) & TICKET_FLAG_LINKED) === 0;
+      if (isMergedChild) {
+        throw new ConflictException("Merged tickets cannot be unmerged. Delete the child ticket instead.");
+      }
+      const parent = parentForChild;
+      if (!parent) throw new NotFoundException("Parent ticket not found.");
+      await this.assertStaffTicketPermission(
+        String(parent.number || parent.ticket_id),
+        staffId,
+        "ticket.link",
+        "unlink tickets",
+      );
+      const parentThread = await this.threadFor(parent.ticket_id);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.ticket.update({
+          where: { ticket_id: primary.ticket_id },
+          data: {
+            ticket_pid: null,
+            sort: 1n,
+            flags:
+              BigInt(Number(primary.flags || 0)) & ~BigInt(TICKET_FLAG_LINKED),
+            updated: now,
+          },
+        });
+        const remaining = await tx.ticket.count({
+          where: { ticket_pid: parent.ticket_id },
+        });
+        if (!remaining) {
+          await tx.ticket.update({
+            where: { ticket_id: parent.ticket_id },
+            data: {
+              flags:
+                BigInt(Number(parent.flags || 0)) &
+                ~BigInt(TICKET_FLAG_LINKED | TICKET_FLAG_PARENT),
+              updated: now,
+            },
+          });
+        } else {
+          await tx.ticket.update({
+            where: { ticket_id: parent.ticket_id },
+            data: { updated: now },
+          });
+        }
+        const dataForParent = JSON.stringify({
+          ticket: "Ticket #" + primary.number,
+          id: String(primary.ticket_id),
+        });
+        const dataForChild = JSON.stringify({
+          ticket: "Ticket #" + parent.number,
+          id: String(parent.ticket_id),
+        });
+        await tx.threadEvent.create({
+          data: {
+            thread_id: parentThread.id,
+            thread_type: "T",
+            event_id: THREAD_EVENT_UNLINKED,
+            staff_id: BigInt(staffId || 0),
+            team_id: parent.team_id,
+            dept_id: parent.dept_id,
+            topic_id: parent.topic_id,
+            username: staffName || actor.name || "SYSTEM",
+            uid: BigInt(staffId || 0),
+            uid_type: "S",
+            data: dataForParent.slice(0, 1024),
+            timestamp: now,
+          },
+        });
+        await tx.threadEvent.create({
+          data: {
+            thread_id: primaryThread.id,
+            thread_type: "T",
+            event_id: THREAD_EVENT_UNLINKED,
+            staff_id: BigInt(staffId || 0),
+            team_id: primary.team_id,
+            dept_id: primary.dept_id,
+            topic_id: primary.topic_id,
+            username: staffName || actor.name || "SYSTEM",
+            uid: BigInt(staffId || 0),
+            uid_type: "S",
+            data: dataForChild.slice(0, 1024),
+            timestamp: now,
+          },
+        });
+      });
+      const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+        where: { ticket_id: primary.ticket_id },
+      });
+      return { ticket: await this.view(refreshed) };
+    }
+
+    // Otherwise unlink children from this parent.
+    const children = await this.prisma.ticket.findMany({
+      where: {
+        ticket_pid: primary.ticket_id,
+        ...(secondaryNumber
+          ? {
+              OR: [
+                { number: secondaryNumber },
+                ...(/^\d+$/.test(secondaryNumber)
+                  ? [{ ticket_id: BigInt(secondaryNumber) }]
+                  : []),
+              ],
+            }
+          : {}),
+      },
+    });
+    if (!children.length)
+      throw new NotFoundException("No linked ticket found to unlink.");
+    if (children.some((child) => (Number(child.flags || 0) & TICKET_FLAG_LINKED) === 0)) {
+      throw new ConflictException("Merged tickets cannot be unmerged. Delete the child ticket instead.");
+    }
+    for (const child of children) {
+      await this.assertStaffTicketPermission(
+        String(child.number || child.ticket_id),
+        staffId,
+        "ticket.link",
+        "unlink tickets",
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      for (const child of children) {
+        const childThread = await this.threadFor(child.ticket_id);
+        await tx.ticket.update({
+          where: { ticket_id: child.ticket_id },
+          data: {
+            ticket_pid: null,
+            sort: 1n,
+            flags:
+              BigInt(Number(child.flags || 0)) & ~BigInt(TICKET_FLAG_LINKED),
+            updated: now,
+          },
+        });
+        const dataForParent = JSON.stringify({
+          ticket: "Ticket #" + child.number,
+          id: String(child.ticket_id),
+        });
+        const dataForChild = JSON.stringify({
+          ticket: "Ticket #" + primary.number,
+          id: String(primary.ticket_id),
+        });
+        await tx.threadEvent.create({
+          data: {
+            thread_id: primaryThread.id,
+            thread_type: "T",
+            event_id: THREAD_EVENT_UNLINKED,
+            staff_id: BigInt(staffId || 0),
+            team_id: primary.team_id,
+            dept_id: primary.dept_id,
+            topic_id: primary.topic_id,
+            username: staffName || actor.name || "SYSTEM",
+            uid: BigInt(staffId || 0),
+            uid_type: "S",
+            data: dataForParent.slice(0, 1024),
+            timestamp: now,
+          },
+        });
+        await tx.threadEvent.create({
+          data: {
+            thread_id: childThread.id,
+            thread_type: "T",
+            event_id: THREAD_EVENT_UNLINKED,
+            staff_id: BigInt(staffId || 0),
+            team_id: child.team_id,
+            dept_id: child.dept_id,
+            topic_id: child.topic_id,
+            username: staffName || actor.name || "SYSTEM",
+            uid: BigInt(staffId || 0),
+            uid_type: "S",
+            data: dataForChild.slice(0, 1024),
+            timestamp: now,
+          },
+        });
+      }
+      const remaining = await tx.ticket.count({
+        where: { ticket_pid: primary.ticket_id },
+      });
+      await tx.ticket.update({
+        where: { ticket_id: primary.ticket_id },
+        data: {
+          flags: remaining
+            ? BigInt(Number(primary.flags || 0))
+            : BigInt(Number(primary.flags || 0)) &
+              ~BigInt(TICKET_FLAG_LINKED | TICKET_FLAG_PARENT),
+          updated: now,
+        },
+      });
+    });
+    const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: primary.ticket_id },
+    });
+    return { ticket: await this.view(refreshed) };
+  }
+
+  async refer(number: string, staffId: number, body: any) {
+    const { row, actor } = await this.assertStaffTicketPermission(
+      number,
+      staffId,
+      "ticket.refer",
+      "refer this ticket",
+    );
+    const targetTypeRaw = String(body?.targetType || "").toLowerCase();
+    const targetType = targetTypeRaw === "dept" ? "department" : targetTypeRaw;
+    const targetId = String(body?.targetId || "").trim();
+    if (
+      !["staff", "team", "department"].includes(targetType) ||
+      !targetId ||
+      !/^\d+$/.test(targetId)
+    ) {
+      throw new BadRequestException("Choose a valid referral target.");
+    }
+    let targetName = "";
+    if (targetType === "staff") {
+      const staff = await this.prisma.staff.findUnique({
+        where: { staff_id: Number(targetId) },
+      });
+      if (!staff || !Number(staff.isactive))
+        throw new BadRequestException(
+          "Choose an active staff member to refer.",
+        );
+      if (BigInt(String(staff.staff_id)) === row.staff_id)
+        throw new BadRequestException(
+          "This staff member is already assigned to the ticket.",
+        );
+      targetName =
+        [staff.firstname, staff.lastname].filter(Boolean).join(" ") ||
+        staff.username ||
+        `Staff #${staff.staff_id}`;
+    } else if (targetType === "team") {
+      const team = await this.prisma.team.findUnique({
+        where: { team_id: BigInt(targetId) },
+      });
+      if (!team) throw new BadRequestException("Choose a valid team to refer.");
+      if (BigInt(String(team.team_id)) === row.team_id)
+        throw new BadRequestException(
+          "This team is already assigned to the ticket.",
+        );
+      targetName = team.name || `Team #${targetId}`;
+    } else {
+      const dept = await this.prisma.department.findUnique({
+        where: { id: BigInt(targetId) },
+      });
+      if (!dept)
+        throw new BadRequestException("Choose a valid department to refer.");
+      if (BigInt(String(dept.id)) === row.dept_id)
+        throw new BadRequestException(
+          "The ticket is already in this department.",
+        );
+      targetName = dept.name || `Department #${targetId}`;
+    }
+    const thread = await this.threadFor(row.ticket_id);
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.threadEvent.create({
+        data: {
+          thread_id: thread.id,
+          thread_type: "T",
+          event_id: THREAD_EVENT_REFERRED,
+          staff_id: BigInt(staffId),
+          team_id: row.team_id,
+          dept_id: row.dept_id,
+          topic_id: row.topic_id,
+          username: actor.name || "SYSTEM",
+          uid: BigInt(staffId),
+          uid_type: "S",
+          data: JSON.stringify({ targetType, targetId, targetName }).slice(
+            0,
+            1024,
+          ),
+          timestamp: now,
+        },
+      });
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { updated: now },
+      });
+    });
+    const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: row.ticket_id },
+    });
+    return { ticket: await this.view(refreshed) };
+  }
+
+  async updateThreadEntry(
+    number: string,
+    messageId: string,
+    staffId: number,
+    body: string,
+  ) {
+    const { row, actor } = await this.assertStaffTicketPermission(
+      number,
+      staffId,
+      "thread.edit",
+      "edit this thread entry",
+    );
+    const cleanBody = this.security.clean(body, 20000);
+    if (!cleanBody) throw new BadRequestException("Message body is required.");
+    if (!/^\d+$/.test(String(messageId)))
+      throw new BadRequestException("Choose a valid message.");
+    const thread = await this.threadFor(row.ticket_id);
+    const entry = await this.prisma.threadEntry.findUnique({
+      where: { id: BigInt(messageId) },
+    });
+    if (!entry || entry.thread_id !== thread.id)
+      throw new NotFoundException("Thread entry not found.");
+    // Only the staff member who wrote an entry may edit it. Client,
+    // collaborator, and other agents' entries remain read-only.
+    if (Number(entry.staff_id || 0) !== staffId) {
+      throw new ForbiddenException(
+        "You can only edit messages you wrote yourself.",
+      );
+    }
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.threadEntry.update({
+        where: { id: entry.id },
+        data: {
+          body: cleanBody,
+          editor: BigInt(staffId),
+          editor_type: "S",
+          updated: now,
+        },
+      });
+      await tx.threadEvent.create({
+        data: {
+          thread_id: thread.id,
+          thread_type: "T",
+          event_id: THREAD_EVENT_EDITED,
+          staff_id: BigInt(staffId),
+          team_id: row.team_id,
+          dept_id: row.dept_id,
+          topic_id: row.topic_id,
+          username: actor.name || "SYSTEM",
+          uid: BigInt(staffId),
+          uid_type: "S",
+          data: JSON.stringify({ entryId: String(entry.id) }).slice(0, 1024),
+          timestamp: now,
+        },
+      });
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { updated: now },
+      });
+    });
+    const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: row.ticket_id },
+    });
+    return { ticket: await this.view(refreshed) };
   }
 
   async acquireLock(number: string, staffId: number) {
     await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
-    const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
-    if (!staff) throw new ForbiddenException('Active staff account required.');
+    const staff = await this.prisma.staff.findUnique({
+      where: { staff_id: staffId },
+    });
+    if (!staff) throw new ForbiddenException("Active staff account required.");
     const now = new Date();
-    const existing = row.lock_id ? await this.prisma.lock.findUnique({ where: { lock_id: Number(row.lock_id) } }) : null;
-    if (existing?.expire && existing.expire.getTime() > now.getTime() && existing.staff_id !== staffId) {
-      const owner = existing.staff_id ? await this.prisma.staff.findUnique({ where: { staff_id: existing.staff_id } }) : null;
-      throw new ConflictException('This ticket is locked by ' + ([owner?.firstname, owner?.lastname].filter(Boolean).join(' ') || 'another agent') + '.');
+    const existing = row.lock_id
+      ? await this.prisma.lock.findUnique({
+          where: { lock_id: Number(row.lock_id) },
+        })
+      : null;
+    if (
+      existing?.expire &&
+      existing.expire.getTime() > now.getTime() &&
+      existing.staff_id !== staffId
+    ) {
+      const owner = existing.staff_id
+        ? await this.prisma.staff.findUnique({
+            where: { staff_id: existing.staff_id },
+          })
+        : null;
+      throw new ConflictException(
+        "This ticket is locked by " +
+          ([owner?.firstname, owner?.lastname].filter(Boolean).join(" ") ||
+            "another agent") +
+          ".",
+      );
     }
     const expire = new Date(now.getTime() + 10 * 60 * 1000);
-    const code = randomBytes(8).toString('hex');
-    const lock = await this.prisma.$transaction(async tx => {
+    const code = randomBytes(8).toString("hex");
+    const lock = await this.prisma.$transaction(async (tx) => {
       const saved = existing
-        ? await tx.lock.update({ where: { lock_id: existing.lock_id }, data: { staff_id: staffId, expire, code } })
-        : await tx.lock.create({ data: { staff_id: staffId, expire, code, created: now } });
-      await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: { lock_id: BigInt(saved.lock_id), updated: now } });
+        ? await tx.lock.update({
+            where: { lock_id: existing.lock_id },
+            data: { staff_id: staffId, expire, code },
+          })
+        : await tx.lock.create({
+            data: { staff_id: staffId, expire, code, created: now },
+          });
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { lock_id: BigInt(saved.lock_id), updated: now },
+      });
       return saved;
     });
-    const refreshed = await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } });
-    return { ticket: await this.view(refreshed), lock: { id: String(lock.lock_id), code, expiresAt: expire.toISOString() } };
+    const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: row.ticket_id },
+    });
+    return {
+      ticket: await this.view(refreshed),
+      lock: { id: String(lock.lock_id), code, expiresAt: expire.toISOString() },
+    };
   }
 
   async releaseLock(number: string, staffId: number, isAdmin = false) {
     await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
     if (!row.lock_id) return { released: false, ticket: await this.view(row) };
-    const lock = await this.prisma.lock.findUnique({ where: { lock_id: Number(row.lock_id) } });
-    if (lock && lock.staff_id !== staffId && !isAdmin) throw new ForbiddenException('This ticket is locked by another agent.');
-    await this.prisma.$transaction(async tx => {
-      await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: { lock_id: 0n } });
+    const lock = await this.prisma.lock.findUnique({
+      where: { lock_id: Number(row.lock_id) },
+    });
+    if (lock && lock.staff_id !== staffId && !isAdmin)
+      throw new ForbiddenException("This ticket is locked by another agent.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { lock_id: 0n },
+      });
       if (lock) await tx.lock.delete({ where: { lock_id: lock.lock_id } });
     });
-    const refreshed = await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } });
+    const refreshed = await this.prisma.ticket.findUniqueOrThrow({
+      where: { ticket_id: row.ticket_id },
+    });
     return { released: true, ticket: await this.view(refreshed) };
   }
 
   private async topicTicketNumber(topic: any) {
-    if (!topic || !(Number(topic.flags || 0) & TOPIC_FLAG_CUSTOM_NUMBERS)) return null;
-    const format = String(topic.number_format || '######');
+    if (!topic || !(Number(topic.flags || 0) & TOPIC_FLAG_CUSTOM_NUMBERS))
+      return null;
+    const format = String(topic.number_format || "######");
     const digits = Math.max(6, sequenceDigitCount(format));
     let sequence: any = null;
     if (Number(topic.sequence_id || 0) > 0) {
-      sequence = await this.prisma.sequence.findUnique({ where: { id: BigInt(String(topic.sequence_id)) } });
+      sequence = await this.prisma.sequence.findUnique({
+        where: { id: BigInt(String(topic.sequence_id)) },
+      });
     }
     for (let attempt = 0; attempt < 50; attempt++) {
       let value: bigint;
-      let padding = '0';
+      let padding = "0";
       if (sequence) {
         value = sequence.next;
         const increment = BigInt(sequence.increment || 1);
-        await this.prisma.sequence.update({ where: { id: sequence.id }, data: { next: value + increment, updated: new Date() } });
-        padding = sequence.padding || '0';
+        await this.prisma.sequence.update({
+          where: { id: sequence.id },
+          data: { next: value + increment, updated: new Date() },
+        });
+        padding = sequence.padding || "0";
         sequence = { ...sequence, next: value + increment };
       } else {
         value = randomSequenceNumber(digits);
       }
       const candidate = formatSequenceNumber(format, value.toString(), padding);
-      if (candidate.length > 20) throw new BadRequestException('The generated ticket number is longer than the 20 character limit.');
-      const duplicate = await this.prisma.ticket.findUnique({ where: { number: candidate }, select: { ticket_id: true } });
+      if (candidate.length > 20)
+        throw new BadRequestException(
+          "The generated ticket number is longer than the 20 character limit.",
+        );
+      const duplicate = await this.prisma.ticket.findUnique({
+        where: { number: candidate },
+        select: { ticket_id: true },
+      });
       if (!duplicate) return candidate;
     }
     return this.generateSixDigitTicketNumber();
@@ -540,32 +2253,62 @@ export class TicketsService {
   private async generateSixDigitTicketNumber(): Promise<string> {
     for (let attempt = 0; attempt < 100; attempt++) {
       const candidate = String(Math.floor(100000 + Math.random() * 900000));
-      const duplicate = await this.prisma.ticket.findUnique({ where: { number: candidate }, select: { ticket_id: true } });
+      const duplicate = await this.prisma.ticket.findUnique({
+        where: { number: candidate },
+        select: { ticket_id: true },
+      });
       if (!duplicate) return candidate;
     }
-    throw new BadRequestException('Failed to generate a unique 6-digit ticket number.');
+    throw new BadRequestException(
+      "Failed to generate a unique 6-digit ticket number.",
+    );
   }
 
-  async create(input: any, ip = '', uploads: Array<{originalname:string;mimetype:string;buffer:Buffer;size:number}> = [], opts: { staffCreated?: boolean; staffId?: number } = {}) {
-    const data = typeof input.ticket === 'string' ? JSON.parse(input.ticket) : input;
-    const email = this.security.email(data.email || data.requesterEmail), name = this.security.clean(data.name || data.requesterName, 128);
-    const subject = this.security.clean(data.subject, 255), message = this.security.clean(data.message || data.body, 20000);
-    if (!name || !this.security.validEmail(email) || !subject || !message) throw new BadRequestException('Name, valid email, subject, and message are required.');
-    const creator = opts.staffCreated && opts.staffId
-      ? await this.prisma.staff.findUnique({ where: { staff_id: opts.staffId } })
-      : null;
+  async create(
+    input: any,
+    ip = "",
+    uploads: Array<{
+      originalname: string;
+      mimetype: string;
+      buffer: Buffer;
+      size: number;
+    }> = [],
+    opts: { staffCreated?: boolean; staffId?: number } = {},
+  ) {
+    const data =
+      typeof input.ticket === "string" ? JSON.parse(input.ticket) : input;
+    const email = this.security.email(data.email || data.requesterEmail),
+      name = this.security.clean(data.name || data.requesterName, 128);
+    const subject = this.security.clean(data.subject, 255),
+      message = this.security.clean(data.message || data.body, 20000);
+    if (!name || !this.security.validEmail(email) || !subject || !message)
+      throw new BadRequestException(
+        "Name, valid email, subject, and message are required.",
+      );
+    const creator =
+      opts.staffCreated && opts.staffId
+        ? await this.prisma.staff.findUnique({
+            where: { staff_id: opts.staffId },
+          })
+        : null;
     if (creator) {
       const otherStaff = await this.prisma.staff.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' }, NOT: { staff_id: creator.staff_id } },
+        where: {
+          email: { equals: email, mode: "insensitive" },
+          NOT: { staff_id: creator.staff_id },
+        },
         select: { staff_id: true },
       });
-      if (otherStaff) throw new ForbiddenException('Tickets can only be created on behalf of clients or yourself.');
+      if (otherStaff)
+        throw new ForbiddenException(
+          "Tickets can only be created on behalf of clients or yourself.",
+        );
     }
 
     // Verify that the creator is either a staff member in ost_staff OR a registered client in ost_user_account
     const isStaff = await this.prisma.staff.findFirst({
       where: {
-        email: { equals: email, mode: 'insensitive' },
+        email: { equals: email, mode: "insensitive" },
         isactive: 1,
       },
     });
@@ -573,7 +2316,7 @@ export class TicketsService {
     let isRegisteredClient = false;
     if (!isStaff) {
       const emailRow = await this.prisma.userEmail.findFirst({
-        where: { address: { equals: email, mode: 'insensitive' } },
+        where: { address: { equals: email, mode: "insensitive" } },
       });
       if (emailRow) {
         const clientAccount = await this.prisma.userAccount.findUnique({
@@ -588,7 +2331,7 @@ export class TicketsService {
     if (!isStaff && !isRegisteredClient) {
       if (!opts.staffCreated) {
         throw new UnauthorizedException(
-          'Only registered clients in ost_user_account or active staff in ost_staff can open tickets. Please sign in.',
+          "Only registered clients in ost_user_account or active staff in ost_staff can open tickets. Please sign in.",
         );
       }
       await this.ensurePendingClientAccount({
@@ -599,72 +2342,196 @@ export class TicketsService {
         branchId: this.security.clean(data.branchId, 32),
       });
     }
-    const banConfig = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_app_state', key: 'banlist' } } });
+    const banConfig = await this.prisma.config.findUnique({
+      where: {
+        namespace_key: { namespace: "react_app_state", key: "banlist" },
+      },
+    });
     const banlist = parse(banConfig?.value);
-    if (Array.isArray(banlist) && banlist.some((item: any) => String(item.email || '').toLowerCase() === email.toLowerCase())) throw new ForbiddenException('This email address is on the ban list.');
+    if (
+      Array.isArray(banlist) &&
+      banlist.some(
+        (item: any) =>
+          String(item.email || "").toLowerCase() === email.toLowerCase(),
+      )
+    )
+      throw new ForbiddenException("This email address is on the ban list.");
     const userId = await this.ensureUser(name, email);
-    const address = await this.prisma.userEmail.findUnique({ where: { address: email } });
-    const defaultStatus = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: 'open', mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }) || await this.prisma.ticketStatus.findFirst({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
-    if (!address || !defaultStatus) throw new BadRequestException('Ticket system is missing the requester email or an initial status.');
+    const address = await this.prisma.userEmail.findUnique({
+      where: { address: email },
+    });
+    const defaultStatus =
+      (await this.prisma.ticketStatus.findFirst({
+        where: { state: { equals: "open", mode: "insensitive" } },
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      })) ||
+      (await this.prisma.ticketStatus.findFirst({
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      }));
+    if (!address || !defaultStatus)
+      throw new BadRequestException(
+        "Ticket system is missing the requester email or an initial status.",
+      );
 
-    const rawTopicId = data.topicId === undefined || data.topicId === null ? '' : String(data.topicId).trim();
-    if (rawTopicId && !/^\d+$/.test(rawTopicId)) throw new BadRequestException('Choose a valid help topic.');
+    const rawTopicId =
+      data.topicId === undefined || data.topicId === null
+        ? ""
+        : String(data.topicId).trim();
+    if (rawTopicId && !/^\d+$/.test(rawTopicId))
+      throw new BadRequestException("Choose a valid help topic.");
     const helpTopic = rawTopicId
-      ? await this.prisma.helpTopic.findUnique({ where: { topic_id: BigInt(rawTopicId) } })
+      ? await this.prisma.helpTopic.findUnique({
+          where: { topic_id: BigInt(rawTopicId) },
+        })
       : data.topic
-        ? await this.prisma.helpTopic.findFirst({ where: { topic: { equals: String(data.topic), mode: 'insensitive' } } })
+        ? await this.prisma.helpTopic.findFirst({
+            where: {
+              topic: { equals: String(data.topic), mode: "insensitive" },
+            },
+          })
         : null;
-    if ((rawTopicId || data.topic) && !helpTopic) throw new BadRequestException('Choose a valid help topic.');
-    const topicStatus = helpTopic && Number(helpTopic.status_id) > 0
-      ? await this.prisma.ticketStatus.findUnique({ where: { id: helpTopic.status_id } })
-      : null;
+    if ((rawTopicId || data.topic) && !helpTopic)
+      throw new BadRequestException("Choose a valid help topic.");
+    const topicStatus =
+      helpTopic && Number(helpTopic.status_id) > 0
+        ? await this.prisma.ticketStatus.findUnique({
+            where: { id: helpTopic.status_id },
+          })
+        : null;
     let status = topicStatus || defaultStatus;
 
-    const rawDeptId = data.departmentId === undefined || data.departmentId === null ? '' : String(data.departmentId).trim();
-    if (rawDeptId && !/^\d+$/.test(rawDeptId)) throw new BadRequestException('Choose a valid department.');
-    const dept = rawDeptId && rawDeptId !== '0'
-      ? await this.prisma.department.findUnique({ where: { id: BigInt(rawDeptId) } })
-      : data.department
-        ? await this.prisma.department.findFirst({ where: { name: { equals: String(data.department), mode: 'insensitive' } } })
+    const rawDeptId =
+      data.departmentId === undefined || data.departmentId === null
+        ? ""
+        : String(data.departmentId).trim();
+    if (rawDeptId && !/^\d+$/.test(rawDeptId))
+      throw new BadRequestException("Choose a valid department.");
+    const dept =
+      rawDeptId && rawDeptId !== "0"
+        ? await this.prisma.department.findUnique({
+            where: { id: BigInt(rawDeptId) },
+          })
+        : data.department
+          ? await this.prisma.department.findFirst({
+              where: {
+                name: { equals: String(data.department), mode: "insensitive" },
+              },
+            })
+          : null;
+    const topicDept =
+      helpTopic && Number(helpTopic.dept_id) > 0
+        ? await this.prisma.department.findUnique({
+            where: { id: helpTopic.dept_id },
+          })
         : null;
-    const topicDept = helpTopic && Number(helpTopic.dept_id) > 0
-      ? await this.prisma.department.findUnique({ where: { id: helpTopic.dept_id } })
-      : null;
     let effectiveDept = dept || topicDept;
-    const topicPriority = helpTopic && Number(helpTopic.priority_id) > 0
-      ? await this.prisma.ticketPriority.findUnique({ where: { priority_id: Number(helpTopic.priority_id) } })
+    const topicPriority =
+      helpTopic && Number(helpTopic.priority_id) > 0
+        ? await this.prisma.ticketPriority.findUnique({
+            where: { priority_id: Number(helpTopic.priority_id) },
+          })
+        : null;
+    let priority =
+      this.security.clean(data.priority, 32) ||
+      topicPriority?.priority ||
+      "normal";
+    const rawBranchId =
+      data.branchId === undefined || data.branchId === null
+        ? ""
+        : String(data.branchId).trim();
+    if (rawBranchId && !/^\d+$/.test(rawBranchId))
+      throw new BadRequestException("Selected branch is unavailable.");
+    const branch =
+      rawBranchId && rawBranchId !== "0"
+        ? await this.prisma.branch.findFirst({
+            where: { id: BigInt(rawBranchId), active: 1 },
+          })
+        : null;
+    if (rawBranchId && rawBranchId !== "0" && !branch)
+      throw new BadRequestException("Selected branch is unavailable.");
+    const actor = creator
+      ? await this.ticketActor(Number(creator.staff_id))
       : null;
-    let priority = this.security.clean(data.priority, 32) || topicPriority?.priority || 'normal';
-    const rawBranchId = data.branchId === undefined || data.branchId === null ? '' : String(data.branchId).trim();
-    if (rawBranchId && !/^\d+$/.test(rawBranchId)) throw new BadRequestException('Selected branch is unavailable.');
-    const branch = rawBranchId && rawBranchId !== '0' ? await this.prisma.branch.findFirst({ where: { id: BigInt(rawBranchId), active: 1 } }) : null;
-    if (rawBranchId && rawBranchId !== '0' && !branch) throw new BadRequestException('Selected branch is unavailable.');
-    const assigneeEmail=this.security.email(data.assigneeEmail); const assignee=assigneeEmail?await this.prisma.staff.findFirst({where:{email:{equals:assigneeEmail,mode:'insensitive'},isactive:1}}):null;
-    if(assigneeEmail&&!assignee) throw new BadRequestException('Choose an active agent or administrator.');
-    if (assigneeEmail && creator) {
-      const creatorEmail = this.security.email(creator.email);
-      const creatorRole = Number(creator.issuperadmin) ? 'superadmin' : Number(creator.isadmin) ? 'admin' : 'agent';
-      if (creatorRole === 'agent' && assigneeEmail !== creatorEmail) {
-        throw new ForbiddenException('Agents can only assign tickets to themselves.');
-      }
-      if (creatorRole === 'admin' && assigneeEmail !== creatorEmail && Number(assignee?.dept_id || 0) !== Number(creator.dept_id || 0)) {
-        throw new ForbiddenException('Administrators can only assign tickets to themselves or agents in their department.');
+    if (actor) {
+      // If a destination department is known now, enforce create permission for it.
+      // (If unknown, we'll enforce after topic/default resolution below.)
+      if (effectiveDept?.id) {
+        assertDeptTicketPermission(
+          actor,
+          Number(effectiveDept.id),
+          "ticket.create",
+          "create a ticket in this department",
+        );
+      } else {
+        assertGlobalTicketPermission(actor, "ticket.create", "create a ticket");
       }
     }
-    const topicStaff = helpTopic && Number(helpTopic.staff_id) > 0
-      ? await this.prisma.staff.findFirst({ where: { staff_id: Number(helpTopic.staff_id), isactive: 1 } })
+    const assigneeEmail = this.security.email(data.assigneeEmail);
+    const assignee = assigneeEmail
+      ? await this.prisma.staff.findFirst({
+          where: {
+            email: { equals: assigneeEmail, mode: "insensitive" },
+            isactive: 1,
+          },
+        })
       : null;
-    const topicTeam = helpTopic && Number(helpTopic.team_id) > 0
-      ? await this.prisma.team.findUnique({ where: { team_id: helpTopic.team_id } })
-      : null;
-    let staffId = assignee?.staff_id ? BigInt(assignee.staff_id) : topicStaff?.staff_id ? BigInt(topicStaff.staff_id) : 0n;
+    if (assigneeEmail && !assignee)
+      throw new BadRequestException("Choose an active agent or administrator.");
+    if (assigneeEmail && actor) {
+      // Creating a ticket assigned to yourself is allowed with ticket.create.
+      // ticket.assign is required when assigning it to another staff member.
+      const assigningToSomeoneElse = Number(assignee?.staff_id) !== actor.staffId;
+      // Assignment on a newly created ticket is governed by the role for its
+      // destination department, just like assignment on an existing ticket.
+      if (assigningToSomeoneElse) {
+        if (effectiveDept?.id) {
+          assertDeptTicketPermission(
+            actor,
+            Number(effectiveDept.id),
+            "ticket.assign",
+            "assign a ticket",
+          );
+        } else {
+          assertGlobalTicketPermission(actor, "ticket.assign", "assign a ticket");
+        }
+      }
+      if (
+        assignee &&
+        Number(assignee.isadmin) &&
+        !actor.isSuperAdmin &&
+        Number(assignee.staff_id) !== actor.staffId
+      ) {
+        throw new ForbiddenException(
+          "Only an agent in your department can be assigned this ticket.",
+        );
+      }
+    }
+    const topicStaff =
+      helpTopic && Number(helpTopic.staff_id) > 0
+        ? await this.prisma.staff.findFirst({
+            where: { staff_id: Number(helpTopic.staff_id), isactive: 1 },
+          })
+        : null;
+    const topicTeam =
+      helpTopic && Number(helpTopic.team_id) > 0
+        ? await this.prisma.team.findUnique({
+            where: { team_id: helpTopic.team_id },
+          })
+        : null;
+    let staffId = assignee?.staff_id
+      ? BigInt(assignee.staff_id)
+      : topicStaff?.staff_id
+        ? BigInt(topicStaff.staff_id)
+        : 0n;
     let teamId = !staffId && topicTeam ? topicTeam.team_id : 0n;
     let effectiveTopic = helpTopic;
-    const rawSlaId = String(data.slaId ?? '');
-    const explicitSlaId = /^\d+$/.test(rawSlaId) && rawSlaId !== '0' ? Number(rawSlaId) : 0;
+    const rawSlaId = String(data.slaId ?? "");
+    const explicitSlaId =
+      /^\d+$/.test(rawSlaId) && rawSlaId !== "0" ? Number(rawSlaId) : 0;
     if (explicitSlaId) {
       const chosen = await this.slaSchedule.getSla(explicitSlaId);
-      if (!chosen || !(Number(chosen.flags) & 1)) throw new BadRequestException('Choose an active SLA plan.');
+      if (!chosen || !(Number(chosen.flags) & 1))
+        throw new BadRequestException("Choose an active SLA plan.");
     }
     let slaIdNumber = await this.slaSchedule.resolveSlaId({
       explicitSlaId,
@@ -673,15 +2540,25 @@ export class TicketsService {
       departmentSlaId: effectiveDept?.sla_id,
     });
     const customFields: Record<string, string> = {};
-    if (data.formValues && typeof data.formValues === 'object') {
-      for (const formMap of Object.values(data.formValues as Record<string, Record<string, unknown>>)) {
-        if (!formMap || typeof formMap !== 'object') continue;
+    if (data.formValues && typeof data.formValues === "object") {
+      for (const formMap of Object.values(
+        data.formValues as Record<string, Record<string, unknown>>,
+      )) {
+        if (!formMap || typeof formMap !== "object") continue;
         for (const [fieldId, val] of Object.entries(formMap)) {
-          if (val !== undefined && val !== null) customFields[`field.${fieldId}`] = String(val);
+          if (val !== undefined && val !== null)
+            customFields[`field.${fieldId}`] = String(val);
         }
       }
     }
-    const filterSource = data.source === 'email' ? 'Email' : data.source === 'api' ? 'API' : data.source === 'phone' ? 'Phone' : 'Web';
+    const filterSource =
+      data.source === "email"
+        ? "Email"
+        : data.source === "api"
+          ? "API"
+          : data.source === "phone"
+            ? "Phone"
+            : "Web";
     const filterResult = await this.filters.evaluate({
       source: filterSource,
       emailId: data.emailId ? Number(data.emailId) : undefined,
@@ -696,29 +2573,41 @@ export class TicketsService {
       customFields,
     });
     if (filterResult.rejected) {
-      throw new ForbiddenException(`This ticket was rejected by ticket filter "${filterResult.rejectedBy || 'Filter'}".`);
+      throw new ForbiddenException(
+        `This ticket was rejected by ticket filter "${filterResult.rejectedBy || "Filter"}".`,
+      );
     }
     if (filterResult.topicId) {
-      const filteredTopic = await this.prisma.helpTopic.findUnique({ where: { topic_id: filterResult.topicId } });
+      const filteredTopic = await this.prisma.helpTopic.findUnique({
+        where: { topic_id: filterResult.topicId },
+      });
       if (filteredTopic) effectiveTopic = filteredTopic;
     }
     if (filterResult.deptId) {
-      const filteredDept = await this.prisma.department.findUnique({ where: { id: filterResult.deptId } });
+      const filteredDept = await this.prisma.department.findUnique({
+        where: { id: filterResult.deptId },
+      });
       if (filteredDept) effectiveDept = filteredDept;
     }
     if (filterResult.statusId) {
-      const filteredStatus = await this.prisma.ticketStatus.findUnique({ where: { id: filterResult.statusId } });
+      const filteredStatus = await this.prisma.ticketStatus.findUnique({
+        where: { id: filterResult.statusId },
+      });
       if (filteredStatus) status = filteredStatus;
     }
     if (filterResult.priority) {
       priority = filterResult.priority;
     }
     if (filterResult.staffId) {
-      const filteredStaff = await this.prisma.staff.findFirst({ where: { staff_id: Number(filterResult.staffId), isactive: 1 } });
+      const filteredStaff = await this.prisma.staff.findFirst({
+        where: { staff_id: Number(filterResult.staffId), isactive: 1 },
+      });
       if (filteredStaff) staffId = BigInt(filteredStaff.staff_id);
     }
     if (filterResult.teamId) {
-      const filteredTeam = await this.prisma.team.findUnique({ where: { team_id: filterResult.teamId } });
+      const filteredTeam = await this.prisma.team.findUnique({
+        where: { team_id: filterResult.teamId },
+      });
       if (filteredTeam) teamId = filteredTeam.team_id;
     }
     if (filterResult.slaId) {
@@ -726,27 +2615,84 @@ export class TicketsService {
     }
     const slaId = BigInt(slaIdNumber || 0);
     const explicitDue = parseDueDate(data.dueAt ?? data.duedate);
+    if (actor) {
+      const finalDeptId = Number(effectiveDept?.id || 0);
+      if (finalDeptId) {
+        assertDeptTicketPermission(
+          actor,
+          finalDeptId,
+          "ticket.create",
+          "create a ticket in this department",
+        );
+      }
+      // Keep admin-assignee restriction for final assignee.
+      if (staffId > 0n && !actor.isSuperAdmin) {
+        const finalAssignee = await this.prisma.staff.findUnique({
+          where: { staff_id: Number(staffId) },
+        });
+        if (
+          finalAssignee &&
+          Number(finalAssignee.isadmin) &&
+          Number(finalAssignee.staff_id) !== actor.staffId
+        ) {
+          throw new ForbiddenException(
+            "Only an agent in your department can be assigned this ticket.",
+          );
+        }
+      }
+    }
 
     const timestamp = new Date();
     const creatorStaff = opts.staffId
-      ? await this.prisma.staff.findUnique({ where: { staff_id: Number(opts.staffId) }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
+      ? await this.prisma.staff.findUnique({
+          where: { staff_id: Number(opts.staffId) },
+          select: {
+            staff_id: true,
+            firstname: true,
+            lastname: true,
+            username: true,
+          },
+        })
       : null;
     const creatorStaffName = creatorStaff
-      ? [creatorStaff.firstname, creatorStaff.lastname].filter(Boolean).join(' ') || creatorStaff.username || ''
-      : '';
-    const assignedStaffOnCreate = staffId > 0n
-      ? await this.prisma.staff.findUnique({ where: { staff_id: Number(staffId) }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
-      : null;
+      ? [creatorStaff.firstname, creatorStaff.lastname]
+          .filter(Boolean)
+          .join(" ") ||
+        creatorStaff.username ||
+        ""
+      : "";
+    const assignedStaffOnCreate =
+      staffId > 0n
+        ? await this.prisma.staff.findUnique({
+            where: { staff_id: Number(staffId) },
+            select: {
+              staff_id: true,
+              firstname: true,
+              lastname: true,
+              username: true,
+            },
+          })
+        : null;
     const assignedStaffOnCreateName = assignedStaffOnCreate
-      ? [assignedStaffOnCreate.firstname, assignedStaffOnCreate.lastname].filter(Boolean).join(' ') || assignedStaffOnCreate.username || ''
-      : '';
+      ? [assignedStaffOnCreate.firstname, assignedStaffOnCreate.lastname]
+          .filter(Boolean)
+          .join(" ") ||
+        assignedStaffOnCreate.username ||
+        ""
+      : "";
     const estimatedDue = slaIdNumber
-      ? await this.slaSchedule.estimateDueDate({ slaId: slaIdNumber, start: timestamp, departmentId: effectiveDept?.id })
+      ? await this.slaSchedule.estimateDueDate({
+          slaId: slaIdNumber,
+          start: timestamp,
+          departmentId: effectiveDept?.id,
+        })
       : null;
     const requestedNumber = this.security.clean(data.number, 20);
-    let number = '';
+    let number = "";
     if (/^\d{6}$/.test(requestedNumber)) {
-      const existing = await this.prisma.ticket.findUnique({ where: { number: requestedNumber } });
+      const existing = await this.prisma.ticket.findUnique({
+        where: { number: requestedNumber },
+      });
       if (!existing) {
         number = requestedNumber;
       }
@@ -759,47 +2705,127 @@ export class TicketsService {
         number = await this.generateSixDigitTicketNumber();
       }
     }
-    const duplicate = await this.prisma.ticket.findUnique({ where: { number } });
-    if (duplicate) { const owner=await this.prisma.userEmail.findUnique({where:{id:duplicate.user_email_id}}); if(owner?.address.toLowerCase()!==email) throw new BadRequestException('Ticket number is already in use.'); return {duplicate:true}; }
-    const accessToken = randomBytes(32).toString('base64url');
-    const ticket = await this.prisma.$transaction(async tx => {
-      const t = await tx.ticket.create({ data: { number, user_id: userId, user_email_id: address.id, status_id: status.id, dept_id: effectiveDept?.id || 0n, topic_id: effectiveTopic?.topic_id || 0n, staff_id: staffId, team_id: teamId, sla_id: slaId, duedate: explicitDue, est_duedate: estimatedDue, source: data.source === 'email' ? 'EMAIL' : data.source === 'phone' ? 'PHONE' : data.source === 'api' ? 'API' : 'WEB', ip_address: ip, created: timestamp, updated: timestamp } });
-      await tx.ticketCdata.create({ data: { ticket_id: t.ticket_id, subject, priority, employee_id: String(data.employeeId || ''), branch_id: branch ? branch.id : 0n } });
+    const duplicate = await this.prisma.ticket.findUnique({
+      where: { number },
+    });
+    if (duplicate) {
+      const owner = await this.prisma.userEmail.findUnique({
+        where: { id: duplicate.user_email_id },
+      });
+      if (owner?.address.toLowerCase() !== email)
+        throw new BadRequestException("Ticket number is already in use.");
+      return { duplicate: true };
+    }
+    const accessToken = randomBytes(32).toString("base64url");
+    const ticket = await this.prisma.$transaction(async (tx) => {
+      const t = await tx.ticket.create({
+        data: {
+          number,
+          user_id: userId,
+          user_email_id: address.id,
+          status_id: status.id,
+          dept_id: effectiveDept?.id || 0n,
+          topic_id: effectiveTopic?.topic_id || 0n,
+          staff_id: staffId,
+          team_id: teamId,
+          sla_id: slaId,
+          duedate: explicitDue,
+          est_duedate: estimatedDue,
+          sla_start: timestamp,
+          source:
+            data.source === "email"
+              ? "EMAIL"
+              : data.source === "phone"
+                ? "PHONE"
+                : data.source === "api"
+                  ? "API"
+                  : "WEB",
+          ip_address: ip,
+          created: timestamp,
+          updated: timestamp,
+        },
+      });
+      await tx.ticketCdata.create({
+        data: {
+          ticket_id: t.ticket_id,
+          subject,
+          priority,
+          employee_id: String(data.employeeId || ""),
+          branch_id: branch ? branch.id : 0n,
+        },
+      });
       if (data.phone) {
         const cleanPhone = this.security.clean(String(data.phone), 64);
         if (cleanPhone) {
-          await tx.userCdata.upsert({
-            where: { user_id: userId },
-            create: { user_id: userId, name, email, phone: cleanPhone },
-            update: { phone: cleanPhone }
-          }).catch(() => {});
+          await tx.userCdata
+            .upsert({
+              where: { user_id: userId },
+              create: { user_id: userId, name, email, phone: cleanPhone },
+              update: { phone: cleanPhone },
+            })
+            .catch(() => {});
         }
       }
-      const th = await tx.thread.create({ data: { object_id: t.ticket_id, object_type: 'T', extra: JSON.stringify({ accessHash: createHash('sha256').update(accessToken).digest('hex'), fromEmail: this.security.clean(data.fromEmail,254), collaboratorNotice: ['all','user','none'].includes(data.collaboratorNotice)?data.collaboratorNotice:'all' }), created: timestamp } });
-      const entry = await tx.threadEntry.create({ data: { thread_id: th.id, user_id: userId, type: 'M', poster: name, title: subject, body: message, ip_address: ip, created: timestamp, updated: timestamp } });
+      const th = await tx.thread.create({
+        data: {
+          object_id: t.ticket_id,
+          object_type: "T",
+          extra: JSON.stringify({
+            accessHash: createHash("sha256").update(accessToken).digest("hex"),
+            fromEmail: this.security.clean(data.fromEmail, 254),
+            collaboratorNotice: ["all", "user", "none"].includes(
+              data.collaboratorNotice,
+            )
+              ? data.collaboratorNotice
+              : "all",
+          }),
+          created: timestamp,
+        },
+      });
+      const entry = await tx.threadEntry.create({
+        data: {
+          thread_id: th.id,
+          user_id: userId,
+          type: "M",
+          poster: name,
+          title: subject,
+          body: message,
+          ip_address: ip,
+          created: timestamp,
+          updated: timestamp,
+        },
+      });
       await tx.threadEvent.create({
         data: {
           thread_id: th.id,
-          thread_type: 'T',
+          thread_type: "T",
           event_id: 1n,
           staff_id: staffId,
           team_id: teamId,
           dept_id: effectiveDept?.id || 0n,
           topic_id: effectiveTopic?.topic_id || 0n,
-          username: name || 'SYSTEM',
+          username: name || "SYSTEM",
           uid: userId,
-          uid_type: 'U',
+          uid_type: "U",
           timestamp,
         },
       });
       if (staffId) {
-        const isClaimedOnCreate = Boolean(opts.staffId && BigInt(opts.staffId) === staffId);
-        const assignActorName = opts.staffId ? (creatorStaffName || `Staff #${opts.staffId}`) : 'SYSTEM';
-        const assignAction = isClaimedOnCreate ? 'claimed' : opts.staffId ? 'assigned' : 'auto_assigned';
+        const isClaimedOnCreate = Boolean(
+          opts.staffId && BigInt(opts.staffId) === staffId,
+        );
+        const assignActorName = opts.staffId
+          ? creatorStaffName || `Staff #${opts.staffId}`
+          : "SYSTEM";
+        const assignAction = isClaimedOnCreate
+          ? "claimed"
+          : opts.staffId
+            ? "assigned"
+            : "auto_assigned";
         await tx.threadEvent.create({
           data: {
             thread_id: th.id,
-            thread_type: 'T',
+            thread_type: "T",
             event_id: 4n,
             staff_id: staffId,
             team_id: teamId,
@@ -807,10 +2833,11 @@ export class TicketsService {
             topic_id: effectiveTopic?.topic_id || 0n,
             username: assignActorName.slice(0, 128),
             uid: opts.staffId ? BigInt(opts.staffId) : 0n,
-            uid_type: 'S',
+            uid_type: "S",
             data: JSON.stringify({
               action: assignAction,
-              assignedTo: assignedStaffOnCreateName || `Staff #${String(staffId)}`,
+              assignedTo:
+                assignedStaffOnCreateName || `Staff #${String(staffId)}`,
               assignedBy: assignActorName,
             }).slice(0, 1024),
             timestamp,
@@ -818,43 +2845,105 @@ export class TicketsService {
         });
       }
       await this.saveAttachments(tx, entry.id, uploads, timestamp);
-      const collaborators=Array.isArray(data.collaborators)?data.collaborators:[];
-      for(const person of collaborators){ const collaboratorEmail=this.security.email(person?.email); if(!this.security.validEmail(collaboratorEmail)||collaboratorEmail===email||person?.active===false) continue; const collaboratorId=await this.ensureUser(this.security.clean(person?.name,128)||collaboratorEmail,collaboratorEmail); await tx.threadCollaborator.create({data:{thread_id:Number(th.id),user_id:Number(collaboratorId),flags:1,created:timestamp,updated:timestamp}}); }
+      const collaborators = Array.isArray(data.collaborators)
+        ? data.collaborators
+        : [];
+      for (const person of collaborators) {
+        const collaboratorEmail = this.security.email(person?.email);
+        if (
+          !this.security.validEmail(collaboratorEmail) ||
+          collaboratorEmail === email ||
+          person?.active === false
+        )
+          continue;
+        const collaboratorId = await this.ensureUser(
+          this.security.clean(person?.name, 128) || collaboratorEmail,
+          collaboratorEmail,
+        );
+        await tx.threadCollaborator.create({
+          data: {
+            thread_id: Number(th.id),
+            user_id: Number(collaboratorId),
+            flags: 1,
+            created: timestamp,
+            updated: timestamp,
+          },
+        });
+      }
       // Save custom form field values to ost_form_entry + ost_form_entry_values
-      const formValues: Record<string, Record<string, string>> = (data.formValues && typeof data.formValues === 'object') ? data.formValues : {};
+      const formValues: Record<
+        string,
+        Record<string, string>
+      > = data.formValues && typeof data.formValues === "object"
+        ? data.formValues
+        : {};
       if (helpTopic && Object.keys(formValues).length > 0) {
-        const topicFormLinks = await tx.helpTopicForm.findMany({ where: { topic_id: helpTopic.topic_id }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+        const topicFormLinks = await tx.helpTopicForm.findMany({
+          where: { topic_id: helpTopic.topic_id },
+          orderBy: [{ sort: "asc" }, { id: "asc" }],
+        });
         for (const link of topicFormLinks) {
           const formIdStr = String(link.form_id);
           const values = formValues[formIdStr];
-          if (!values || typeof values !== 'object') continue;
-          const formFields = await tx.formField.findMany({ where: { form_id: link.form_id }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
-          const hasValues = formFields.some(field => values[String(field.id)] !== undefined && String(values[String(field.id)]).trim() !== '');
+          if (!values || typeof values !== "object") continue;
+          const formFields = await tx.formField.findMany({
+            where: { form_id: link.form_id },
+            orderBy: [{ sort: "asc" }, { id: "asc" }],
+          });
+          const hasValues = formFields.some(
+            (field) =>
+              values[String(field.id)] !== undefined &&
+              String(values[String(field.id)]).trim() !== "",
+          );
           if (!hasValues) continue;
-          const formEntry = await tx.formEntry.create({ data: { form_id: link.form_id, object_id: t.ticket_id, object_type: 'T', sort: link.sort || 1n, created: timestamp, updated: timestamp } });
+          const formEntry = await tx.formEntry.create({
+            data: {
+              form_id: link.form_id,
+              object_id: t.ticket_id,
+              object_type: "T",
+              sort: link.sort || 1n,
+              created: timestamp,
+              updated: timestamp,
+            },
+          });
           for (const field of formFields) {
             const fieldId = String(field.id);
             const val = values[fieldId];
             if (val === undefined || val === null) continue;
             const cleaned = this.security.clean(String(val), 2000);
             if (!cleaned) continue;
-            await tx.formEntryValues.upsert({ where: { entry_id_field_id: { entry_id: formEntry.id, field_id: field.id } }, create: { entry_id: formEntry.id, field_id: field.id, value: cleaned }, update: { value: cleaned } });
+            await tx.formEntryValues.upsert({
+              where: {
+                entry_id_field_id: {
+                  entry_id: formEntry.id,
+                  field_id: field.id,
+                },
+              },
+              create: {
+                entry_id: formEntry.id,
+                field_id: field.id,
+                value: cleaned,
+              },
+              update: { value: cleaned },
+            });
           }
         }
       }
       if (filterResult.cannedResponseId) {
-        const canned = await tx.cannedResponse.findUnique({ where: { canned_id: filterResult.cannedResponseId } });
+        const canned = await tx.cannedResponse.findUnique({
+          where: { canned_id: filterResult.cannedResponseId },
+        });
         if (canned && canned.isenabled === 1 && canned.response.trim()) {
           await tx.threadEntry.create({
             data: {
               thread_id: th.id,
               user_id: 0n,
               staff_id: 0n,
-              type: 'R',
-              poster: 'SYSTEM',
+              type: "R",
+              poster: "SYSTEM",
               title: canned.title,
               body: canned.response,
-              ip_address: '',
+              ip_address: "",
               created: timestamp,
               updated: timestamp,
             },
@@ -866,58 +2955,97 @@ export class TicketsService {
     const view = await this.view(ticket);
     await this.notifications.notifyTicketCreated(view);
     if (!effectiveTopic?.noautoresp && !filterResult.disableAutoResponse) {
-      void this.mail.sendNotice(email, 'Ticket #' + number + ' received', 'Your ticket has been created: ' + subject + '\n\n' + message, number);
+      void this.mail.sendNotice(
+        email,
+        "Ticket #" + number + " received",
+        "Your ticket has been created: " + subject + "\n\n" + message,
+        number,
+      );
     }
     for (const outgoing of filterResult.emailsToSend) {
       const recipients = outgoing.recipients
-        .split(',')
-        .map(r => r.trim().replace(/%\{user\}/g, email))
-        .filter(r => this.security.validEmail(r));
-      const renderedSubject = outgoing.subject.replace(/%\{ticket\.number\}/g, number).replace(/%\{subject\}/g, subject);
-      const renderedBody = outgoing.message.replace(/%\{ticket\.number\}/g, number).replace(/%\{subject\}/g, subject).replace(/%\{user\}/g, name);
+        .split(",")
+        .map((r) => r.trim().replace(/%\{user\}/g, email))
+        .filter((r) => this.security.validEmail(r));
+      const renderedSubject = outgoing.subject
+        .replace(/%\{ticket\.number\}/g, number)
+        .replace(/%\{subject\}/g, subject);
+      const renderedBody = outgoing.message
+        .replace(/%\{ticket\.number\}/g, number)
+        .replace(/%\{subject\}/g, subject)
+        .replace(/%\{user\}/g, name);
       for (const to of recipients) {
         void this.mail.sendNotice(to, renderedSubject, renderedBody, number);
       }
     }
-    const thankYouPage = effectiveTopic && Number(effectiveTopic.page_id) > 0
-      ? await this.prisma.content.findUnique({ where: { id: effectiveTopic.page_id } })
-      : null;
+    const thankYouPage =
+      effectiveTopic && Number(effectiveTopic.page_id) > 0
+        ? await this.prisma.content.findUnique({
+            where: { id: effectiveTopic.page_id },
+          })
+        : null;
     const { accessHash, requesterEmail, ...safeTicket } = view;
     return {
       ticket: safeTicket,
       accessToken,
-      thankYouPage: thankYouPage ? { id: String(thankYouPage.id), name: thankYouPage.name, body: thankYouPage.body } : null,
+      thankYouPage: thankYouPage
+        ? {
+            id: String(thankYouPage.id),
+            name: thankYouPage.name,
+            body: thankYouPage.body,
+          }
+        : null,
     };
   }
 
   private async ensureUser(name: string, email: string) {
-    const old = await this.prisma.userEmail.findUnique({ where: { address: email } });
+    const old = await this.prisma.userEmail.findUnique({
+      where: { address: email },
+    });
     if (old) return old.user_id;
-    return this.prisma.$transaction(async tx => {
-      const u = await tx.user.create({ data: { name, created: new Date(), updated: new Date() } });
-      const e = await tx.userEmail.create({ data: { user_id: u.id, address: email } });
-      await tx.user.update({ where: { id: u.id }, data: { default_email_id: e.id } });
+    return this.prisma.$transaction(async (tx) => {
+      const u = await tx.user.create({
+        data: { name, created: new Date(), updated: new Date() },
+      });
+      const e = await tx.userEmail.create({
+        data: { user_id: u.id, address: email },
+      });
+      await tx.user.update({
+        where: { id: u.id },
+        data: { default_email_id: e.id },
+      });
       await tx.userCdata.create({ data: { user_id: u.id, name, email } });
       return u.id;
     });
   }
 
-  private async ensurePendingClientAccount(input: { name: string; email: string; phone?: string; employeeId?: string; branchId?: string }) {
+  private async ensurePendingClientAccount(input: {
+    name: string;
+    email: string;
+    phone?: string;
+    employeeId?: string;
+    branchId?: string;
+  }) {
     const email = input.email.toLowerCase();
     const userId = await this.ensureUser(input.name || email, email);
-    const existing = await this.prisma.userAccount.findUnique({ where: { user_id: userId } });
+    const existing = await this.prisma.userAccount.findUnique({
+      where: { user_id: userId },
+    });
     if (existing) return userId;
 
-    const rawBranchId = String(input.branchId || '').trim();
-    const branch = rawBranchId && /^\d+$/.test(rawBranchId)
-      ? await this.prisma.branch.findFirst({ where: { id: BigInt(rawBranchId), active: 1 } })
-      : null;
+    const rawBranchId = String(input.branchId || "").trim();
+    const branch =
+      rawBranchId && /^\d+$/.test(rawBranchId)
+        ? await this.prisma.branch.findFirst({
+            where: { id: BigInt(rawBranchId), active: 1 },
+          })
+        : null;
     const extra = JSON.stringify({
-      verificationStatus: 'pending',
-      role: 'client',
-      employeeId: input.employeeId || '',
-      branchId: branch ? String(branch.id) : '',
-      phone: input.phone || '',
+      verificationStatus: "pending",
+      role: "client",
+      employeeId: input.employeeId || "",
+      branchId: branch ? String(branch.id) : "",
+      phone: input.phone || "",
       createdByStaffTicket: true,
     });
 
@@ -927,20 +3055,31 @@ export class TicketsService {
           user_id: userId,
           status: 0n,
           username: email,
-          passwd: encodePassword('12345678@A'),
-          backend: 'react',
+          passwd: encodePassword("12345678@A"),
+          backend: "react",
           extra,
           registered: new Date(),
         },
       }),
       this.prisma.config.upsert({
-        where: { namespace_key: { namespace: 'react_user_verification', key: email } },
-        create: { namespace: 'react_user_verification', key: email, value: 'pending' },
-        update: { value: 'pending', updated: new Date() },
+        where: {
+          namespace_key: { namespace: "react_user_verification", key: email },
+        },
+        create: {
+          namespace: "react_user_verification",
+          key: email,
+          value: "pending",
+        },
+        update: { value: "pending", updated: new Date() },
       }),
       this.prisma.userCdata.upsert({
         where: { user_id: userId },
-        create: { user_id: userId, email, name: input.name || email, phone: input.phone || undefined },
+        create: {
+          user_id: userId,
+          email,
+          name: input.name || email,
+          phone: input.phone || undefined,
+        },
         update: {
           name: input.name || email,
           email,
@@ -951,103 +3090,326 @@ export class TicketsService {
     return userId;
   }
 
-  private async saveAttachments(tx: any, entryId: bigint, uploads: Array<{ originalname: string; mimetype: string; buffer: Buffer; size: number }>, timestamp: Date) {
-    if (uploads.length > 5 || uploads.some(file => file.size > 8 * 1024 * 1024)) throw new BadRequestException('You can attach up to five files of 8 MB each.');
+  private async saveAttachments(
+    tx: any,
+    entryId: bigint,
+    uploads: Array<{
+      originalname: string;
+      mimetype: string;
+      buffer: Buffer;
+      size: number;
+    }>,
+    timestamp: Date,
+  ) {
+    if (
+      uploads.length > 5 ||
+      uploads.some((file) => file.size > 8 * 1024 * 1024)
+    )
+      throw new BadRequestException(
+        "You can attach up to five files of 8 MB each.",
+      );
     let total = 0;
     for (const upload of uploads) {
-      const filename = String(upload.originalname || 'attachment').replace(/[\\/\x00-\x1f\x7f]/g, '_').slice(0, 255);
-      const ext = filename.split('.').pop()?.toLowerCase() || '';
-      if (!['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip'].includes(ext)) throw new BadRequestException('Unsupported attachment type.');
+      const filename = String(upload.originalname || "attachment")
+        .replace(/[\\/\x00-\x1f\x7f]/g, "_")
+        .slice(0, 255);
+      const ext = filename.split(".").pop()?.toLowerCase() || "";
+      if (
+        ![
+          "pdf",
+          "png",
+          "jpg",
+          "jpeg",
+          "gif",
+          "webp",
+          "txt",
+          "csv",
+          "doc",
+          "docx",
+          "xls",
+          "xlsx",
+          "zip",
+        ].includes(ext)
+      )
+        throw new BadRequestException("Unsupported attachment type.");
       total += upload.size;
-      const file = await tx.file.create({ data: { name: filename, type: /^[\w.+-]+\/[\w.+-]+$/.test(upload.mimetype) ? upload.mimetype : 'application/octet-stream', size: BigInt(upload.size), key: randomBytes(32).toString('hex'), signature: createHash('sha256').update(upload.buffer).digest('hex'), created: timestamp } });
-      await tx.fileChunk.create({ data: { file_id: file.id, chunk_id: 0, filedata: Uint8Array.from(upload.buffer) } });
-      await tx.attachment.create({ data: { object_id: entryId, type: 'H', file_id: file.id, name: filename } });
+      const file = await tx.file.create({
+        data: {
+          name: filename,
+          type: /^[\w.+-]+\/[\w.+-]+$/.test(upload.mimetype)
+            ? upload.mimetype
+            : "application/octet-stream",
+          size: BigInt(upload.size),
+          key: randomBytes(32).toString("hex"),
+          signature: createHash("sha256").update(upload.buffer).digest("hex"),
+          created: timestamp,
+        },
+      });
+      await tx.fileChunk.create({
+        data: {
+          file_id: file.id,
+          chunk_id: 0,
+          filedata: Uint8Array.from(upload.buffer),
+        },
+      });
+      await tx.attachment.create({
+        data: {
+          object_id: entryId,
+          type: "H",
+          file_id: file.id,
+          name: filename,
+        },
+      });
     }
-    if (total > 15 * 1024 * 1024) throw new BadRequestException('Combined attachments are too large.');
+    if (total > 15 * 1024 * 1024)
+      throw new BadRequestException("Combined attachments are too large.");
   }
 
-  async reply(number: string, body: any, sessionToken: string, accessToken: string, uploads: Array<{ originalname: string; mimetype: string; buffer: Buffer; size: number }> = []) {
-    const { row, view } = await this.get(number);
+  async reply(
+    number: string,
+    body: any,
+    sessionToken: string,
+    accessToken: string,
+    uploads: Array<{
+      originalname: string;
+      mimetype: string;
+      buffer: Buffer;
+      size: number;
+    }> = [],
+  ) {
+    const loaded = await this.get(number);
+    let row = loaded.row;
+    let view = loaded.view;
+    // Merged child replies route to the parent ticket.
+    if (row.ticket_pid && (Number(row.flags || 0) & TICKET_FLAG_LINKED) === 0) {
+      const parent = await this.prisma.ticket.findUnique({ where: { ticket_id: row.ticket_pid } });
+      if (parent) {
+        row = parent;
+        view = await this.view(parent);
+      }
+    }
     const session = await this.security.readSession(sessionToken);
-    const actor = session ? await this.prisma.userEmail.findFirst({ where: { address: { equals: session.email, mode: 'insensitive' } } }) : null;
-    const staffRow = session ? await this.prisma.staff.findFirst({ where: { email: { equals: session.email, mode: 'insensitive' }, isactive: 1 } }) : null;
-    const staffExtra = parse(staffRow?.extra), staff = Boolean(staffRow && Number(staffExtra.authVersion || 0) === session?.sessionVersion);
-    if (staff && staffRow) await this.assertStaffTicketAccess(number, staffRow.staff_id);
-    const actorAccount = actor ? await this.prisma.userAccount.findUnique({ where: { user_id: actor.user_id } }) : null;
+    const actor = session
+      ? await this.prisma.userEmail.findFirst({
+          where: { address: { equals: session.email, mode: "insensitive" } },
+        })
+      : null;
+    const staffRow = session
+      ? await this.prisma.staff.findFirst({
+          where: {
+            email: { equals: session.email, mode: "insensitive" },
+            isactive: 1,
+          },
+        })
+      : null;
+    const staffExtra = parse(staffRow?.extra),
+      staff = Boolean(
+        staffRow &&
+        Number(staffExtra.authVersion || 0) === session?.sessionVersion,
+      );
+    let staffActor: TicketActor | null = null;
+    if (staff && staffRow) {
+      const access = await this.assertStaffTicketPermission(
+        number,
+        staffRow.staff_id,
+        "ticket.reply",
+        "reply to this ticket",
+      );
+      staffActor = access.actor;
+    }
+    const actorAccount = actor
+      ? await this.prisma.userAccount.findUnique({
+          where: { user_id: actor.user_id },
+        })
+      : null;
     const clientExtra = parse(actorAccount?.extra);
-    const verification = actor ? await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_user_verification', key: session?.email.toLowerCase() || '' } } }) : null;
-    const client = Boolean(actorAccount?.backend === 'react' && actorAccount.status !== 0n && (clientExtra.role || 'client') === 'client' && (verification?.value || clientExtra.verificationStatus) === 'approved' && Number(clientExtra.authVersion || 0) === session?.sessionVersion);
-    const email = this.security.email(body.requesterEmail || body.authorEmail || session?.email);
-    const collaborator = view.collaborators.find((person: any) => person.active && person.email.toLowerCase() === email);
-    const authenticatedRequester = Boolean(client && session?.email.toLowerCase() === email && (email === view.requesterEmail.toLowerCase() || collaborator));
+    const verification = actor
+      ? await this.prisma.config.findUnique({
+          where: {
+            namespace_key: {
+              namespace: "react_user_verification",
+              key: session?.email.toLowerCase() || "",
+            },
+          },
+        })
+      : null;
+    const client = Boolean(
+      actorAccount?.backend === "react" &&
+      actorAccount.status !== 0n &&
+      (clientExtra.role || "client") === "client" &&
+      (verification?.value || clientExtra.verificationStatus) === "approved" &&
+      Number(clientExtra.authVersion || 0) === session?.sessionVersion,
+    );
+    const email = this.security.email(
+      body.requesterEmail || body.authorEmail || session?.email,
+    );
+    const collaborator = view.collaborators.find(
+      (person: any) => person.active && person.email.toLowerCase() === email,
+    );
+    const authenticatedRequester = Boolean(
+      client &&
+      session?.email.toLowerCase() === email &&
+      (email === view.requesterEmail.toLowerCase() || collaborator),
+    );
     const hash = parse((await this.threadFor(row.ticket_id)).extra).accessHash;
-    const given = createHash('sha256').update(accessToken || '').digest(), expected = Buffer.from(hash || '', 'hex');
-    const validAccess = expected.length > 0 && expected.length === given.length && timingSafeEqual(expected, given) && email === view.requesterEmail.toLowerCase();
-    if (!staff && !authenticatedRequester && !validAccess) throw new ForbiddenException('A valid ticket access token or signed-in requester account is required to reply.');
+    const given = createHash("sha256")
+        .update(accessToken || "")
+        .digest(),
+      expected = Buffer.from(hash || "", "hex");
+    const validAccess =
+      expected.length > 0 &&
+      expected.length === given.length &&
+      timingSafeEqual(expected, given) &&
+      email === view.requesterEmail.toLowerCase();
+    if (!staff && !authenticatedRequester && !validAccess)
+      throw new ForbiddenException(
+        "A valid ticket access token or signed-in requester account is required to reply.",
+      );
     const message = this.security.clean(body.message, 20000);
-    if (!message) throw new BadRequestException('Reply message is required.');
-    const timestamp = new Date(), thread = await this.threadFor(row.ticket_id);
+    if (!message) throw new BadRequestException("Reply message is required.");
+    const timestamp = new Date(),
+      thread = await this.threadFor(row.ticket_id);
     const internal = staff && body.internal === true;
-    const entry = await this.prisma.$transaction(async tx => {
-      const created = await tx.threadEntry.create({ data: { thread_id: thread.id, user_id: actor?.user_id || 0n, staff_id: BigInt(staffRow?.staff_id || 0), type: staff ? (internal ? 'N' : 'R') : 'M', poster: staff ? [staffRow?.firstname, staffRow?.lastname].filter(Boolean).join(' ') : collaborator?.name || view.requesterName, title: null, body: message, recipients: JSON.stringify(body.recipients || []), ip_address: '', created: timestamp, updated: timestamp } });
+    const entry = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.threadEntry.create({
+        data: {
+          thread_id: thread.id,
+          user_id: actor?.user_id || 0n,
+          staff_id: BigInt(staffRow?.staff_id || 0),
+          type: staff ? (internal ? "N" : "R") : "M",
+          poster: staff
+            ? [staffRow?.firstname, staffRow?.lastname]
+                .filter(Boolean)
+                .join(" ")
+            : collaborator?.name || view.requesterName,
+          title: null,
+          body: message,
+          recipients: JSON.stringify(body.recipients || []),
+          ip_address: "",
+          created: timestamp,
+          updated: timestamp,
+        },
+      });
       await this.saveAttachments(tx, created.id, uploads, timestamp);
       return created;
     });
     const update: any = { updated: timestamp };
     if (staff && !internal) update.isanswered = 1;
+    if (!staff) update.isanswered = 0;
     let transitionEventId: bigint | null = null;
     let statusTransition: { from: string; to: string } | null = null;
-    if (!staff && view.status === 'closed') {
-      const open = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: 'open', mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+    if (!staff && view.status === "closed") {
+      const open = await this.prisma.ticketStatus.findFirst({
+        where: { state: { equals: "open", mode: "insensitive" } },
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      });
       if (open) {
         update.status_id = open.id;
         update.reopened = timestamp;
         update.closed = null;
         transitionEventId = 3n; // reopened
-        statusTransition = { from: view.statusName, to: open.name || open.state || 'Open' };
+        statusTransition = {
+          from: view.statusName,
+          to: open.name || open.state || "Open",
+        };
       }
     }
-    if (staff && ['open','pending','closed'].includes(String(body.status))) {
-      const next = await this.prisma.ticketStatus.findFirst({ where: { state: { equals: String(body.status), mode: 'insensitive' } }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
+    if (staff && ["open", "pending", "closed"].includes(String(body.status))) {
+      const next = await this.prisma.ticketStatus.findFirst({
+        where: { state: { equals: String(body.status), mode: "insensitive" } },
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      });
       if (next) {
+        const currentState = String(view.status || "open").toLowerCase();
+        const nextState = String(body.status).toLowerCase();
+        const isCloseTransition =
+          nextState === "closed" && currentState !== "closed";
+        const isReopenTransition =
+          nextState !== "closed" && currentState === "closed";
+        if ((isCloseTransition || isReopenTransition) && staffActor) {
+          assertTicketPermission(
+            staffActor,
+            row,
+            "ticket.close",
+            isCloseTransition ? "close this ticket" : "reopen this ticket",
+          );
+        }
+        if (isCloseTransition && Number(row.staff_id || 0) <= 0 && Number(row.team_id || 0) <= 0) {
+          throw new BadRequestException("Assign this ticket before resolving or closing it.");
+        }
         update.status_id = next.id;
         if (next.id !== row.status_id) {
-          const currentStatus = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
-          statusTransition = { from: currentStatus?.name || currentStatus?.state || 'Previous', to: next.name || next.state || String(body.status) };
+          const currentStatus = await this.prisma.ticketStatus.findUnique({
+            where: { id: row.status_id },
+          });
+          statusTransition = {
+            from: currentStatus?.name || currentStatus?.state || "Previous",
+            to: next.name || next.state || String(body.status),
+          };
         }
-        if (String(body.status) === 'closed' && view.status !== 'closed') {
+        if (String(body.status) === "closed" && view.status !== "closed") {
           update.closed = timestamp;
           update.isoverdue = 0;
           transitionEventId = 2n; // closed
-        } else if (String(body.status) !== 'closed' && view.status === 'closed') {
+        } else if (
+          String(body.status) !== "closed" &&
+          view.status === "closed"
+        ) {
           update.reopened = timestamp;
           update.closed = null;
           transitionEventId = 3n; // reopened
         }
       }
     }
-    await this.prisma.ticket.update({ where: { ticket_id: row.ticket_id }, data: update });
+    await this.prisma.ticket.update({
+      where: { ticket_id: row.ticket_id },
+      data: update,
+    });
     if (transitionEventId) {
       await this.prisma.threadEvent.create({
         data: {
           thread_id: thread.id,
-          thread_type: 'T',
+          thread_type: "T",
           event_id: transitionEventId,
           staff_id: BigInt(staffRow?.staff_id || row.staff_id || 0),
           team_id: row.team_id,
           dept_id: row.dept_id,
           topic_id: row.topic_id,
-          username: staff ? [staffRow?.firstname, staffRow?.lastname].filter(Boolean).join(' ') : (collaborator?.name || view.requesterName || 'SYSTEM'),
-          uid: staff ? BigInt(staffRow?.staff_id || 0) : (actor?.user_id || 0n),
-          uid_type: staff ? 'S' : 'U',
+          username: staff
+            ? [staffRow?.firstname, staffRow?.lastname]
+                .filter(Boolean)
+                .join(" ")
+            : collaborator?.name || view.requesterName || "SYSTEM",
+          uid: staff ? BigInt(staffRow?.staff_id || 0) : actor?.user_id || 0n,
+          uid_type: staff ? "S" : "U",
           timestamp,
         },
       });
     }
-    const recipients = staff ? (Array.isArray(body.recipients) ? body.recipients : [view.requesterEmail]) : [view.requesterEmail];
-    if (!internal) void this.mail.sendNotice(recipients, (staff ? 'Reply to' : 'Customer reply on') + ' ticket #' + number, message, number);
-    const refreshedView = await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } }));
-    await this.notifications.notifyTicketReply(refreshedView, { entryId: entry.id, from: staff ? 'staff' : 'client', actorName: entry.poster, message, internal });
+    const recipients = staff
+      ? Array.isArray(body.recipients)
+        ? body.recipients
+        : [view.requesterEmail]
+      : [view.requesterEmail];
+    if (!internal)
+      void this.mail.sendNotice(
+        recipients,
+        (staff ? "Reply to" : "Customer reply on") + " ticket #" + number,
+        message,
+        number,
+      );
+    const refreshedView = await this.view(
+      await this.prisma.ticket.findUniqueOrThrow({
+        where: { ticket_id: row.ticket_id },
+      }),
+    );
+    await this.notifications.notifyTicketReply(refreshedView, {
+      entryId: entry.id,
+      from: staff ? "staff" : "client",
+      actorName: entry.poster,
+      message,
+      internal,
+    });
     if (statusTransition) {
       await this.notifications.notifyTicketStatusChanged(refreshedView, {
         from: statusTransition.from,
@@ -1057,20 +3419,41 @@ export class TicketsService {
         dedupeKey: `status-reply:${row.ticket_id}:${timestamp.getTime()}`,
       });
     }
-    const attached = await this.prisma.attachment.findMany({ where: { object_id: entry.id, type: 'H' }, orderBy: { id: 'asc' } });
-    return { message: { id: String(entry.id), ticketNumber: number, author: entry.poster, authorEmail: staff ? session!.email : email, kind: staff ? 'agent' : collaborator ? 'collaborator' : 'client', internal, body: message, attachments: attached.map(item => item.name || ''), attachmentFiles: attached.map(item => ({ id: String(item.id), name: item.name || '' })), recipients, createdAt: timestamp.toISOString() }, ticket: refreshedView };
+    const attached = await this.prisma.attachment.findMany({
+      where: { object_id: entry.id, type: "H" },
+      orderBy: { id: "asc" },
+    });
+    return {
+      message: {
+        id: String(entry.id),
+        ticketNumber: number,
+        author: entry.poster,
+        authorEmail: staff ? session!.email : email,
+        kind: staff ? "agent" : collaborator ? "collaborator" : "client",
+        internal,
+        body: message,
+        attachments: attached.map((item) => item.name || ""),
+        attachmentFiles: attached.map((item) => ({
+          id: String(item.id),
+          name: item.name || "",
+        })),
+        recipients,
+        createdAt: timestamp.toISOString(),
+      },
+      ticket: refreshedView,
+    };
   }
 
   async update(number: string, input: any, actorStaffId?: number) {
-    if (typeof actorStaffId === 'number') await this.assertStaffTicketAccess(number, actorStaffId);
-    const scope = typeof actorStaffId === 'number' ? await this.ticketScope(actorStaffId) : null;
-    if (scope && !scope.isAdmin) {
-      const restricted = ['priority', 'subject', 'department', 'topic', 'slaId', 'dueAt', 'duedate'];
-      if (restricted.some((field) => input?.[field] !== undefined)) {
-        throw new ForbiddenException('Agents can only change the ticket status.');
-      }
-    }
-    const { row, view: before } = await this.get(number);
+    const row =
+      typeof actorStaffId === "number"
+        ? await this.assertStaffTicketAccess(number, actorStaffId)
+        : (await this.get(number)).row;
+    const actor =
+      typeof actorStaffId === "number"
+        ? await this.ticketActor(actorStaffId)
+        : null;
+    const before = await this.view(row);
     const now = new Date();
     const ticketUpdate: any = { updated: now };
     const eventsToCreate: Array<{
@@ -1083,20 +3466,141 @@ export class TicketsService {
     }> = [];
     let statusTransition: { from: string; to: string } | null = null;
     let assignedStaff: { staffId: number; name: string } | null = null;
-    let departmentChanged: string | null = null;
+    let departmentChanged: { from: string; to: string; toDeptId: bigint } | null = null;
     let priorityChanged: string | null = null;
+
+    if (actor) {
+      // Field-level permission checks (before applying changes).
+      const wantsStatus =
+        input.statusId !== undefined || input.status !== undefined;
+      const wantsAssignee =
+        input.assigneeEmail !== undefined || input.assignee !== undefined;
+      const wantsDepartment = input.department !== undefined;
+      const wantsTopic = input.topic !== undefined;
+      const wantsPriority = input.priority !== undefined;
+      const wantsSubject = input.subject !== undefined;
+      const wantsSla = input.slaId !== undefined;
+      const wantsDue = input.dueAt !== undefined || input.duedate !== undefined;
+      const wantsOverdue = input.overdue !== undefined;
+
+      if (
+        wantsPriority ||
+        wantsSubject ||
+        wantsTopic ||
+        wantsSla ||
+        wantsDue
+      ) {
+        assertTicketPermission(actor, row, "ticket.edit", "edit this ticket");
+      }
+      if (wantsOverdue) {
+        assertTicketPermission(
+          actor,
+          row,
+          "ticket.overdue",
+          input.overdue ? "mark this ticket overdue" : "clear overdue on this ticket",
+        );
+      }
+      if (wantsDepartment) {
+        assertTicketPermission(
+          actor,
+          row,
+          "ticket.transfer",
+          "transfer this ticket",
+        );
+      }
+      if (wantsAssignee) {
+        const requestedAssignee = String(
+          input.assigneeEmail ?? input.assignee ?? "",
+        ).trim();
+        const clearing = !requestedAssignee;
+        // Transfer clearing assigneeEmail alongside department should not require ticket.release.
+        if (clearing && !wantsDepartment) {
+          assertTicketPermission(
+            actor,
+            row,
+            "ticket.release",
+            "release this ticket",
+          );
+        } else if (!clearing) {
+          const actorEmail = String(actor.staff?.email || "")
+            .trim()
+            .toLowerCase();
+          const assigningSelf = Boolean(
+            actorEmail && requestedAssignee.toLowerCase() === actorEmail,
+          );
+          // Claiming or assigning a ticket to yourself is always allowed.
+          // ticket.assign is only required when assigning another agent.
+          if (!assigningSelf) {
+            assertTicketPermission(
+              actor,
+              row,
+              "ticket.assign",
+              "assign this ticket",
+            );
+          }
+        }
+      }
+      if (wantsStatus) {
+        // Determine transition type against current status.
+        const currentStatusRow = await this.prisma.ticketStatus.findUnique({
+          where: { id: row.status_id },
+        });
+        const currentState = String(
+          currentStatusRow?.state || currentStatusRow?.name || "open",
+        ).toLowerCase();
+        const next = await this.resolveStatus(input.statusId, input.status);
+        const nextState = String(next.state || next.name || "").toLowerCase();
+        const closes = nextState === "closed" && currentState !== "closed";
+        const reopens = nextState !== "closed" && currentState === "closed";
+        if (closes || reopens) {
+          assertTicketPermission(
+            actor,
+            row,
+            "ticket.close",
+            closes ? "close this ticket" : "reopen this ticket",
+          );
+        } else if (next.id !== row.status_id) {
+          assertTicketPermission(
+            actor,
+            row,
+            "ticket.edit",
+            "change this ticket status",
+          );
+        }
+        if (closes) {
+          const assigneeEmail = input.assigneeEmail;
+          const willBeAssigned =
+            assigneeEmail !== undefined
+              ? String(assigneeEmail || "").trim().length > 0
+              : Number(row.staff_id || 0) > 0 || Number(row.team_id || 0) > 0;
+          if (!willBeAssigned) {
+            throw new BadRequestException("Assign this ticket before resolving or closing it.");
+          }
+        }
+        // Stash resolved status for use below by attaching to input (non-enumerable-ish not needed; just reuse via local var pattern below)
+        (input as any).__resolvedStatus = next;
+        (input as any).__currentStatusRow = currentStatusRow;
+      }
+    }
 
     if (input.statusId !== undefined || input.status !== undefined) {
       const status = await this.resolveStatus(input.statusId, input.status);
       ticketUpdate.status_id = status.id;
-      const nextState = String(status.state || status.name || '').toLowerCase();
-      const isReopenedStatus = String(status.name || '').trim().toLowerCase() === 'reopened';
-      const currentStatusRow = await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
-      const currentState = String(currentStatusRow?.state || currentStatusRow?.name || 'open').toLowerCase();
+      const nextState = String(status.state || status.name || "").toLowerCase();
+      const isReopenedStatus =
+        String(status.name || "")
+          .trim()
+          .toLowerCase() === "reopened";
+      const currentStatusRow = await this.prisma.ticketStatus.findUnique({
+        where: { id: row.status_id },
+      });
+      const currentState = String(
+        currentStatusRow?.state || currentStatusRow?.name || "open",
+      ).toLowerCase();
       if (status.id !== row.status_id) {
         statusTransition = {
-          from: currentStatusRow?.name || currentStatusRow?.state || 'Previous',
-          to: status.name || status.state || 'Updated',
+          from: currentStatusRow?.name || currentStatusRow?.state || "Previous",
+          to: status.name || status.state || "Updated",
         };
       }
       if (isReopenedStatus) {
@@ -1107,11 +3611,11 @@ export class TicketsService {
           ticketUpdate.closed = null;
           eventsToCreate.push({ event_id: 3n });
         }
-      } else if (nextState === 'closed' && currentState !== 'closed') {
+      } else if (nextState === "closed" && currentState !== "closed") {
         ticketUpdate.closed = now;
         ticketUpdate.isoverdue = 0;
         eventsToCreate.push({ event_id: 2n });
-      } else if (nextState !== 'closed' && currentState === 'closed') {
+      } else if (nextState !== "closed" && currentState === "closed") {
         ticketUpdate.reopened = now;
         ticketUpdate.closed = null;
         eventsToCreate.push({ event_id: 3n });
@@ -1119,76 +3623,130 @@ export class TicketsService {
     }
     if (input.overdue !== undefined) {
       ticketUpdate.isoverdue = input.overdue ? 1 : 0;
-      if (input.overdue && !row.isoverdue) {
-        eventsToCreate.push({ event_id: 8n });
+      if (input.overdue) {
+        ticketUpdate.overdue_at = now;
+        if (!row.isoverdue) {
+          eventsToCreate.push({ event_id: 8n });
+        }
+      } else {
+        ticketUpdate.overdue_at = null;
       }
     }
     if (input.assigneeEmail !== undefined) {
-      const staff = input.assigneeEmail ? await this.prisma.staff.findFirst({ where: { email: { equals: String(input.assigneeEmail), mode: 'insensitive' }, isactive: 1 } }) : null;
-      if (input.assigneeEmail && !staff) throw new BadRequestException('Choose an active agent or administrator.');
-      if (staff && Number(staff.isadmin) && !scope?.isSuperadmin) {
-        throw new ForbiddenException('Only an agent in your department can be assigned this ticket.');
-      }
-      if (staff && scope && !scope.isSuperadmin && !scope.deptIds.has(Number(staff.dept_id))) {
-        throw new ForbiddenException('That agent is outside your department jurisdiction.');
-      }
-      if (scope && !scope.isAdmin) {
-        if (staff) {
-          if (staff.staff_id !== scope.staffId) {
-            throw new ForbiddenException('Agents can only claim tickets for themselves.');
-          }
-          if (Number(row.staff_id) !== 0 && Number(row.staff_id) !== scope.staffId) {
-            throw new ForbiddenException('This ticket is already assigned to another agent.');
-          }
-        } else if (Number(row.staff_id) !== scope.staffId) {
-          throw new ForbiddenException('Agents cannot unassign tickets assigned to another agent.');
-        }
+      const staff = input.assigneeEmail
+        ? await this.prisma.staff.findFirst({
+            where: {
+              email: {
+                equals: String(input.assigneeEmail),
+                mode: "insensitive",
+              },
+              isactive: 1,
+            },
+          })
+        : null;
+      if (input.assigneeEmail && !staff)
+        throw new BadRequestException(
+          "Choose an active agent or administrator.",
+        );
+      if (
+        staff &&
+        Number(staff.isadmin) &&
+        !actor?.isSuperAdmin &&
+        Number(staff.staff_id) !== actor?.staffId
+      ) {
+        throw new ForbiddenException(
+          "Only an agent in your department can be assigned this ticket.",
+        );
       }
       ticketUpdate.staff_id = BigInt(staff?.staff_id || 0);
       if (staff && BigInt(staff.staff_id) !== row.staff_id) {
-        eventsToCreate.push({ event_id: 4n, staff_id: BigInt(staff.staff_id) });
+        eventsToCreate.push({
+          event_id: THREAD_EVENT_ASSIGNED,
+          staff_id: BigInt(staff.staff_id),
+        });
         assignedStaff = {
           staffId: staff.staff_id,
-          name: [staff.firstname, staff.lastname].filter(Boolean).join(' ') || staff.username || '',
+          name:
+            [staff.firstname, staff.lastname].filter(Boolean).join(" ") ||
+            staff.username ||
+            "",
         };
       } else if (!staff && row.staff_id > 0n) {
-        eventsToCreate.push({ event_id: 5n, staff_id: 0n });
+        eventsToCreate.push({ event_id: THREAD_EVENT_RELEASED, staff_id: 0n });
       }
-    } else if (input.assignee !== undefined) throw new BadRequestException('Select an active agent from the staff directory.');
+    } else if (input.assignee !== undefined)
+      throw new BadRequestException(
+        "Select an active agent from the staff directory.",
+      );
     const cdata: any = {};
     if (input.priority) {
-      const priority = await this.prisma.ticketPriority.findFirst({ where: { priority: { equals: String(input.priority), mode: 'insensitive' } } });
-      if (!priority) throw new BadRequestException('Choose a valid ticket priority.');
+      const priority = await this.prisma.ticketPriority.findFirst({
+        where: {
+          priority: { equals: String(input.priority), mode: "insensitive" },
+        },
+      });
+      if (!priority)
+        throw new BadRequestException("Choose a valid ticket priority.");
       cdata.priority = priority.priority;
-      if (priority.priority.toLowerCase() !== String(before.priority || '').toLowerCase()) {
+      if (
+        priority.priority.toLowerCase() !==
+        String(before.priority || "").toLowerCase()
+      ) {
         priorityChanged = priority.priority;
       }
     }
-    if (input.subject !== undefined) cdata.subject = this.security.clean(input.subject, 255);
+    if (input.subject !== undefined)
+      cdata.subject = this.security.clean(input.subject, 255);
     if (input.department !== undefined) {
-      const d = await this.prisma.department.findFirst({ where: { name: { equals: String(input.department), mode: 'insensitive' } } });
-      if (!d) throw new BadRequestException('Choose a valid department.');
-      if (scope && !scope.isSuperadmin && !scope.deptIds.has(Number(d.id))) {
-        throw new ForbiddenException('You cannot move a ticket outside your department jurisdiction.');
-      }
+      const d = await this.prisma.department.findFirst({
+        where: {
+          name: { equals: String(input.department), mode: "insensitive" },
+        },
+      });
+      if (!d) throw new BadRequestException("Choose a valid department.");
+      // Transfer permission is already checked above; allow transfer to any active department.
       ticketUpdate.dept_id = d.id;
       if (d.id !== row.dept_id) {
-        eventsToCreate.push({ event_id: 6n, dept_id: d.id });
-        departmentChanged = d.name;
+        eventsToCreate.push({
+          event_id: THREAD_EVENT_TRANSFERRED,
+          dept_id: d.id,
+        });
+        departmentChanged = {
+          from: before.department || String(row.dept_id),
+          to: d.name,
+          toDeptId: d.id,
+        };
+        if (input.assigneeEmail === undefined && row.staff_id > 0n) {
+          ticketUpdate.staff_id = 0n;
+          eventsToCreate.push({
+            event_id: THREAD_EVENT_RELEASED,
+            staff_id: 0n,
+          });
+        }
+        if (
+          (input.assigneeEmail === undefined || !input.assigneeEmail) &&
+          row.team_id > 0n
+        ) {
+          ticketUpdate.team_id = 0n;
+        }
       }
     }
     if (input.topic !== undefined) {
-      const topic = await this.prisma.helpTopic.findFirst({ where: { topic: { equals: String(input.topic), mode: 'insensitive' } } });
-      if (!topic) throw new BadRequestException('Choose a valid help topic.');
+      const topic = await this.prisma.helpTopic.findFirst({
+        where: { topic: { equals: String(input.topic), mode: "insensitive" } },
+      });
+      if (!topic) throw new BadRequestException("Choose a valid help topic.");
       ticketUpdate.topic_id = topic.topic_id;
     }
     let slaIdChanged = false;
     if (input.slaId !== undefined) {
-      const requested = String(input.slaId ?? '');
-      const nextId = /^\d+$/.test(requested) && requested !== '0' ? Number(requested) : 0;
+      const requested = String(input.slaId ?? "");
+      const nextId =
+        /^\d+$/.test(requested) && requested !== "0" ? Number(requested) : 0;
       if (nextId) {
         const nextSla = await this.slaSchedule.getSla(nextId);
-        if (!nextSla || !(Number(nextSla.flags) & 1)) throw new BadRequestException('Choose an active SLA plan.');
+        if (!nextSla || !(Number(nextSla.flags) & 1))
+          throw new BadRequestException("Choose an active SLA plan.");
       }
       ticketUpdate.sla_id = BigInt(nextId);
       slaIdChanged = true;
@@ -1196,13 +3754,15 @@ export class TicketsService {
     let dueChanged = false;
     let explicitDueChanged = false;
     if (input.dueAt !== undefined || input.duedate !== undefined) {
-      if (scope && !scope.isAdmin) {
-        throw new ForbiddenException('Agents cannot override the SLA deadline.');
-      }
       const rawDue = input.dueAt !== undefined ? input.dueAt : input.duedate;
       const parsedDue = parseDueDate(rawDue);
-      if (rawDue !== null && rawDue !== undefined && rawDue !== '' && !parsedDue) {
-        throw new BadRequestException('Choose a valid due date.');
+      if (
+        rawDue !== null &&
+        rawDue !== undefined &&
+        rawDue !== "" &&
+        !parsedDue
+      ) {
+        throw new BadRequestException("Choose a valid due date.");
       }
       ticketUpdate.duedate = parsedDue;
       dueChanged = true;
@@ -1212,101 +3772,230 @@ export class TicketsService {
     // osTicket transient SLA rules: on transfer or help topic change, a
     // transient SLA may be replaced by the new department/topic's
     // non-transient SLA. A permanent SLA stays attached to the ticket.
-    if (!slaIdChanged && (ticketUpdate.dept_id !== undefined || ticketUpdate.topic_id !== undefined)) {
+    if (
+      !slaIdChanged &&
+      (ticketUpdate.dept_id !== undefined ||
+        ticketUpdate.topic_id !== undefined)
+    ) {
       const [changedDepartment, changedTopic] = await Promise.all([
-        this.prisma.department.findUnique({ where: { id: ticketUpdate.dept_id !== undefined ? ticketUpdate.dept_id : row.dept_id } }),
-        this.prisma.helpTopic.findUnique({ where: { topic_id: ticketUpdate.topic_id !== undefined ? ticketUpdate.topic_id : row.topic_id } }),
+        this.prisma.department.findUnique({
+          where: {
+            id:
+              ticketUpdate.dept_id !== undefined
+                ? ticketUpdate.dept_id
+                : row.dept_id,
+          },
+        }),
+        this.prisma.helpTopic.findUnique({
+          where: {
+            topic_id:
+              ticketUpdate.topic_id !== undefined
+                ? ticketUpdate.topic_id
+                : row.topic_id,
+          },
+        }),
       ]);
-      const currentSla = Number(row.sla_id) > 0 ? await this.slaSchedule.getSla(row.sla_id) : null;
-      const currentTransient = currentSla ? Boolean(Number(currentSla.flags) & 2) : false;
+      const currentSla =
+        Number(row.sla_id) > 0
+          ? await this.slaSchedule.getSla(row.sla_id)
+          : null;
+      const currentTransient = currentSla
+        ? Boolean(Number(currentSla.flags) & 2)
+        : false;
       const currentMissing = !(Number(row.sla_id) > 0);
       const candidateId = await this.slaSchedule.resolveSlaId({
         explicitSlaId: 0,
         // Prefer the department's SLA when the ticket is transferred and the
         // help topic's SLA when the topic changes.
-        source: ticketUpdate.dept_id !== undefined ? 'email' : 'web',
+        source: ticketUpdate.dept_id !== undefined ? "email" : "web",
         topicSlaId: changedTopic?.sla_id,
         departmentSlaId: changedDepartment?.sla_id,
       });
       if (candidateId && candidateId !== Number(row.sla_id)) {
         const candidate = await this.slaSchedule.getSla(candidateId);
-        const candidateActive = candidate ? Boolean(Number(candidate.flags) & 1) : false;
-        const candidateTransient = candidate ? Boolean(Number(candidate.flags) & 2) : false;
-        if (candidateActive && (currentMissing || (currentTransient && !candidateTransient))) {
+        const candidateActive = candidate
+          ? Boolean(Number(candidate.flags) & 1)
+          : false;
+        const candidateTransient = candidate
+          ? Boolean(Number(candidate.flags) & 2)
+          : false;
+        if (
+          candidateActive &&
+          (currentMissing || (currentTransient && !candidateTransient))
+        ) {
           ticketUpdate.sla_id = BigInt(candidateId);
           slaIdChanged = true;
         }
       }
     }
 
-    const nextSlaId = ticketUpdate.sla_id !== undefined ? Number(ticketUpdate.sla_id) : Number(row.sla_id);
-    const nextDepartmentId = ticketUpdate.dept_id !== undefined ? Number(ticketUpdate.dept_id) : Number(row.dept_id);
-    if (slaIdChanged || ticketUpdate.dept_id !== undefined || (nextSlaId > 0 && !row.est_duedate)) {
+    const nextSlaId =
+      ticketUpdate.sla_id !== undefined
+        ? Number(ticketUpdate.sla_id)
+        : Number(row.sla_id);
+    const nextDepartmentId =
+      ticketUpdate.dept_id !== undefined
+        ? Number(ticketUpdate.dept_id)
+        : Number(row.dept_id);
+    const clearingOverdue = input.overdue !== undefined && !input.overdue;
+    if (clearingOverdue) {
+      // Clearing overdue restarts the SLA countdown from now while keeping
+      // the same SLA plan and leaving the ticket creation date untouched.
+      ticketUpdate.sla_start = now;
+      ticketUpdate.overdue_at = null;
+      if (
+        input.dueAt === undefined &&
+        input.duedate === undefined &&
+        row.duedate &&
+        row.duedate.getTime() <= now.getTime()
+      ) {
+        ticketUpdate.duedate = null;
+        dueChanged = true;
+      }
+    }
+    if (
+      clearingOverdue ||
+      slaIdChanged ||
+      ticketUpdate.dept_id !== undefined ||
+      (nextSlaId > 0 && !row.est_duedate)
+    ) {
       const estimated = nextSlaId
-        ? await this.slaSchedule.estimateDueDate({ slaId: nextSlaId, start: row.created, departmentId: nextDepartmentId })
+        ? await this.slaSchedule.estimateDueDate({
+            slaId: nextSlaId,
+            start: ticketUpdate.sla_start ?? row.sla_start ?? row.created,
+            departmentId: nextDepartmentId,
+          })
         : null;
       ticketUpdate.est_duedate = estimated;
       dueChanged = true;
     }
 
-    const explicitDue = ticketUpdate.duedate !== undefined ? ticketUpdate.duedate : row.duedate;
-    const estimatedDue = ticketUpdate.est_duedate !== undefined ? ticketUpdate.est_duedate : row.est_duedate;
-    const effectiveDue = explicitDue && estimatedDue
-      ? (explicitDue.getTime() > estimatedDue.getTime() ? explicitDue : estimatedDue)
-      : (explicitDue || estimatedDue);
-    if (input.overdue === undefined && (slaIdChanged || dueChanged || ticketUpdate.status_id !== undefined)) {
-      const resultingStatus = ticketUpdate.status_id !== undefined
-        ? await this.prisma.ticketStatus.findUnique({ where: { id: ticketUpdate.status_id } })
-        : await this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } });
-      const resultingClosed = String(resultingStatus?.state || resultingStatus?.name || 'open').toLowerCase() === 'closed';
-      ticketUpdate.isoverdue = !resultingClosed && effectiveDue && effectiveDue.getTime() <= now.getTime() ? 1 : 0;
+    const explicitDue =
+      ticketUpdate.duedate !== undefined ? ticketUpdate.duedate : row.duedate;
+    const estimatedDue =
+      ticketUpdate.est_duedate !== undefined
+        ? ticketUpdate.est_duedate
+        : row.est_duedate;
+    const effectiveDue =
+      explicitDue && estimatedDue
+        ? explicitDue.getTime() > estimatedDue.getTime()
+          ? explicitDue
+          : estimatedDue
+        : explicitDue || estimatedDue;
+    if (
+      input.overdue === undefined &&
+      (slaIdChanged || dueChanged || ticketUpdate.status_id !== undefined)
+    ) {
+      const resultingStatus =
+        ticketUpdate.status_id !== undefined
+          ? await this.prisma.ticketStatus.findUnique({
+              where: { id: ticketUpdate.status_id },
+            })
+          : await this.prisma.ticketStatus.findUnique({
+              where: { id: row.status_id },
+            });
+      const resultingClosed =
+        String(
+          resultingStatus?.state || resultingStatus?.name || "open",
+        ).toLowerCase() === "closed";
+      ticketUpdate.isoverdue =
+        !resultingClosed &&
+        effectiveDue &&
+        effectiveDue.getTime() <= now.getTime()
+          ? 1
+          : 0;
     }
-    const actorStaff = eventsToCreate.length && typeof actorStaffId === 'number'
-      ? await this.prisma.staff.findUnique({ where: { staff_id: actorStaffId }, select: { staff_id: true, firstname: true, lastname: true, username: true } })
-      : null;
+    const actorStaff =
+      eventsToCreate.length && typeof actorStaffId === "number"
+        ? await this.prisma.staff.findUnique({
+            where: { staff_id: actorStaffId },
+            select: {
+              staff_id: true,
+              firstname: true,
+              lastname: true,
+              username: true,
+            },
+          })
+        : null;
     const actorStaffName = actorStaff
-      ? [actorStaff.firstname, actorStaff.lastname].filter(Boolean).join(' ') || actorStaff.username || `Staff #${actorStaffId}`
-      : 'SYSTEM';
-    await this.prisma.$transaction(async tx => {
-      await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: ticketUpdate });
-      if (Object.keys(cdata).length) await tx.ticketCdata.upsert({ where: { ticket_id: row.ticket_id }, create: { ticket_id: row.ticket_id, ...cdata }, update: cdata });
+      ? [actorStaff.firstname, actorStaff.lastname].filter(Boolean).join(" ") ||
+        actorStaff.username ||
+        `Staff #${actorStaffId}`
+      : "SYSTEM";
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: ticketUpdate,
+      });
+      if (Object.keys(cdata).length)
+        await tx.ticketCdata.upsert({
+          where: { ticket_id: row.ticket_id },
+          create: { ticket_id: row.ticket_id, ...cdata },
+          update: cdata,
+        });
       if (eventsToCreate.length) {
         const thread = await this.threadFor(row.ticket_id);
         for (const ev of eventsToCreate) {
           let eventData = ev.data ?? null;
           if (!eventData && ev.event_id === 4n && assignedStaff) {
-            const isClaimed = typeof actorStaffId === 'number' && actorStaffId === assignedStaff.staffId;
+            const isClaimed =
+              typeof actorStaffId === "number" &&
+              actorStaffId === assignedStaff.staffId;
             eventData = JSON.stringify({
-              action: isClaimed ? 'claimed' : 'assigned',
+              action: isClaimed ? "claimed" : "assigned",
               assignedTo: assignedStaff.name,
               assignedBy: actorStaffName,
             }).slice(0, 1024);
           } else if (!eventData && ev.event_id === 5n) {
             eventData = JSON.stringify({
-              action: 'released',
+              action: "released",
               releasedBy: actorStaffName,
             }).slice(0, 1024);
           }
           await tx.threadEvent.create({
             data: {
               thread_id: thread.id,
-              thread_type: 'T',
+              thread_type: "T",
               event_id: ev.event_id,
               staff_id: ev.staff_id ?? ticketUpdate.staff_id ?? row.staff_id,
               team_id: ev.team_id ?? row.team_id,
               dept_id: ev.dept_id ?? ticketUpdate.dept_id ?? row.dept_id,
               topic_id: ev.topic_id ?? ticketUpdate.topic_id ?? row.topic_id,
               username: actorStaffName.slice(0, 128),
-              uid: typeof actorStaffId === 'number' ? BigInt(actorStaffId) : null,
-              uid_type: 'S',
+              uid:
+                typeof actorStaffId === "number" ? BigInt(actorStaffId) : null,
+              uid_type: "S",
               data: eventData,
               timestamp: now,
             },
           });
         }
+        if (departmentChanged) {
+          await tx.threadEntry.create({
+            data: {
+              thread_id: thread.id,
+              staff_id: 0n,
+              user_id: 0n,
+              type: "N",
+              flags: 0n,
+              poster: "System",
+              source: "WEB",
+              title: "Department Transferred",
+              body: `Transferred from ${departmentChanged.from} to ${departmentChanged.to} by ${actorStaffName}.`,
+              format: "text",
+              ip_address: "",
+              created: now,
+              updated: now,
+            },
+          });
+        }
       }
     });
-    const updatedView = await this.view(await this.prisma.ticket.findUniqueOrThrow({ where: { ticket_id: row.ticket_id } }));
+    const updatedView = await this.view(
+      await this.prisma.ticket.findUniqueOrThrow({
+        where: { ticket_id: row.ticket_id },
+      }),
+    );
     const excludeStaffIds = actorStaffId ? [actorStaffId] : [];
     const stampKey = now.getTime();
     if (statusTransition) {
@@ -1322,7 +4011,7 @@ export class TicketsService {
     }
     if (priorityChanged) {
       await this.notifications.notifyTicketChange(updatedView, {
-        type: 'ticket_priority',
+        type: "ticket_priority",
         title: `Priority changed on ticket #${updatedView.number}`,
         body: `Priority changed from ${before.priority} to ${updatedView.priority} for "${before.subject}".`,
         dedupeKey: `priority:${row.ticket_id}:${stampKey}`,
@@ -1330,21 +4019,27 @@ export class TicketsService {
       });
     }
     if (departmentChanged) {
-      await this.notifications.notifyTicketChange(updatedView, {
-        type: 'ticket_department',
-        title: `Ticket #${updatedView.number} transferred`,
-        body: `Ticket moved to ${departmentChanged} for "${before.subject}".`,
+      await this.notifications.notifyTicketTransferred(updatedView, {
+        fromDepartment: departmentChanged.from,
+        toDepartment: departmentChanged.to,
+        toDeptId: departmentChanged.toDeptId,
+        actorName: actorStaffName,
         dedupeKey: `department:${row.ticket_id}:${stampKey}`,
         excludeStaffIds,
       });
     }
-    if ((slaIdChanged || dueChanged) && (updatedView.dueAt !== before.dueAt || updatedView.duedate !== before.duedate || String(updatedView.slaId) !== String(before.slaId))) {
+    if (
+      (slaIdChanged || dueChanged) &&
+      (updatedView.dueAt !== before.dueAt ||
+        updatedView.duedate !== before.duedate ||
+        String(updatedView.slaId) !== String(before.slaId))
+    ) {
       const explicitDueSet = Boolean(explicitDueChanged && updatedView.duedate);
       await this.notifications.notifyDeadlineChanged(updatedView, {
         dueAt: updatedView.dueAt || null,
         slaName: updatedView.slaName,
         explicitDue: explicitDueSet,
-        audience: 'staff',
+        audience: "staff",
         excludeStaffIds,
         dedupeKey: `deadline:${row.ticket_id}:${stampKey}`,
       });
@@ -1356,58 +4051,121 @@ export class TicketsService {
   }
 
   async banEmail(number: string, staffId?: number) {
-    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
+    if (typeof staffId === "number")
+      await this.assertStaffTicketPermission(
+        number,
+        staffId,
+        "ticket.ban",
+        "ban this ticket requester",
+      );
     const { view } = await this.get(number);
     const email = view.requesterEmail.toLowerCase();
-    if (!email) throw new NotFoundException('Ticket requester email was not found.');
-    const key = 'banlist';
-    const current = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'react_app_state', key } } });
+    if (!email)
+      throw new NotFoundException("Ticket requester email was not found.");
+    const key = "banlist";
+    const current = await this.prisma.config.findUnique({
+      where: { namespace_key: { namespace: "react_app_state", key } },
+    });
     const banlist = parse(current?.value);
-    const records: Array<{ id: string; email: string; reason: string }> = Array.isArray(banlist) ? banlist : [];
-    const existing = records.find((item) => String(item.email || '').toLowerCase() === email);
-    const entry = existing || { id: `ban-${randomUUID()}`, email, reason: `Banned from ticket #${view.number}` };
+    const records: Array<{ id: string; email: string; reason: string }> =
+      Array.isArray(banlist) ? banlist : [];
+    const existing = records.find(
+      (item) => String(item.email || "").toLowerCase() === email,
+    );
+    const entry = existing || {
+      id: `ban-${randomUUID()}`,
+      email,
+      reason: `Banned from ticket #${view.number}`,
+    };
     if (!existing) records.push(entry);
     const value = JSON.stringify(records);
     await this.prisma.config.upsert({
-      where: { namespace_key: { namespace: 'react_app_state', key } },
-      create: { namespace: 'react_app_state', key, value },
+      where: { namespace_key: { namespace: "react_app_state", key } },
+      create: { namespace: "react_app_state", key, value },
       update: { value, updated: new Date() },
     });
     return { banned: true, email, reason: entry.reason };
   }
 
   async delete(number: string, actor: TicketDeleteActor) {
-    if (!actor || !/^\d+$/.test(String(actor.staffId ?? '')) || Number(actor.staffId) <= 0) {
-      throw new BadRequestException('Deleting a ticket requires an authenticated staff actor.');
+    if (
+      !actor ||
+      !/^\d+$/.test(String(actor.staffId ?? "")) ||
+      Number(actor.staffId) <= 0
+    ) {
+      throw new BadRequestException(
+        "Deleting a ticket requires an authenticated staff actor.",
+      );
     }
-    await this.assertStaffTicketAccess(number, Number(actor.staffId));
-    const row = await this.prisma.ticket.findFirst({ where: { OR: [{ number }, ...(/^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : [])] } });
-    if (!row) throw new NotFoundException('Ticket not found.');
-    const [cdata, requesterEmailRow, requester, department, status] = await Promise.all([
-      this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } }),
-      this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
-      row.user_id > 0n ? this.prisma.user.findUnique({ where: { id: row.user_id } }) : null,
-      row.dept_id > 0n ? this.prisma.department.findUnique({ where: { id: row.dept_id } }) : null,
-      row.status_id > 0n ? this.prisma.ticketStatus.findUnique({ where: { id: row.status_id } }) : null,
-    ]);
+    await this.assertStaffTicketPermission(
+      number,
+      Number(actor.staffId),
+      "ticket.delete",
+      "delete this ticket",
+    );
+    const row = await this.prisma.ticket.findFirst({
+      where: {
+        OR: [
+          { number },
+          ...(/^\d+$/.test(number) ? [{ ticket_id: bi(number) }] : []),
+        ],
+      },
+    });
+    if (!row) throw new NotFoundException("Ticket not found.");
+    const [cdata, requesterEmailRow, requester, department, status] =
+      await Promise.all([
+        this.prisma.ticketCdata.findUnique({
+          where: { ticket_id: row.ticket_id },
+        }),
+        this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }),
+        row.user_id > 0n
+          ? this.prisma.user.findUnique({ where: { id: row.user_id } })
+          : null,
+        row.dept_id > 0n
+          ? this.prisma.department.findUnique({ where: { id: row.dept_id } })
+          : null,
+        row.status_id > 0n
+          ? this.prisma.ticketStatus.findUnique({
+              where: { id: row.status_id },
+            })
+          : null,
+      ]);
     const deletedAt = new Date();
-    const actorName = String(actor.name || '').replace(/\s+/g, ' ').trim() || `Staff #${String(actor.staffId)}`;
-    const actorEmail = String(actor.email || '').trim() || 'unknown';
-    const actorRole = String(actor.role || 'staff');
-    const actorIp = String(actor.ipAddress || '').trim() || '127.0.0.1';
+    const actorName =
+      String(actor.name || "")
+        .replace(/\s+/g, " ")
+        .trim() || `Staff #${String(actor.staffId)}`;
+    const actorEmail = String(actor.email || "").trim() || "unknown";
+    const actorRole = String(actor.role || "staff");
+    const actorIp = String(actor.ipAddress || "").trim() || "127.0.0.1";
     const ticketNumber = String(row.number || row.ticket_id);
-    const subject = String(cdata?.subject || '').replace(/\s+/g, ' ').trim() || '(no subject)';
-    const requesterName = String(requester?.name || '').replace(/\s+/g, ' ').trim() || 'Unknown requester';
-    const requesterEmail = String(requesterEmailRow?.address || '').trim() || 'unknown';
-    const departmentName = String(department?.name || '').trim() || `Department #${String(row.dept_id)}`;
-    const statusName = String(status?.name || status?.state || '').trim() || `Status #${String(row.status_id)}`;
-    const priority = String(cdata?.priority || '').trim() || 'normal';
+    const subject =
+      String(cdata?.subject || "")
+        .replace(/\s+/g, " ")
+        .trim() || "(no subject)";
+    const requesterName =
+      String(requester?.name || "")
+        .replace(/\s+/g, " ")
+        .trim() || "Unknown requester";
+    const requesterEmail =
+      String(requesterEmailRow?.address || "").trim() || "unknown";
+    const departmentName =
+      String(department?.name || "").trim() ||
+      `Department #${String(row.dept_id)}`;
+    const statusName =
+      String(status?.name || status?.state || "").trim() ||
+      `Status #${String(row.status_id)}`;
+    const priority = String(cdata?.priority || "").trim() || "normal";
     await this.prisma.$transaction(async (tx) => {
-      const thread = await tx.thread.findUnique({ where: { object_id_object_type: { object_id: row.ticket_id, object_type: 'T' } } });
+      const thread = await tx.thread.findUnique({
+        where: {
+          object_id_object_type: { object_id: row.ticket_id, object_type: "T" },
+        },
+      });
       await tx.threadEvent.create({
         data: {
           thread_id: thread?.id || 0n,
-          thread_type: 'T',
+          thread_type: "T",
           event_id: 14n,
           staff_id: row.staff_id,
           team_id: row.team_id,
@@ -1418,16 +4176,32 @@ export class TicketsService {
         },
       });
       if (thread) {
-        const entries = await tx.threadEntry.findMany({ where: { thread_id: thread.id }, select: { id: true } });
+        const entries = await tx.threadEntry.findMany({
+          where: { thread_id: thread.id },
+          select: { id: true },
+        });
         const entryIds = entries.map((entry) => entry.id);
-        const attachments = entryIds.length ? await tx.attachment.findMany({ where: { object_id: { in: entryIds } }, select: { file_id: true } }) : [];
-        await tx.threadCollaborator.deleteMany({ where: { thread_id: Number(thread.id) } });
+        const attachments = entryIds.length
+          ? await tx.attachment.findMany({
+              where: { object_id: { in: entryIds } },
+              select: { file_id: true },
+            })
+          : [];
+        await tx.threadCollaborator.deleteMany({
+          where: { thread_id: Number(thread.id) },
+        });
         if (entryIds.length) {
-          await tx.attachment.deleteMany({ where: { object_id: { in: entryIds } } });
+          await tx.attachment.deleteMany({
+            where: { object_id: { in: entryIds } },
+          });
           await tx.threadEntry.deleteMany({ where: { thread_id: thread.id } });
         }
         await tx.thread.delete({ where: { id: thread.id } });
-        for (const fileId of [...new Set(attachments.map((attachment) => attachment.file_id.toString()))].map((value) => BigInt(value))) {
+        for (const fileId of [
+          ...new Set(
+            attachments.map((attachment) => attachment.file_id.toString()),
+          ),
+        ].map((value) => BigInt(value))) {
           if (!(await tx.attachment.count({ where: { file_id: fileId } }))) {
             await tx.fileChunk.deleteMany({ where: { file_id: fileId } });
             await tx.file.deleteMany({ where: { id: fileId } });
@@ -1440,12 +4214,19 @@ export class TicketsService {
         where: {
           OR: [
             { ticket_id: row.ticket_id },
-            ...(row.number ? [{ ticket_id: null, ticket_number: row.number }] : []),
+            ...(row.number
+              ? [{ ticket_id: null, ticket_number: row.number }]
+              : []),
           ],
         },
       });
-      await tx.task.deleteMany({ where: { object_id: row.ticket_id, object_type: 'T' } });
-      await tx.ticket.updateMany({ where: { ticket_pid: row.ticket_id }, data: { ticket_pid: null } });
+      await tx.task.deleteMany({
+        where: { object_id: row.ticket_id, object_type: "T" },
+      });
+      await tx.ticket.updateMany({
+        where: { ticket_pid: row.ticket_id },
+        data: { ticket_pid: null },
+      });
       await tx.ticketCdata.deleteMany({ where: { ticket_id: row.ticket_id } });
       await tx.ticket.delete({ where: { ticket_id: row.ticket_id } });
       // Immutable audit trail for ticket deletion. Written regardless of the
@@ -1453,15 +4234,18 @@ export class TicketsService {
       await tx.syslog.create({
         data: {
           log_type: SyslogLogTypeEnum.WARNING,
-          title: `Ticket #${ticketNumber} deleted by ${actorName}`.slice(0, 255),
+          title: `Ticket #${ticketNumber} deleted by ${actorName}`.slice(
+            0,
+            255,
+          ),
           log: [
-            'Ticket deletion audit record (immutable)',
+            "Ticket deletion audit record (immutable)",
             `Deleted by: ${actorName} <${actorEmail}>`,
             `Staff ID: ${String(actor.staffId)}`,
             `Role: ${actorRole}`,
             `IP address: ${actorIp}`,
             `Deleted at: ${deletedAt.toISOString()}`,
-            '',
+            "",
             `Ticket ID: ${String(row.ticket_id)}`,
             `Ticket number: #${ticketNumber}`,
             `Subject: ${subject}`,
@@ -1472,7 +4256,7 @@ export class TicketsService {
             `Source: ${String(row.source)}`,
             `Assigned staff ID: ${String(row.staff_id || 0)}`,
             `Ticket created: ${row.created instanceof Date ? row.created.toISOString() : String(row.created)}`,
-          ].join('\n'),
+          ].join("\n"),
           logger: TICKET_DELETION_LOGGER,
           ip_address: actorIp.slice(0, 64),
           created: deletedAt,
@@ -1484,35 +4268,76 @@ export class TicketsService {
   }
 
   async setCollaborators(number: string, raw: any[], staffId?: number) {
-    if (typeof staffId === 'number') await this.assertStaffTicketAccess(number, staffId);
+    if (typeof staffId === "number")
+      await this.assertStaffTicketPermission(
+        number,
+        staffId,
+        "ticket.edit",
+        "manage ticket collaborators",
+      );
     const { row } = await this.get(number);
-    const requester = (await this.prisma.userEmail.findUnique({ where: { id: row.user_email_id } }))?.address.toLowerCase() || '';
-    const unique = new Map<string, { name: string; email: string; active: boolean }>();
+    const requester =
+      (
+        await this.prisma.userEmail.findUnique({
+          where: { id: row.user_email_id },
+        })
+      )?.address.toLowerCase() || "";
+    const unique = new Map<
+      string,
+      { name: string; email: string; active: boolean }
+    >();
     for (const person of Array.isArray(raw) ? raw : []) {
       const email = this.security.email(person?.email);
       if (!this.security.validEmail(email) || email === requester) continue;
-      unique.set(email, { name: this.security.clean(person?.name, 128) || email, email, active: person?.active !== false });
+      unique.set(email, {
+        name: this.security.clean(person?.name, 128) || email,
+        email,
+        active: person?.active !== false,
+      });
     }
     const thread = await this.threadFor(row.ticket_id);
-    const existingRows = await this.prisma.threadCollaborator.findMany({ where: { thread_id: Number(thread.id) } });
+    const existingRows = await this.prisma.threadCollaborator.findMany({
+      where: { thread_id: Number(thread.id) },
+    });
     const existingActive = new Set(
-      existingRows.filter(item => Number(item.flags || 0) & 1).map(item => String(item.user_id)),
+      existingRows
+        .filter((item) => Number(item.flags || 0) & 1)
+        .map((item) => String(item.user_id)),
     );
     const addedUserIds: bigint[] = [];
-    await this.prisma.$transaction(async tx => {
-      await tx.threadCollaborator.deleteMany({ where: { thread_id: Number(thread.id) } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.threadCollaborator.deleteMany({
+        where: { thread_id: Number(thread.id) },
+      });
       for (const person of unique.values()) {
         if (!person.active) continue;
         const userId = await this.ensureUser(person.name, person.email);
         if (!existingActive.has(String(userId))) addedUserIds.push(userId);
-        await tx.threadCollaborator.create({ data: { thread_id: Number(thread.id), user_id: Number(userId), flags: 1, created: new Date(), updated: new Date() } });
+        await tx.threadCollaborator.create({
+          data: {
+            thread_id: Number(thread.id),
+            user_id: Number(userId),
+            flags: 1,
+            created: new Date(),
+            updated: new Date(),
+          },
+        });
       }
-      await tx.ticket.update({ where: { ticket_id: row.ticket_id }, data: { updated: new Date() } });
+      await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { updated: new Date() },
+      });
     });
     if (addedUserIds.length) {
-      const cdata = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } });
+      const cdata = await this.prisma.ticketCdata.findUnique({
+        where: { ticket_id: row.ticket_id },
+      });
       await this.notifications.notifyCollaboratorsAdded(
-        { id: row.ticket_id, number: row.number, subject: cdata?.subject || '' },
+        {
+          id: row.ticket_id,
+          number: row.number,
+          subject: cdata?.subject || "",
+        },
         addedUserIds,
       );
     }
@@ -1520,18 +4345,34 @@ export class TicketsService {
   }
 
   async setBranch(number: string, branchId: string, staffId?: number) {
-    if (typeof staffId === 'number') {
-      await this.assertStaffTicketAccess(number, staffId);
-      const scope = await this.ticketScope(staffId);
-      if (!scope.isAdmin) throw new ForbiddenException('Agents can only change the ticket status.');
+    if (typeof staffId === "number") {
+      await this.assertStaffTicketPermission(
+        number,
+        staffId,
+        "ticket.edit",
+        "change the ticket branch",
+      );
     }
     const { row } = await this.get(number);
-    const branch = branchId ? await this.prisma.branch.findFirst({ where: { id: bi(branchId), active: 1 } }) : null;
-    if (branchId && !branch) throw new BadRequestException('Selected branch is unavailable.');
-    const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: row.ticket_id } });
+    const branch = branchId
+      ? await this.prisma.branch.findFirst({
+          where: { id: bi(branchId), active: 1 },
+        })
+      : null;
+    if (branchId && !branch)
+      throw new BadRequestException("Selected branch is unavailable.");
+    const data = await this.prisma.ticketCdata.findUnique({
+      where: { ticket_id: row.ticket_id },
+    });
     await this.prisma.$transaction([
-      this.prisma.ticketCdata.update({ where: { ticket_id: row.ticket_id }, data: { branch_id: bi(branchId) } }),
-      this.prisma.ticket.update({ where: { ticket_id: row.ticket_id }, data: { updated: new Date() } }),
+      this.prisma.ticketCdata.update({
+        where: { ticket_id: row.ticket_id },
+        data: { branch_id: bi(branchId) },
+      }),
+      this.prisma.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: { updated: new Date() },
+      }),
     ]);
     return { ticket: await this.view(row) };
   }

@@ -58,7 +58,7 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
         const calculatedEstDue = Number(row.sla_id) > 0
           ? await this.slaSchedule.estimateDueDate({
               slaId: row.sla_id,
-              start: row.created,
+              start: row.sla_start ?? row.created,
               departmentId: row.dept_id,
             })
           : null;
@@ -81,6 +81,7 @@ export class TicketOverdueService implements OnModuleInit, OnModuleDestroy {
           where: { ticket_id: row.ticket_id },
           data: {
             isoverdue: 1,
+            overdue_at: row.overdue_at ?? now,
             ...(estDueChanged ? { est_duedate: calculatedEstDue } : {}),
             updated: now,
           },

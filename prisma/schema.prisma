@@ -870,8 +870,10 @@ model Ticket {
   source_extra  String?          @db.VarChar(40)
   isoverdue     Int              @default(0) @db.SmallInt
   isanswered    Int              @default(0) @db.SmallInt
+  overdue_at    DateTime?        @db.Timestamp(6)
   duedate       DateTime?        @db.Timestamp(6)
   est_duedate   DateTime?        @db.Timestamp(6)
+  sla_start     DateTime?        @db.Timestamp(6)
   reopened      DateTime?        @db.Timestamp(6)
   closed        DateTime?        @db.Timestamp(6)
   lastupdate    DateTime?        @db.Timestamp(6)

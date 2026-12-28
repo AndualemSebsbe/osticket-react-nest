@@ -6,6 +6,23 @@ export interface ApiHealth {
   mailConfigured: boolean;
   storage: string;
 }
+export interface ApiStaffAuthorization {
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  primaryDeptId: string;
+  primaryRoleId: string;
+  usePrimaryRoleOnAssignment: boolean;
+  departments: Array<{
+    id: string;
+    name: string;
+    roleId: string;
+    roleName: string;
+    permissions: string[];
+    primary: boolean;
+  }>;
+  permissions: string[];
+}
+
 export interface ApiPersistedTicket {
   id: string;
   number: string;
@@ -37,13 +54,28 @@ export interface ApiPersistedTicket {
   fromEmail?: string;
   collaboratorNotice?: "all" | "user" | "none";
   overdue: boolean;
+  overdueAt?: string;
+  answered?: boolean;
   createdAt: string;
   updatedAt: string;
   parentTicketId?: string;
+  parentTicket?: Ticket["parentTicket"];
   mergedTicketIds?: string[];
+  mergedTickets?: Ticket["mergedTickets"];
+  linkedTicketIds?: string[];
+  linkedTickets?: Ticket["linkedTickets"];
+  referrals?: Array<{
+    id: string;
+    targetType: string;
+    targetId: string;
+    targetName: string;
+    by: string;
+    at: string;
+  }>;
   dueAt?: string;
   duedate?: string;
   estDueAt?: string;
+  slaStartedAt?: string;
   slaId?: string;
   slaName?: string;
   lockedBy?: string;
@@ -62,6 +94,10 @@ export interface ApiPersistedMessage {
   attachmentFiles?: Array<{ id: string; name: string }>;
   recipients?: string[];
   createdAt: string;
+  updatedAt?: string;
+  editorId?: string;
+  editorType?: string;
+  edited?: boolean;
 }
 
 export class ApiRequestError extends Error {
@@ -1038,13 +1074,86 @@ export async function getApiStaffTicket(number: string, options?: { refresh?: bo
     { headers: { ...currentSessionHeaders(), ...(options?.refresh ? { "X-Ticket-Refresh": "1" } : {}) } },
   );
 }
-export async function mergeApiTicket(number: string, secondaryNumber: string) {
-  return request<{ ticket: Record<string, any>; merged: Record<string, any> }>(
+export interface ApiMergeTicketOptions {
+  participants?: 'all' | 'user'
+  mergeType?: 'combine' | 'separate'
+  deleteChild?: boolean
+  moveTasks?: boolean
+  secondaryNumbers?: string[]
+}
+
+export async function mergeApiTicket(number: string, secondaryNumber: string | string[], options: ApiMergeTicketOptions = {}) {
+  const secondaryNumbers = (Array.isArray(secondaryNumber) ? secondaryNumber : [secondaryNumber])
+    .flatMap((value) => String(value || '').split(/[,\s]+/))
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return request<{ ticket: Record<string, any>; merged?: Record<string, any> | null; mergedTickets?: Record<string, any>[]; deletedChild?: boolean; mergeType?: string; participants?: string }>(
     "/tickets/" + encodeURIComponent(number) + "/merge",
     {
       method: "POST",
       headers: currentSessionHeaders(),
+      body: JSON.stringify({ secondaryNumber: secondaryNumbers[0] || '', secondaryNumbers, ...options }),
+    },
+  );
+}
+
+export async function unmergeApiTicket(number: string, secondaryNumber: string) {
+  return request<{ ticket: Record<string, any>; unmerged?: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/unmerge",
+    {
+      method: "POST",
+      headers: currentSessionHeaders(),
       body: JSON.stringify({ secondaryNumber }),
+    },
+  );
+}
+export async function linkApiTicket(number: string, secondaryNumber: string) {
+  return request<{ ticket: Record<string, any>; linked: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/link",
+    {
+      method: "POST",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify({ secondaryNumber }),
+    },
+  );
+}
+export async function unlinkApiTicket(number: string, secondaryNumber?: string) {
+  return request<{ ticket: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/unlink",
+    {
+      method: "POST",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify(secondaryNumber ? { secondaryNumber } : {}),
+    },
+  );
+}
+export async function referApiTicket(number: string, input: { targetType: 'staff' | 'team' | 'department'; targetId: string }) {
+  return request<{ ticket: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/refer",
+    {
+      method: "POST",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify(input),
+    },
+  );
+}
+export async function setApiTicketAnswered(number: string, answered: boolean) {
+  return request<{ ticket: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/answered",
+    {
+      method: "PATCH",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify({ answered }),
+    },
+  );
+}
+export async function updateApiTicketMessage(number: string, messageId: string, body: string) {
+  return request<{ ticket: Record<string, any> }>(
+    "/tickets/" + encodeURIComponent(number) + "/messages/" + encodeURIComponent(messageId),
+    {
+      method: "PATCH",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify({ body }),
     },
   );
 }
@@ -1405,7 +1514,7 @@ export function apiClientLogin(email: string, password: string) {
   return request<{ found: boolean; status?: 'pending' | 'approved' | 'rejected' | 'disabled'; user?: ApiClientUser }>('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 export function apiStaffLogin(email: string, password: string) {
-  return request<{ user: ApiClientUser & { role: StaffRole } }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+  return request<{ user: ApiClientUser & { role: StaffRole }; authorization?: ApiStaffAuthorization | null }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 function sessionHeaders(token?: string | null): Record<string, string> {
   return token && token !== 'cookie' ? { 'x-user-session': token } : Object.create(null) as Record<string, string>
@@ -1414,10 +1523,10 @@ export function apiValidateClientSession(token?: string | null) {
   return request<{ status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/users/session', { headers: sessionHeaders(token) })
 }
 export function apiValidateStaffSession(token?: string | null) {
-  return request<{ status: 'approved'; role: StaffRole; user: ApiClientUser & { role: StaffRole } }>('/staff/session', { headers: sessionHeaders(token) })
+  return request<{ status: 'approved'; role: StaffRole; user: ApiClientUser & { role: StaffRole }; authorization?: ApiStaffAuthorization | null }>('/staff/session', { headers: sessionHeaders(token) })
 }
 export function apiCurrentSession() {
-  return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] } }>('/auth/session')
+  return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] }; authorization?: ApiStaffAuthorization | null }>('/auth/session')
 }
 export function apiLogout() {
   return request<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' })

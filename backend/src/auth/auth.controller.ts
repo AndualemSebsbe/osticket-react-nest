@@ -112,7 +112,8 @@ export class StaffController {
       meta,
     );
     this.security.setSessionCookie(res, issued.token, issued.expiresAt);
-    return { user: { ...result.user, role: result.role } };
+    const authorizationInfo = await this.auth.getStaffAuthorization(Number(result.user.id));
+    return { user: { ...result.user, role: result.role }, authorization: authorizationInfo };
   }
   @Get('session')
   async session(@Req() req: any, @Headers('x-user-session') token: string, @Headers('authorization') authorization: string) {
@@ -158,15 +159,18 @@ export class StaffController {
     return { updated: true };
   }
   @Get('assignable') async assignable(@Headers('x-user-session') token: string) {
-    const deptId = await this.optionScope(token);
+    await this.optionScope(token);
     const staff = (await this.auth.listAssignableStaff()).filter((row: any) =>
-      row.role === 'agent' && (deptId === null || Number(row.deptId) === deptId),
+      row.role === 'agent',
     );
     return { staff };
   }
   @Get('departments') async departments(@Headers('x-user-session') token: string) {
-    const deptId = await this.optionScope(token);
-    const departments = (await this.auth.listStaffDepartments()).filter((row: any) => deptId === null || Number(row.id) === deptId);
+    const session = await this.security.readSession(token);
+    const account = session ? await this.auth.validateStaff(session.email) : null;
+    if (!this.auth.sessionAccount(account, session, 'staff')) throw new UnauthorizedException('Active staff session required.');
+    // Agents/admins need to see all departments for transfer targets; backend still enforces transfer permission.
+    const departments = await this.auth.listStaffDepartments();
     return { departments, slas: [] };
   }
   @Get('ticket-options') async options(@Headers('x-user-session') token: string) {

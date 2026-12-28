@@ -1,505 +1,1194 @@
-import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from 'react'
-import { Clock, Paperclip, Trash2, Upload, X } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { PriorityBadge, StatusBadge } from '../../components/Badges'
-import { EmptyState, TicketThread } from '../../components/TicketThread'
-import { CollaboratorModal } from '../../components/CollaboratorModal'
-import { btnGhost, btnPrimary, inputClass} from '../../components/ui'
+﻿import {
+  ChangeEvent,
+  DragEvent,
+  FormEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { ChevronDown, Clock, Paperclip, Trash2, Upload, X } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { PriorityBadge, StatusBadge } from "../../components/Badges";
+import { EmptyState, TicketThread } from "../../components/TicketThread";
+import { CollaboratorModal } from "../../components/CollaboratorModal";
+import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
+import { useAuth } from "../../context/AuthContext";
+import { useDialogs } from "../../context/DialogContext";
+import { useAgents } from "../../hooks/useAgents";
+import { useStaffDepartments } from "../../hooks/useStaffDepartments";
+import { useStaffTicketOptions } from "../../hooks/useStaffTicketOptions";
+import { useDb } from "../../hooks/useDb";
+import { useTicketPermissions } from "../../hooks/useTicketPermissions";
+import type { RelatedTicket } from "../../types";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../../components/ui/select'
-import { useAuth } from '../../context/AuthContext'
-import { useDialogs } from '../../context/DialogContext'
-import { useAgents } from '../../hooks/useAgents'
-import { useStaffDepartments } from '../../hooks/useStaffDepartments'
-import { useStaffTicketOptions } from '../../hooks/useStaffTicketOptions'
-import { useDb } from '../../hooks/useDb'
-import { listApiBranches, listApiCannedResponses, updateApiTicket, updateApiTicketBranch } from '../../lib/api'
-import { formatDate } from '../../lib/format'
-import { isAdminRole } from '../../lib/roles'
-import { printTicket } from '../../lib/printTicket'
+  listApiBranches,
+  listApiCannedResponses,
+  updateApiTicket,
+  updateApiTicketBranch,
+} from "../../lib/api";
+import { formatDate } from "../../lib/format";
+import { isAdminRole } from "../../lib/roles";
+import { printTicket } from "../../lib/printTicket";
 import {
   acquireTicketLock,
   addReply,
   banEmailFromTicket,
   createTask,
   deleteTicket,
+  editTicketMessage,
   getTicket,
   hydrateTicketDetailFromApi,
   isCannedVisibleToUser,
-  replaceCanned,
+  linkTickets,
   markOverdue,
   mergeTickets,
+  unmergeTickets,
   messagesFor,
+  referTicket,
   releaseTicket,
   releaseTicketLock,
+  reopenTicket,
+  replaceCanned,
   setTicketAssignee,
   setTicketBranch,
   setTicketCollaborators,
   setTicketDepartment,
   setTicketPriority,
-  reopenTicket,
   setTicketStatus,
   tasksForTicket,
+  unlinkTicket,
   updateTicket,
-} from '../../lib/store'
-import { Button } from '../../components/ui/button'
+} from "../../lib/store";
 
 const ALLOWED_EXTENSIONS = new Set([
-  'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
-])
-const ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip'
-const MAX_FILES = 5
-const MAX_FILE_SIZE = 8 * 1024 * 1024
+  "pdf",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "txt",
+  "csv",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "zip",
+]);
+const ATTACHMENT_ACCEPT =
+  ".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip";
+const MAX_FILES = 5;
+const MAX_FILE_SIZE = 8 * 1024 * 1024;
 
 function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function RelatedTicketRow({
+  ticket,
+  badge,
+  onUnlink,
+  onUnmerge,
+}: {
+  ticket: RelatedTicket;
+  badge: string;
+  onUnlink?: () => void;
+  onUnmerge?: () => void;
+}) {
+  const details = [
+    ticket.statusName || ticket.status,
+    ticket.department,
+    ticket.assignee ? `Assigned to ${ticket.assignee}` : "Unassigned",
+    ticket.createdAt ? formatDate(ticket.createdAt) : "",
+  ].filter(Boolean);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-paper px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-500 ring-1 ring-line">
+            {badge}
+          </span>
+          <Link
+            to={`/scp/tickets/${ticket.id}`}
+            className="font-medium text-brand-600 hover:underline"
+          >
+            #{ticket.number}
+          </Link>
+          <span className="text-sm text-ink-700">{ticket.subject}</span>
+        </div>
+        <p className="mt-1 text-xs text-ink-400">{details.join(" \u00b7 ")}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        {onUnmerge ? (
+          <button type="button" className={btnGhost} onClick={onUnmerge}>
+            Unmerge
+          </button>
+        ) : null}
+        {onUnlink ? (
+          <button type="button" className={btnGhost} onClick={onUnlink}>
+            Unlink
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
 }
 
 function toDateTimeLocal(value?: string) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatSlaCountdown(deadlineMs: number, nowMs: number, createdMs?: number) {
-  const diffMs = deadlineMs - nowMs
-  const overdue = diffMs < 0
+function formatSlaCountdown(
+  deadlineMs: number,
+  nowMs: number,
+  createdMs?: number,
+) {
+  const diffMs = deadlineMs - nowMs;
+  const overdue = diffMs < 0;
   const totalMinutes = overdue
     ? Math.floor(Math.abs(diffMs) / 60000)
-    : Math.ceil(diffMs / 60000)
-  const days = Math.floor(totalMinutes / (60 * 24))
-  const hours = Math.floor((totalMinutes % (60 * 24)) / 60)
-  const minutes = totalMinutes % 60
-  const parts: string[] = []
-  if (days > 0) parts.push(`${days}d`)
-  if (hours > 0) parts.push(`${hours}h`)
-  parts.push(`${String(minutes).padStart(2, '0')}m`)
-  const formatted = parts.join(' ')
-  const totalWindowMs = createdMs !== undefined && !Number.isNaN(createdMs) && deadlineMs > createdMs
-    ? deadlineMs - createdMs
-    : 0
+    : Math.ceil(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  parts.push(`${String(minutes).padStart(2, "0")}m`);
+  const formatted = parts.join(" ");
+  const totalWindowMs =
+    createdMs !== undefined &&
+    !Number.isNaN(createdMs) &&
+    deadlineMs > createdMs
+      ? deadlineMs - createdMs
+      : 0;
   return {
     text: overdue && totalMinutes > 0 ? `-${formatted}` : formatted,
     overdue,
-    soon: !overdue && (diffMs <= 60 * 60 * 1000 || (totalWindowMs > 0 && diffMs <= totalWindowMs * 0.25)),
-  }
+    soon:
+      !overdue &&
+      (diffMs <= 60 * 60 * 1000 ||
+        (totalWindowMs > 0 && diffMs <= totalWindowMs * 0.25)),
+  };
 }
 
-function SlaCountdown({ deadline, createdAt, label }: { deadline: string; createdAt?: string; label: string }) {
-  const deadlineMs = new Date(deadline).getTime()
-  const createdMs = createdAt ? new Date(createdAt).getTime() : undefined
-  const [nowMs, setNowMs] = useState(() => Date.now())
+function SlaCountdown({
+  deadline,
+  createdAt,
+  label,
+}: {
+  deadline: string;
+  createdAt?: string;
+  label: string;
+}) {
+  const deadlineMs = new Date(deadline).getTime();
+  const createdMs = createdAt ? new Date(createdAt).getTime() : undefined;
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    setNowMs(Date.now())
-    if (Number.isNaN(deadlineMs)) return
-    const interval = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(interval)
-  }, [deadlineMs])
+    setNowMs(Date.now());
+    if (Number.isNaN(deadlineMs)) return;
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [deadlineMs]);
 
-  if (Number.isNaN(deadlineMs)) return null
+  if (Number.isNaN(deadlineMs)) return null;
 
-  const { text, overdue, soon } = formatSlaCountdown(deadlineMs, nowMs, createdMs)
+  const { text, overdue, soon } = formatSlaCountdown(
+    deadlineMs,
+    nowMs,
+    createdMs,
+  );
   const toneClass = overdue
-    ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200'
+    ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200"
     : soon
-      ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200'
-      : 'border-line bg-surface text-ink-700'
-  const tooltip = `${label}: ${formatDate(deadline)}${overdue ? ' (overdue)' : ''}`
+      ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200"
+      : "border-line bg-surface text-ink-700";
+  const tooltip = `${label}: ${formatDate(deadline)}${overdue ? " (overdue)" : ""}`;
 
   return (
     <span
       className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold tabular-nums sm:min-h-0 ${toneClass}`}
       title={tooltip}
-      aria-label={`${label} countdown ${text}${overdue ? ' overdue' : ''}`}
+      aria-label={`${label} countdown ${text}${overdue ? " overdue" : ""}`}
     >
       <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
       {text}
     </span>
-  )
+  );
+}
+
+function OverdueElapsed({ since }: { since: string }) {
+  const sinceMs = new Date(since).getTime();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    if (Number.isNaN(sinceMs)) return;
+    const interval = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [sinceMs]);
+
+  if (Number.isNaN(sinceMs)) return null;
+
+  const totalMinutes = Math.max(
+    0,
+    Math.floor((Math.max(nowMs, sinceMs) - sinceMs) / 60000),
+  );
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  parts.push(`${String(minutes).padStart(2, "0")}m`);
+  const text = parts.join(" ");
+
+  return (
+    <span
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-semibold tabular-nums text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-200 sm:min-h-0"
+      title={`Overdue since ${formatDate(since)}`}
+      aria-label={`Overdue for ${text}`}
+    >
+      <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {text}
+    </span>
+  );
 }
 
 export function StaffTicketPage() {
-  const { confirm } = useDialogs()
-  const { id } = useParams()
-  const navigate = useNavigate()
-  const { user } = useAuth()
-  const db = useDb()
-  const agents = useAgents()
-  const departments = useStaffDepartments()
-  const ticketOptions = useStaffTicketOptions()
-  const ticket = id ? getTicket(id) : undefined
-  const [body, setBody] = useState('')
-  const [attachments, setAttachments] = useState<File[]>([])
-  const [attachmentError, setAttachmentError] = useState('')
-  const [isDragging, setIsDragging] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [isOverdue, setIsOverdue] = useState(Boolean(ticket?.overdue))
-  const [mergeNumber, setMergeNumber] = useState('')
-  const [showMerge, setShowMerge] = useState(false)
-  const [showCollaborators, setShowCollaborators] = useState(false)
-  const [toast, setToast] = useState('')
+  const { confirm } = useDialogs();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const db = useDb();
+  const agents = useAgents();
+  const departments = useStaffDepartments();
+  const ticketOptions = useStaffTicketOptions();
+  const { can, requirePermission, handleError } = useTicketPermissions();
+  const ticket = id ? getTicket(id) : undefined;
+  const [body, setBody] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isOverdue, setIsOverdue] = useState(Boolean(ticket?.overdue));
+  const [showRelated, setShowRelated] = useState(false);
+  const [showMerged, setShowMerged] = useState(false);
+  const [mergeNumber, setMergeNumber] = useState("");
+  const [showMerge, setShowMerge] = useState(false);
+  const [mergeParticipants, setMergeParticipants] = useState<"all" | "user">(
+    "all",
+  );
+  const [mergeType, setMergeType] = useState<"combine" | "separate">("combine");
+  const [mergeDeleteChild, setMergeDeleteChild] = useState(false);
+  const [mergeMoveTasks, setMergeMoveTasks] = useState(false);
+  const [linkNumber, setLinkNumber] = useState("");
+  const [showLink, setShowLink] = useState(false);
+  const [showRefer, setShowRefer] = useState(false);
+  const [referTargetType, setReferTargetType] = useState<
+    "staff" | "team" | "department"
+  >("staff");
+  const [referTargetId, setReferTargetId] = useState("");
+  const [showCollaborators, setShowCollaborators] = useState(false);
+  const [toast, setToast] = useState("");
+  const [ticketLoadError, setTicketLoadError] = useState("");
+  const [ticketLoading, setTicketLoading] = useState(
+    Boolean(id && /^\d+$/.test(id) && !ticket),
+  );
 
   useEffect(() => {
-    let active = true
+    let active = true;
     void listApiCannedResponses()
-      .then((res) => { if (active && Array.isArray(res?.canned)) replaceCanned(res.canned) })
-      .catch(() => {})
-    return () => { active = false }
-  }, [user?.id, user?.role])
-  const [taskTitle, setTaskTitle] = useState('')
-  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
-  const [branchSaving, setBranchSaving] = useState(false)
-  const [statusSaving, setStatusSaving] = useState(false)
-  const [deptSaving, setDeptSaving] = useState(false)
-  const [assigneeSaving, setAssigneeSaving] = useState(false)
-  const [prioritySaving, setPrioritySaving] = useState(false)
-  const [slaSaving, setSlaSaving] = useState(false)
-  const [dueSaving, setDueSaving] = useState(false)
-  const [dueInput, setDueInput] = useState('')
+      .then((res) => {
+        if (active && Array.isArray(res?.canned)) replaceCanned(res.canned);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, user?.role]);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>(
+    [],
+  );
+  const [branchSaving, setBranchSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [deptSaving, setDeptSaving] = useState(false);
+  const [assigneeSaving, setAssigneeSaving] = useState(false);
+  const [prioritySaving, setPrioritySaving] = useState(false);
+  const [slaSaving, setSlaSaving] = useState(false);
+  const [dueSaving, setDueSaving] = useState(false);
+  const [dueInput, setDueInput] = useState("");
 
   useEffect(() => {
-    setIsOverdue(Boolean(ticket?.overdue))
-  }, [ticket?.id, ticket?.overdue])
+    setIsOverdue(Boolean(ticket?.overdue));
+  }, [ticket?.id, ticket?.overdue]);
 
   useEffect(() => {
-    setDueInput(toDateTimeLocal(ticket?.duedate))
-  }, [ticket?.id, ticket?.duedate])
+    setShowRelated(false);
+    setShowMerged(false);
+  }, [ticket?.id]);
 
   useEffect(() => {
-    if (!id || !user) return
-    let active = true
+    setDueInput(toDateTimeLocal(ticket?.duedate));
+  }, [ticket?.id, ticket?.duedate]);
+
+  useEffect(() => {
+    if (!id || !user) return;
+    let active = true;
+    setTicketLoading(Boolean(/^\d+$/.test(id) && !getTicket(id)));
+    setTicketLoadError("");
     const prepare = async () => {
       if (/^\d+$/.test(id)) {
         try {
-          await hydrateTicketDetailFromApi(id, { isOpen: true })
+          await hydrateTicketDetailFromApi(id, { isOpen: true });
         } catch (error) {
-          if (active) setToast(error instanceof Error ? error.message : 'Could not refresh the ticket.')
+          if (active)
+            setTicketLoadError(
+              error instanceof Error
+                ? error.message
+                : "Could not load the ticket.",
+            );
         }
       }
-      if (!active) return
+      if (!active) return;
       try {
-        await acquireTicketLock(id, user)
-        if (!active) void releaseTicketLock(id, user)
+        await acquireTicketLock(id, user);
+        if (!active) void releaseTicketLock(id, user);
       } catch (error) {
-        if (active) setToast(error instanceof Error ? error.message : 'Could not lock the ticket.')
+        if (active)
+          setToast(
+            error instanceof Error
+              ? error.message
+              : "Could not lock the ticket.",
+          );
+      } finally {
+        if (active) setTicketLoading(false);
       }
-    }
-    void prepare()
+    };
+    void prepare();
     return () => {
-      active = false
-      void releaseTicketLock(id, user)
-    }
-  }, [id, user?.id])
+      active = false;
+      void releaseTicketLock(id, user);
+    };
+  }, [id, user?.id]);
 
   useEffect(() => {
-    let active = true
-    void listApiBranches().then(({ branches: items }) => {
-      if (active) setBranches(items)
-    }).catch((error: unknown) => {
-      if (active) setToast(error instanceof Error ? error.message : 'Could not load branches.')
-    })
-    return () => { active = false }
-  }, [])
+    let active = true;
+    void listApiBranches()
+      .then(({ branches: items }) => {
+        if (active) setBranches(items);
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setToast(
+            error instanceof Error ? error.message : "Could not load branches.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
-    if (!toast) return
-    const timeout = window.setTimeout(() => setToast(''), 3000)
-    return () => window.clearTimeout(timeout)
-  }, [toast])
+    if (!toast) return;
+    const timeout = window.setTimeout(() => setToast(""), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
 
-  if (!ticket || !user) return <EmptyState title="Ticket not found" body="This ticket may have been deleted or is no longer available." to="/scp/tickets" cta="Back to queue" />
+  if (!user)
+    return (
+      <EmptyState
+        title="Ticket not found"
+        body="This ticket may have been deleted or is no longer available."
+        to="/scp/tickets"
+        cta="Back to queue"
+      />
+    );
+  if (!ticket) {
+    if (ticketLoading)
+      return (
+        <EmptyState
+          title="Loading ticket"
+          body="Fetching the ticket from the help desk…"
+          to="/scp/tickets"
+          cta="Back to queue"
+        />
+      );
+    return (
+      <EmptyState
+        title={ticketLoadError ? "Could not load ticket" : "Ticket not found"}
+        body={
+          ticketLoadError ||
+          "This ticket may have been deleted or is no longer available."
+        }
+        to="/scp/tickets"
+        cta="Back to queue"
+      />
+    );
+  }
 
-  const current = ticket
-  const actor = user
-  const currentAssignee = current.assigneeId ? db.users.find((person) => person.id === current.assigneeId) : undefined
-  const currentDepartment = db.departments.find((department) => department.id === current.deptId)
-  const currentTopicName = db.topics.find((topic) => topic.id === current.topicId)?.name
-  const selectedTopic = ticketOptions.topics.find((topic) =>
-    topic.id === current.topicId || topic.name.toLowerCase() === currentTopicName?.toLowerCase(),
+  const current = ticket;
+  const actor = user;
+  const assignableAgents: Array<{ id: string; name: string }> = agents.some(
+    (agent) => agent.id === actor.id,
   )
+    ? agents
+    : [{ id: actor.id, name: actor.name }, ...agents];
+  const currentAssignee = current.assigneeId
+    ? db.users.find((person) => person.id === current.assigneeId)
+    : undefined;
+  const currentDepartment = db.departments.find(
+    (department) => department.id === current.deptId,
+  );
+  const currentTopicName = db.topics.find(
+    (topic) => topic.id === current.topicId,
+  )?.name;
+  const selectedTopic = ticketOptions.topics.find(
+    (topic) =>
+      topic.id === current.topicId ||
+      topic.name.toLowerCase() === currentTopicName?.toLowerCase(),
+  );
   const statusChoicesBase = ticketOptions.statuses.length
     ? ticketOptions.statuses
-    : (['open', 'pending', 'closed'] as const).map((state) => ({ id: state, name: state[0].toUpperCase() + state.slice(1), state, sort: 0 }))
-  const allowedNames = current.status === 'closed' ? ['resolved', 'reopened'] : ['open', 'pending', 'resolved']
+    : (["open", "pending", "closed"] as const).map((state) => ({
+        id: state,
+        name: state[0].toUpperCase() + state.slice(1),
+        state,
+        sort: 0,
+      }));
+  const allowedNames =
+    current.status === "closed"
+      ? ["resolved", "reopened"]
+      : ["open", "pending", "resolved"];
   const statusChoices = allowedNames.map((wanted) => {
-    const fromBase = statusChoicesBase.find((status) => status.name.trim().toLowerCase() === wanted)
-      || statusChoicesBase.find((status) => String(status.state || '').trim().toLowerCase() === wanted)
-    if (fromBase) return { ...fromBase, name: fromBase.name || (wanted.charAt(0).toUpperCase() + wanted.slice(1)) }
+    const fromBase =
+      statusChoicesBase.find(
+        (status) => status.name.trim().toLowerCase() === wanted,
+      ) ||
+      statusChoicesBase.find(
+        (status) =>
+          String(status.state || "")
+            .trim()
+            .toLowerCase() === wanted,
+      );
+    if (fromBase)
+      return {
+        ...fromBase,
+        name: fromBase.name || wanted.charAt(0).toUpperCase() + wanted.slice(1),
+      };
     return {
       id: wanted,
       name: wanted.charAt(0).toUpperCase() + wanted.slice(1),
-      state: wanted === 'resolved' ? 'closed' : wanted === 'reopened' ? 'open' : wanted,
+      state:
+        wanted === "resolved"
+          ? "closed"
+          : wanted === "reopened"
+            ? "open"
+            : wanted,
       sort: 0,
-    }
-  })
-  const selectedStatus = statusChoices.find((status) => status.id === current.statusId)
-    ?? statusChoices.find((status) => status.name.toLowerCase() === (current.statusName || '').toLowerCase())
-    ?? statusChoices.find((status) => status.state.toLowerCase() === current.status)
-  const currentStatusValue = selectedStatus?.id ?? current.statusId ?? current.status
-  const reopenedStatusOption = statusChoices.find((status) => status.name.trim().toLowerCase() === 'reopened')
-  const owner = db.users.find((u) => u.id === current.userId)
-  const collaboratorEntries = current.collaborators || (current.collaboratorIds || []).map((cid) => db.users.find((u) => u.id === cid)).filter((person) => Boolean(person)).map((person) => ({ userId: person!.id, name: person!.name, email: person!.email, active: true }))
-  const thread = messagesFor(current.id, true)
-  const linkedTasks = tasksForTicket(current.id)
-  const locker = current.lockedBy ? db.users.find((u) => u.id === current.lockedBy) : undefined
-  const lockedByOther = current.lockedBy && current.lockedBy !== actor.id
-  const assignedSla = current.slaId && current.slaId !== '0'
-    ? ticketOptions.slas.find((sla) => sla.id === current.slaId) ?? db.slas.find((sla) => sla.id === current.slaId)
-    : undefined
-  const currentSlaName = current.slaId && current.slaId !== '0'
-    ? assignedSla?.name || current.slaName || `SLA #${current.slaId}`
-    : 'No SLA'
-  const createdMs = new Date(current.createdAt).getTime()
-  const gracePeriodDeadline = assignedSla && assignedSla.graceHours > 0 && !Number.isNaN(createdMs)
-    ? new Date(createdMs + assignedSla.graceHours * 60 * 60 * 1000).toISOString()
-    : undefined
-  const underlyingSlaDeadline = gracePeriodDeadline || current.estDueAt
-  const underlyingMs = underlyingSlaDeadline ? new Date(underlyingSlaDeadline).getTime() : NaN
-  const explicitMs = current.duedate ? new Date(current.duedate).getTime() : NaN
-  const usingExplicitDue = !Number.isNaN(explicitMs) && (Number.isNaN(underlyingMs) || explicitMs > underlyingMs)
+    };
+  });
+  const selectedStatus =
+    statusChoices.find((status) => status.id === current.statusId) ??
+    statusChoices.find(
+      (status) =>
+        status.name.toLowerCase() === (current.statusName || "").toLowerCase(),
+    ) ??
+    statusChoices.find(
+      (status) => status.state.toLowerCase() === current.status,
+    );
+  const currentStatusValue =
+    selectedStatus?.id ?? current.statusId ?? current.status;
+  const reopenedStatusOption = statusChoices.find(
+    (status) => status.name.trim().toLowerCase() === "reopened",
+  );
+  const owner = db.users.find((u) => u.id === current.userId);
+  const collaboratorEntries =
+    current.collaborators ||
+    (current.collaboratorIds || [])
+      .map((cid) => db.users.find((u) => u.id === cid))
+      .filter((person) => Boolean(person))
+      .map((person) => ({
+        userId: person!.id,
+        name: person!.name,
+        email: person!.email,
+        active: true,
+      }));
+  const thread = messagesFor(current.id, true);
+  const relatedFromTicket = (
+    related: typeof current,
+    relation?: "linked" | "merged",
+  ): RelatedTicket => ({
+    id: related.id,
+    number: related.number,
+    subject: related.subject,
+    status: related.status,
+    statusName: related.statusName,
+    priority: related.priority,
+    department:
+      db.departments.find((department) => department.id === related.deptId)
+        ?.name || "",
+    assignee: related.assigneeId
+      ? db.users.find((person) => person.id === related.assigneeId)?.name || ""
+      : "",
+    createdAt: related.createdAt,
+    relation,
+  });
+  const linkedTickets: RelatedTicket[] = current.linkedTickets?.length
+    ? current.linkedTickets
+    : (current.linkedTicketIds ?? [])
+        .map((relatedId) => db.tickets.find((item) => item.id === relatedId))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .map((item) => relatedFromTicket(item, "linked"));
+  const mergedTickets: RelatedTicket[] = current.mergedTickets?.length
+    ? current.mergedTickets
+    : (current.mergedTicketIds ?? [])
+        .map((relatedId) => db.tickets.find((item) => item.id === relatedId))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .map((item) => relatedFromTicket(item, "merged"));
+  const parentTicket: RelatedTicket | undefined = current.parentTicket
+    ? {
+        ...current.parentTicket,
+        relation:
+          current.parentTicket.relation ??
+          (db.tickets
+            .find((item) => item.id === current.parentTicketId)
+            ?.linkedTicketIds?.includes(current.id)
+            ? "linked"
+            : "merged"),
+      }
+    : (() => {
+        if (!current.parentTicketId) return undefined;
+        const parent = db.tickets.find(
+          (item) => item.id === current.parentTicketId,
+        );
+        if (!parent) return undefined;
+        return relatedFromTicket(
+          parent,
+          parent.linkedTicketIds?.includes(current.id) ? "linked" : "merged",
+        );
+      })();
+  const linkedTasks = tasksForTicket(current.id);
+  const locker = current.lockedBy
+    ? db.users.find((u) => u.id === current.lockedBy)
+    : undefined;
+  const lockedByOther = current.lockedBy && current.lockedBy !== actor.id;
+  const assignedSla =
+    current.slaId && current.slaId !== "0"
+      ? (ticketOptions.slas.find((sla) => sla.id === current.slaId) ??
+        db.slas.find((sla) => sla.id === current.slaId))
+      : undefined;
+  const currentSlaName =
+    current.slaId && current.slaId !== "0"
+      ? assignedSla?.name || current.slaName || `SLA #${current.slaId}`
+      : "No SLA";
+  const slaAnchorMs = new Date(
+    current.slaStartedAt || current.createdAt,
+  ).getTime();
+  const fallbackSlaDeadline =
+    assignedSla && assignedSla.graceHours > 0 && !Number.isNaN(slaAnchorMs)
+      ? new Date(
+          slaAnchorMs + assignedSla.graceHours * 60 * 60 * 1000,
+        ).toISOString()
+      : undefined;
+  const underlyingSlaDeadline = current.estDueAt || fallbackSlaDeadline;
+  const underlyingMs = underlyingSlaDeadline
+    ? new Date(underlyingSlaDeadline).getTime()
+    : NaN;
+  const explicitMs = current.duedate
+    ? new Date(current.duedate).getTime()
+    : NaN;
+  const usingExplicitDue =
+    !Number.isNaN(explicitMs) &&
+    (Number.isNaN(underlyingMs) || explicitMs > underlyingMs);
   const effectiveSlaDeadline = usingExplicitDue
     ? current.duedate
     : !Number.isNaN(underlyingMs)
       ? underlyingSlaDeadline
-      : current.duedate
-  const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
-  const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
+      : current.duedate;
+  const slaDeadline =
+    current.status !== "closed" ? effectiveSlaDeadline : undefined;
+  const canOverrideDeadline = true;
+  const systemFromEmail = db.settings.defaultFromEmail;
+  const fromEmailOptions = [
+    { email: systemFromEmail, label: `${systemFromEmail} (default)` },
+    ...(actor.email &&
+    actor.email.toLowerCase() !== systemFromEmail.toLowerCase()
+      ? [{ email: actor.email, label: `${actor.email} (your login)` }]
+      : []),
+  ];
+  const currentFromEmail = current.fromEmail?.toLowerCase();
+  const fromEmailDefault =
+    fromEmailOptions.find(
+      (option) => option.email.toLowerCase() === currentFromEmail,
+    )?.email || systemFromEmail;
 
   function addAttachments(files: FileList | File[]) {
-    setAttachmentError('')
-    const incoming = Array.from(files)
-    if (!incoming.length) return
+    setAttachmentError("");
+    const incoming = Array.from(files);
+    if (!incoming.length) return;
     if (attachments.length + incoming.length > MAX_FILES) {
-      setAttachmentError(`You can attach up to ${MAX_FILES} files in total.`)
-      return
+      setAttachmentError(`You can attach up to ${MAX_FILES} files in total.`);
+      return;
     }
-    const accepted: File[] = []
+    const accepted: File[] = [];
     for (const file of incoming) {
       if (file.size > MAX_FILE_SIZE) {
-        setAttachmentError(`File "${file.name}" exceeds the maximum limit of 8 MB.`)
-        return
+        setAttachmentError(
+          `File "${file.name}" exceeds the maximum limit of 8 MB.`,
+        );
+        return;
       }
-      const ext = file.name.split('.').pop()?.toLowerCase() || ''
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
       if (!ALLOWED_EXTENSIONS.has(ext)) {
-        setAttachmentError(`File "${file.name}" has an unsupported extension.`)
-        return
+        setAttachmentError(`File "${file.name}" has an unsupported extension.`);
+        return;
       }
-      accepted.push(file)
+      accepted.push(file);
     }
-    setAttachments((prev) => [...prev, ...accepted])
+    setAttachments((prev) => [...prev, ...accepted]);
   }
 
   function handleAttachmentInput(event: ChangeEvent<HTMLInputElement>) {
-    if (event.target.files) addAttachments(event.target.files)
-    event.target.value = ''
+    if (event.target.files) addAttachments(event.target.files);
+    event.target.value = "";
   }
 
   function handleAttachmentDragOver(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    event.stopPropagation()
-    setIsDragging(true)
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(true);
   }
 
   function handleAttachmentDragLeave(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    event.stopPropagation()
-    setIsDragging(false)
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
   }
 
   function handleAttachmentDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    event.stopPropagation()
-    setIsDragging(false)
-    if (event.dataTransfer.files?.length) addAttachments(event.dataTransfer.files)
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+    if (event.dataTransfer.files?.length)
+      addAttachments(event.dataTransfer.files);
   }
 
   async function onReply(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = e.currentTarget
-    const data = new FormData(form)
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    if (
+      !(await requirePermission(
+        "ticket.reply",
+        current,
+        "reply to this ticket",
+      ))
+    )
+      return;
+    const wantsClose = data.get("action") === "close";
+    if (
+      wantsClose &&
+      !(await requirePermission("ticket.close", current, "close this ticket"))
+    )
+      return;
     try {
       await addReply({
         ticketId: current.id,
         author: actor,
-        body: String(data.get('body')),
-        internal: data.get('internal') === 'on',
-        close: data.get('action') === 'close',
-        pending: data.get('action') === 'pending',
+        body: String(data.get("body")),
+        internal: data.get("internal") === "on",
+        close: wantsClose,
+        pending: data.get("action") === "pending",
         attachments: attachments.map((file) => file.name),
         files: attachments,
-        recipients: data.getAll('toRecipients').map(String),
-        fromEmail: String(data.get('fromEmail') || db.settings.defaultFromEmail),
-      })
-      form.reset()
-      setBody('')
-      setAttachments([])
-      setAttachmentError('')
+        recipients: data.getAll("toRecipients").map(String),
+        fromEmail: String(
+          data.get("fromEmail") || db.settings.defaultFromEmail,
+        ),
+      });
+      form.reset();
+      setBody("");
+      setAttachments([]);
+      setAttachmentError("");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not post the reply.')
+      if (await handleError(error, "reply to this ticket")) return;
+      setToast(
+        error instanceof Error ? error.message : "Could not post the reply.",
+      );
     }
   }
 
   async function onBranchChange(branchId: string) {
-    setBranchSaving(true)
+    if (
+      !(await requirePermission(
+        "ticket.edit",
+        current,
+        "change the ticket branch",
+      ))
+    )
+      return;
+    setBranchSaving(true);
     try {
-      const updated = await updateApiTicketBranch(current.number, branchId)
-      setTicketBranch(current.id, updated.ticket.branchId || '', updated.ticket.branchName || '', actor)
-      setToast('Ticket branch updated.')
+      const updated = await updateApiTicketBranch(current.number, branchId);
+      setTicketBranch(
+        current.id,
+        updated.ticket.branchId || "",
+        updated.ticket.branchName || "",
+        actor,
+      );
+      setToast("Ticket branch updated.");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not update the ticket branch.')
-    } finally { setBranchSaving(false) }
+      if (await handleError(error, "change the ticket branch")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update the ticket branch.",
+      );
+    } finally {
+      setBranchSaving(false);
+    }
   }
 
   async function onStatusChange(statusId: string) {
-    const status = statusChoices.find((item) => item.id === statusId)
-    if (!status) return
-    setStatusSaving(true)
+    const status = statusChoices.find((item) => item.id === statusId);
+    if (!status) return;
+    const nextState = String(status.state || status.name || "").toLowerCase();
+    const currentState = String(current.status || "open").toLowerCase();
+    const closes = nextState === "closed" && currentState !== "closed";
+    const reopens = nextState !== "closed" && currentState === "closed";
+    if (closes || reopens) {
+      if (
+        !(await requirePermission(
+          "ticket.close",
+          current,
+          closes ? "close this ticket" : "reopen this ticket",
+        ))
+      )
+        return;
+    } else {
+      if (
+        !(await requirePermission(
+          "ticket.edit",
+          current,
+          "change this ticket status",
+        ))
+      )
+        return;
+    }
+    if (closes && !current.assigneeId) {
+      setToast("Assign this ticket before resolving or closing it.");
+      return;
+    }
+    setStatusSaving(true);
     try {
       const updated = /^\d+$/.test(current.id)
-        ? await updateApiTicket(current.number, status.id && /^\d+$/.test(status.id) ? { statusId: status.id } : { status: status.name })
-        : undefined
-      setTicketStatus(current.id, {
-        ...status,
-        id: updated?.ticket?.statusId || status.id,
-        name: updated?.ticket?.statusName || status.name,
-        state: updated?.ticket?.status || status.state,
-      }, actor)
-      setToast('Ticket status updated.')
+        ? await updateApiTicket(
+            current.number,
+            status.id && /^\d+$/.test(status.id)
+              ? { statusId: status.id }
+              : { status: status.name },
+          )
+        : undefined;
+      setTicketStatus(
+        current.id,
+        {
+          ...status,
+          id: updated?.ticket?.statusId || status.id,
+          name: updated?.ticket?.statusName || status.name,
+          state: updated?.ticket?.status || status.state,
+        },
+        actor,
+      );
+      setToast("Ticket status updated.");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not update the ticket status.')
-    } finally { setStatusSaving(false) }
+      if (await handleError(error, "change this ticket status")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update the ticket status.",
+      );
+    } finally {
+      setStatusSaving(false);
+    }
   }
 
   async function onDepartmentChange(deptId: string) {
-    const dept = departments.find((item) => item.id === deptId) ?? db.departments.find((item) => item.id === deptId)
-    if (!dept) return
-    setDeptSaving(true)
+    const dept =
+      departments.find((item) => item.id === deptId) ??
+      db.departments.find((item) => item.id === deptId);
+    if (!dept || dept.id === current.deptId) return;
+    if (
+      !(await requirePermission(
+        "ticket.transfer",
+        current,
+        "transfer this ticket",
+      ))
+    )
+      return;
+    setDeptSaving(true);
     try {
-      if (/^\d+$/.test(current.id)) await updateApiTicket(current.number, { department: dept.name, assigneeEmail: '' })
-      setTicketDepartment(current.id, dept.id, dept.name, actor)
-      setToast('Ticket transferred.')
+      if (/^\d+$/.test(current.id)) {
+        await updateApiTicket(current.number, {
+          department: dept.name,
+          assigneeEmail: "",
+        });
+        setTicketDepartment(current.id, dept.id, dept.name, actor);
+        await hydrateTicketDetailFromApi(current.number);
+      } else {
+        setTicketDepartment(current.id, dept.id, dept.name, actor);
+      }
+      setToast("Ticket transferred.");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not transfer the ticket.')
-    } finally { setDeptSaving(false) }
+      if (await handleError(error, "transfer this ticket")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not transfer the ticket.",
+      );
+    } finally {
+      setDeptSaving(false);
+    }
   }
 
   async function onAssigneeChange(assigneeId: string) {
     const assignee = assigneeId
-      ? agents.find((person) => person.id === assigneeId) ?? db.users.find((person) => person.id === assigneeId)
-      : undefined
-    setAssigneeSaving(true)
+      ? (agents.find((person) => person.id === assigneeId) ??
+        db.users.find((person) => person.id === assigneeId) ??
+        (assigneeId === actor.id
+          ? { id: actor.id, name: actor.name, email: actor.email || "" }
+          : undefined))
+      : undefined;
+    const assigningSelf = Boolean(assigneeId && assigneeId === actor.id);
+    if (!assigningSelf) {
+      const perm: "ticket.assign" | "ticket.release" = assigneeId
+        ? "ticket.assign"
+        : "ticket.release";
+      if (
+        !(await requirePermission(
+          perm,
+          current,
+          assigneeId ? "assign this ticket" : "release this ticket",
+        ))
+      )
+        return;
+    }
+    setAssigneeSaving(true);
     try {
-      if (/^\d+$/.test(current.id)) await updateApiTicket(current.number, { assigneeEmail: assignee?.email ?? '' })
-      setTicketAssignee(current.id, assigneeId || undefined, assignee?.name, actor)
+      if (/^\d+$/.test(current.id))
+        await updateApiTicket(current.number, {
+          assigneeEmail: assignee?.email ?? "",
+        });
+      setTicketAssignee(
+        current.id,
+        assigneeId || undefined,
+        assignee?.name,
+        actor,
+      );
       if (assignee && isAdminRole(actor.role)) {
-        setShowCollaborators(true)
-        setToast('Ticket assigned. Add collaborators for this agent now.')
+        setShowCollaborators(true);
+        setToast("Ticket assigned. Add collaborators for this agent now.");
       } else {
-        setToast(assignee ? 'Ticket assigned.' : 'Ticket released.')
+        setToast(
+          assignee
+            ? assigningSelf
+              ? "Ticket claimed."
+              : "Ticket assigned."
+            : "Ticket released.",
+        );
       }
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not assign the ticket.')
-    } finally { setAssigneeSaving(false) }
+      if (
+        await handleError(
+          error,
+          assignee ? "assign this ticket" : "release this ticket",
+        )
+      )
+        return;
+      setToast(
+        error instanceof Error ? error.message : "Could not assign the ticket.",
+      );
+    } finally {
+      setAssigneeSaving(false);
+    }
   }
 
   async function onPriorityChange(priority: typeof current.priority) {
-    setPrioritySaving(true)
+    if (!(await requirePermission("ticket.edit", current, "edit this ticket")))
+      return;
+    setPrioritySaving(true);
     try {
-      if (/^\d+$/.test(current.id)) await updateApiTicket(current.number, { priority })
-      setTicketPriority(current.id, priority, actor)
-      setToast('Ticket priority updated.')
+      if (/^\d+$/.test(current.id))
+        await updateApiTicket(current.number, { priority });
+      setTicketPriority(current.id, priority, actor);
+      setToast("Ticket priority updated.");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not update the ticket priority.')
-    } finally { setPrioritySaving(false) }
+      if (await handleError(error, "edit this ticket")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update the ticket priority.",
+      );
+    } finally {
+      setPrioritySaving(false);
+    }
   }
 
   async function onSlaChange(slaId: string) {
-    setSlaSaving(true)
+    if (!(await requirePermission("ticket.edit", current, "edit this ticket")))
+      return;
+    setSlaSaving(true);
     try {
-      await updateApiTicket(current.number, { slaId: slaId || '0' })
-      await hydrateTicketDetailFromApi(current.number)
-      setToast(slaId ? 'SLA plan updated and the deadline recalculated.' : 'SLA plan removed.')
+      await updateApiTicket(current.number, { slaId: slaId || "0" });
+      await hydrateTicketDetailFromApi(current.number);
+      setToast(
+        slaId
+          ? "SLA plan updated and the deadline recalculated."
+          : "SLA plan removed.",
+      );
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not update the SLA plan.')
-    } finally { setSlaSaving(false) }
+      if (await handleError(error, "edit this ticket")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update the SLA plan.",
+      );
+    } finally {
+      setSlaSaving(false);
+    }
   }
 
   async function onDueChange(value: string) {
-    if (!canOverrideDeadline) return
-    setDueSaving(true)
+    if (!(await requirePermission("ticket.edit", current, "edit this ticket")))
+      return;
+    setDueSaving(true);
     try {
-      const iso = value ? new Date(value).toISOString() : null
-      await updateApiTicket(current.number, { dueAt: iso })
-      await hydrateTicketDetailFromApi(current.number)
-      setToast(value ? 'Due date updated.' : 'Explicit due date cleared; the SLA deadline applies.')
+      const iso = value ? new Date(value).toISOString() : null;
+      await updateApiTicket(current.number, { dueAt: iso });
+      await hydrateTicketDetailFromApi(current.number);
+      setToast(
+        value
+          ? "Due date updated."
+          : "Explicit due date cleared; the SLA deadline applies.",
+      );
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not update the due date.')
-    } finally { setDueSaving(false) }
+      if (await handleError(error, "edit this ticket")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update the due date.",
+      );
+    } finally {
+      setDueSaving(false);
+    }
   }
 
   async function onMerge() {
+    // Check role/permission first for every action.
+    if (!(await requirePermission("ticket.merge", current, "merge tickets")))
+      return;
+    if (
+      mergeDeleteChild &&
+      !(await requirePermission(
+        "ticket.delete",
+        current,
+        "delete merged child tickets",
+      ))
+    )
+      return;
+    const numbers = mergeNumber
+      .split(/[,\s]+/)
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (numbers.length === 0) {
+      setToast("Enter a ticket number to merge.");
+      return;
+    }
     try {
-      await mergeTickets(current.id, mergeNumber, actor)
-      setMergeNumber('')
-      setShowMerge(false)
-      setToast('Ticket merged successfully.')
+      await mergeTickets(current.id, numbers[0], actor, {
+        participants: mergeParticipants,
+        mergeType,
+        deleteChild: mergeDeleteChild,
+        moveTasks: mergeMoveTasks || mergeDeleteChild,
+      });
+      setMergeNumber("");
+      setShowMerge(false);
+      setMergeDeleteChild(false);
+      setMergeMoveTasks(false);
+      setMergeParticipants("all");
+      setMergeType("combine");
+      setToast(
+        mergeDeleteChild
+          ? "Ticket merged and child ticket deleted."
+          : "Ticket merged successfully.",
+      );
     } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Merge failed.')
+      if (await handleError(err, "merge tickets")) return;
+      setToast(err instanceof Error ? err.message : "Merge failed.");
+    }
+  }
+
+  async function onUnmerge(otherNumber?: string) {
+    // Check role/permission first for every action.
+    if (!(await requirePermission("ticket.merge", current, "unmerge tickets")))
+      return;
+    const isMergedChild =
+      Boolean(current.parentTicketId) && parentTicket?.relation === "merged";
+    const primaryTicket = isMergedChild
+      ? db.tickets.find((t) => t.id === current.parentTicketId)
+      : current;
+    const secondaryNumber = isMergedChild ? current.number : otherNumber || "";
+    if (!primaryTicket || !secondaryNumber) {
+      setToast("Select a merged ticket to unmerge.");
+      return;
+    }
+    if (
+      !(await confirm({
+        title: "Unmerge ticket",
+        description: `Unmerge ticket #${secondaryNumber} from #${primaryTicket.number}? This will restore the child ticket and undo merge actions (including moved tasks).`,
+        confirmLabel: "Unmerge",
+      }))
+    )
+      return;
+    try {
+      await unmergeTickets(primaryTicket.id, secondaryNumber, actor);
+      setToast("Ticket unmerged successfully.");
+    } catch (err) {
+      if (await handleError(err, "unmerge tickets")) return;
+      setToast(err instanceof Error ? err.message : "Unmerge failed.");
+    }
+  }
+
+  async function onLink() {
+    if (!(await requirePermission("ticket.link", current, "link tickets")))
+      return;
+    try {
+      await linkTickets(current.id, linkNumber, actor);
+      setLinkNumber("");
+      setShowLink(false);
+      setToast("Ticket linked successfully.");
+    } catch (err) {
+      if (await handleError(err, "link tickets")) return;
+      setToast(err instanceof Error ? err.message : "Link failed.");
+    }
+  }
+
+  async function onUnlink(otherNumber?: string) {
+    if (!(await requirePermission("ticket.link", current, "unlink tickets")))
+      return;
+    try {
+      await unlinkTicket(current.id, otherNumber, actor);
+      setToast("Ticket unlinked.");
+    } catch (err) {
+      if (await handleError(err, "unlink tickets")) return;
+      setToast(err instanceof Error ? err.message : "Unlink failed.");
+    }
+  }
+
+  async function onRefer() {
+    if (
+      !(await requirePermission("ticket.refer", current, "refer this ticket"))
+    )
+      return;
+    if (!referTargetId) {
+      setToast("Choose a referral target.");
+      return;
+    }
+    try {
+      await referTicket(
+        current.id,
+        { targetType: referTargetType, targetId: referTargetId },
+        actor,
+      );
+      setReferTargetId("");
+      setShowRefer(false);
+      setToast("Ticket referred.");
+    } catch (err) {
+      if (await handleError(err, "refer this ticket")) return;
+      setToast(err instanceof Error ? err.message : "Could not refer ticket.");
     }
   }
 
   async function onAddTask(e: FormEvent) {
-    e.preventDefault()
-    if (!taskTitle.trim() || !db.settings.tasksEnabled) return
+    e.preventDefault();
+    if (!taskTitle.trim() || !db.settings.tasksEnabled) return;
     try {
-      await createTask({ title: taskTitle.trim(), deptId: current.deptId, ticketId: current.id, assigneeId: actor.id })
-      setTaskTitle('')
-      setToast('Task created.')
+      await createTask({
+        title: taskTitle.trim(),
+        deptId: current.deptId,
+        ticketId: current.id,
+        assigneeId: actor.id,
+      });
+      setTaskTitle("");
+      setToast("Task created.");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not create the task.')
+      setToast(
+        error instanceof Error ? error.message : "Could not create the task.",
+      );
     }
   }
 
   async function runAction(action: () => Promise<unknown>, fallback: string) {
     try {
-      await action()
+      await action();
     } catch (error) {
-      setToast(error instanceof Error ? error.message : fallback)
+      setToast(error instanceof Error ? error.message : fallback);
     }
   }
 
   async function onDelete() {
-    if (!(await confirm({
-      title: 'Delete ticket',
-      description: `Delete ticket #${current.number} from the database? This cannot be undone.`,
-      confirmLabel: 'Delete',
-    }))) return
+    if (
+      !(await requirePermission("ticket.delete", current, "delete this ticket"))
+    )
+      return;
+    if (
+      !(await confirm({
+        title: "Delete ticket",
+        description: `Delete ticket #${current.number} from the database? This cannot be undone.`,
+        confirmLabel: "Delete",
+      }))
+    )
+      return;
     try {
-      await deleteTicket(current.id, actor)
-      navigate('/scp/tickets')
+      await deleteTicket(current.id, actor);
+      navigate("/scp/tickets");
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Could not delete ticket.')
+      if (await handleError(error, "delete this ticket")) return;
+      setToast(
+        error instanceof Error ? error.message : "Could not delete ticket.",
+      );
     }
   }
 
   async function onToggleOverdue() {
-    const nextOverdue = !isOverdue
-    setIsOverdue(nextOverdue)
+    if (
+      !(await requirePermission(
+        "ticket.overdue",
+        current,
+        isOverdue ? "clear overdue on this ticket" : "mark this ticket overdue",
+      ))
+    )
+      return;
+    const nextOverdue = !isOverdue;
+    setIsOverdue(nextOverdue);
     try {
-      await markOverdue(current.id, actor, nextOverdue)
+      await markOverdue(current.id, actor, nextOverdue);
     } catch (error) {
-      setIsOverdue(!nextOverdue)
-      setToast(error instanceof Error ? error.message : 'Could not update overdue status.')
+      setIsOverdue(!nextOverdue);
+      if (await handleError(error, "mark this ticket overdue")) return;
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Could not update overdue status.",
+      );
     }
   }
 
@@ -510,51 +1199,153 @@ export function StaffTicketPage() {
       </Link>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <h1 className="text-2xl font-semibold">
-          {current.subject} <span className="text-ink-400">#{current.number}</span>
+          {current.subject}{" "}
+          <span className="text-ink-400">#{current.number}</span>
         </h1>
         <div className="flex flex-wrap gap-2">
           <StatusBadge status={current.status} label={current.statusName} />
           <PriorityBadge priority={current.priority} />
-          {isOverdue ? <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-800">Overdue</span> : null}
+          {isOverdue ? (
+            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-800">
+              Overdue
+            </span>
+          ) : null}
           {locker ? (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-              Locked{locker.id === actor.id ? ' by you' : ` by ${locker.name}`}
+              Locked{locker.id === actor.id ? " by you" : ` by ${locker.name}`}
             </span>
           ) : null}
         </div>
       </div>
       {lockedByOther ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          This ticket is locked by {locker?.name}. You can still view it, but be careful editing concurrently.
+          This ticket is locked by {locker?.name}. You can still view it, but be
+          careful editing concurrently.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" type="button" className={btnGhost} onClick={() => printTicket(current, thread, db)}>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={() => printTicket(current, thread, db)}
+        >
           Print
-        </Button>
+        </button>
         {current.assigneeId ? (
-          <Button variant="outline" type="button" className={btnGhost} onClick={() => { void runAction(() => releaseTicket(current.id, actor), 'Could not release the ticket.') }}>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={async () => {
+              if (
+                !(await requirePermission(
+                  "ticket.release",
+                  current,
+                  "release this ticket",
+                ))
+              )
+                return;
+              void runAction(
+                () => releaseTicket(current.id, actor),
+                "Could not release the ticket.",
+              );
+            }}
+          >
             Release
-          </Button>
+          </button>
         ) : null}
-        {current.status === 'closed' ? (
-          <Button variant="outline" type="button" className={btnGhost} onClick={() => {
-            if (reopenedStatusOption) void onStatusChange(reopenedStatusOption.id)
-            else void runAction(() => reopenTicket(current.id, actor), 'Could not reopen the ticket.')
-          }}>
+        {current.status === "closed" ? (
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={async () => {
+              if (
+                !(await requirePermission(
+                  "ticket.close",
+                  current,
+                  "reopen this ticket",
+                ))
+              )
+                return;
+              if (reopenedStatusOption)
+                void onStatusChange(reopenedStatusOption.id);
+              else
+                void runAction(
+                  () => reopenTicket(current.id, actor),
+                  "Could not reopen the ticket.",
+                );
+            }}
+          >
             Reopen
-          </Button>
+          </button>
         ) : null}
-        <Button variant="outline" type="button" className={btnGhost} onClick={() => { void onToggleOverdue() }}>
-          {isOverdue ? 'Clear overdue' : 'Mark overdue'}
-        </Button>
-        <Button variant="outline" type="button" className={btnGhost} onClick={() => setShowMerge((v) => !v)}>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={() => {
+            void onToggleOverdue();
+          }}
+        >
+          {isOverdue ? "Clear overdue" : "Mark overdue"}
+        </button>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={async () => {
+            if (
+              !(await requirePermission(
+                "ticket.merge",
+                current,
+                "merge tickets",
+              ))
+            )
+              return;
+            setShowMerge((v) => !v);
+          }}
+        >
           Merge
-        </Button>
-        <Button variant="outline" type="button" className={btnGhost} onClick={() => { void banEmailFromTicket(current.id, actor).catch((error: unknown) => setToast(error instanceof Error ? error.message : 'Could not ban requester email.')) }}>
+        </button>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={() => setShowLink((v) => !v)}
+        >
+          Link
+        </button>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={() => setShowRefer((v) => !v)}
+        >
+          Refer
+        </button>
+        <button
+          type="button"
+          className={btnGhost}
+          onClick={async () => {
+            if (
+              !(await requirePermission(
+                "ticket.ban",
+                current,
+                "ban this ticket requester",
+              ))
+            )
+              return;
+            void banEmailFromTicket(current.id, actor).catch(
+              async (error: unknown) => {
+                if (await handleError(error, "ban this ticket requester"))
+                  return;
+                setToast(
+                  error instanceof Error
+                    ? error.message
+                    : "Could not ban requester email.",
+                );
+              },
+            );
+          }}
+        >
           Ban email
-        </Button>
-        <Button variant="ghost"
+        </button>
+        <button
           type="button"
           title="Delete ticket"
           aria-label="Delete ticket"
@@ -562,60 +1353,412 @@ export function StaffTicketPage() {
           onClick={onDelete}
         >
           <Trash2 className="h-4 w-4" />
-        </Button>
-        {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={usingExplicitDue ? 'Due date' : 'SLA deadline'} /> : null}
+        </button>
+        {isOverdue && current.overdueAt ? (
+          <OverdueElapsed since={current.overdueAt} />
+        ) : slaDeadline ? (
+          <SlaCountdown
+            deadline={slaDeadline}
+            createdAt={current.slaStartedAt || current.createdAt}
+            label={usingExplicitDue ? "Due date" : "SLA deadline"}
+          />
+        ) : null}
       </div>
       {showMerge ? (
+        <div className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+          <div>
+            <p className="text-sm font-semibold text-ink-900">Merge tickets</p>
+            <p className="mt-1 text-xs text-ink-500">
+              Merge another ticket into this ticket. The selected ticket becomes
+              a child and replies are routed to this parent ticket.
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="text-sm font-medium">
+              Ticket # to merge
+              <input
+                value={mergeNumber}
+                onChange={(e) => setMergeNumber(e.target.value)}
+                placeholder="e.g. 481188"
+                className={inputClass + " mt-1 block"}
+              />
+            </label>
+            <label className="text-sm font-medium">
+              Participants
+              <select
+                value={mergeParticipants}
+                onChange={(e) =>
+                  setMergeParticipants(e.target.value as "all" | "user")
+                }
+                className={inputClass + " mt-1 block"}
+              >
+                <option value="all">User and Collaborators</option>
+                <option value="user">Ticket Owner only</option>
+              </select>
+            </label>
+          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Merge type</legend>
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input
+                type="radio"
+                name="mergeType"
+                checked={mergeType === "combine"}
+                onChange={() => setMergeType("combine")}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Combine thread entries</span>{" "}
+                <span className="text-ink-500">
+                  (oldest to newest in this ticket&apos;s thread)
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input
+                type="radio"
+                name="mergeType"
+                checked={mergeType === "separate"}
+                onChange={() => setMergeType("separate")}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">Separate thread entries</span>{" "}
+                <span className="text-ink-500">
+                  (keep merged entries marked by ticket)
+                </span>
+              </span>
+            </label>
+          </fieldset>
+          <div className="space-y-2">
+            <label className="flex items-start gap-2 text-sm text-ink-700">
+              <input
+                type="checkbox"
+                checked={mergeDeleteChild}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setMergeDeleteChild(checked);
+                  if (checked) setMergeMoveTasks(true);
+                }}
+                className="mt-0.5"
+              />
+              <span>
+                Delete child ticket after merge (requires delete permission)
+              </span>
+            </label>
+            <label
+              className={`flex items-start gap-2 text-sm text-ink-700 ${mergeDeleteChild ? "opacity-60" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={mergeMoveTasks || mergeDeleteChild}
+                disabled={mergeDeleteChild}
+                onChange={(e) => setMergeMoveTasks(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>Move child tasks to parent ticket</span>
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={btnPrimary}
+              onClick={() => {
+                void onMerge();
+              }}
+            >
+              Merge into this ticket
+            </button>
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => setShowMerge(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {showLink ? (
         <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
           <label className="text-sm font-medium">
-            Merge ticket #
+            Link ticket #
             <input
-              value={mergeNumber}
-              onChange={(e) => setMergeNumber(e.target.value)}
-              placeholder="481188"
+              value={linkNumber}
+              onChange={(e) => setLinkNumber(e.target.value)}
+              placeholder="Ticket number"
               className={inputClass + " mt-1 block"}
             />
           </label>
-          <Button variant="default" type="button" className={btnPrimary} onClick={onMerge}>
-            Merge into this ticket
-          </Button>
-          <Button variant="outline" type="button" className={btnGhost} onClick={() => setShowMerge(false)}>
+          <button type="button" className={btnPrimary} onClick={onLink}>
+            Link to this ticket
+          </button>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => setShowLink(false)}
+          >
             Cancel
-          </Button>
+          </button>
         </div>
       ) : null}
-      {(current.mergedTicketIds?.length ?? 0) > 0 ? (
-        <p className="text-sm text-ink-600">Merged tickets: {current.mergedTicketIds!.length} child ticket(s) folded into this thread.</p>
+      {showRefer ? (
+        <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface p-4">
+          <label className="text-sm font-medium">
+            Refer to
+            <select
+              value={referTargetType}
+              onChange={(e) => {
+                setReferTargetType(
+                  e.target.value as "staff" | "team" | "department",
+                );
+                setReferTargetId("");
+              }}
+              className={inputClass + " mt-1 block"}
+            >
+              <option value="staff">Agent</option>
+              <option value="department">Department</option>
+            </select>
+          </label>
+          <label className="text-sm font-medium">
+            Target
+            <select
+              value={referTargetId}
+              onChange={(e) => setReferTargetId(e.target.value)}
+              className={inputClass + " mt-1 block min-w-48"}
+            >
+              <option value="">Selectâ€¦</option>
+              {referTargetType === "staff"
+                ? agents.map((a) => (
+                    <option key={a.id} value={String(a.id)}>
+                      {a.name}
+                    </option>
+                  ))
+                : departments.map((d) => (
+                    <option key={d.id} value={String(d.id)}>
+                      {d.name}
+                    </option>
+                  ))}
+            </select>
+          </label>
+          <button type="button" className={btnPrimary} onClick={onRefer}>
+            Refer
+          </button>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => setShowRefer(false)}
+          >
+            Cancel
+          </button>
+        </div>
       ) : null}
-      {current.parentTicketId ? (
-        <p className="text-sm text-ink-600">
-          Merged into{' '}
-          <Link to={`/scp/tickets/${current.parentTicketId}`} className="text-brand-600">
-            parent ticket
-          </Link>
-          .
-        </p>
+      {/* merged tickets moved into left column */}
+      {(current.referrals?.length ?? 0) > 0 ? (
+        <div className="rounded-2xl border border-line bg-surface p-4 text-sm text-ink-700">
+          <p className="font-medium">Referrals</p>
+          <ul className="mt-2 space-y-1">
+            {current.referrals!.map((r) => (
+              <li key={r.id}>
+                {r.targetType}: {r.targetName}{" "}
+                <span className="text-ink-400">
+                  by {r.by} Â· {formatDate(r.at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="space-y-4">
-           <TicketThread messages={thread} includeInternal ticketNumber={current.number} />
-          <form onSubmit={onReply} className="rounded-2xl border border-line bg-surface p-4">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-400">Canned replies</p>
+          {mergedTickets.length > 0 ? (
+            <div className="rounded-2xl border border-line bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMerged((value) => !value)}
+                  aria-expanded={showMerged}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-900"
+                >
+                  <ChevronDown
+                    className={`h-4 w-4 text-ink-400 transition-transform ${showMerged ? "" : "-rotate-90"}`}
+                    aria-hidden="true"
+                  />
+                  Merged tickets
+                </button>
+                <span className="text-xs text-ink-400">
+                  {mergedTickets.length} child ticket
+                  {mergedTickets.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              {showMerged ? (
+                <>
+                  <p className="mt-1 text-xs text-ink-500">
+                    These tickets were folded into this ticket&apos;s thread.
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {mergedTickets.map((related) => (
+                      <RelatedTicketRow
+                        key={related.id}
+                        ticket={related}
+                        badge="Merged"
+                        onUnmerge={
+                          can("ticket.merge", current)
+                            ? () => {
+                                void onUnmerge(related.number);
+                              }
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+          {parentTicket || linkedTickets.length > 0 ? (
+            <div className="rounded-2xl border border-line bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRelated((value) => !value)}
+                  aria-expanded={showRelated}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-900"
+                >
+                  <ChevronDown
+                    className={`h-4 w-4 text-ink-400 transition-transform ${
+                      showRelated ? "" : "-rotate-90"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  Related tickets
+                </button>
+                <span className="text-xs text-ink-400">
+                  {linkedTickets.length + (parentTicket ? 1 : 0)} linked ticket
+                  {linkedTickets.length + (parentTicket ? 1 : 0) === 1
+                    ? ""
+                    : "s"}
+                </span>
+              </div>
+              {showRelated ? (
+                <>
+                  <p className="mt-1 text-xs text-ink-500">
+                    Linked tickets are grouped for quick access. Each ticket
+                    keeps its own thread and status.
+                  </p>
+                  <ul className="mt-2 divide-y divide-line">
+                    {parentTicket ? (
+                      <RelatedTicketRow
+                        ticket={parentTicket}
+                        badge={
+                          parentTicket.relation === "merged"
+                            ? "Merged parent"
+                            : "Linked parent"
+                        }
+                        onUnmerge={
+                          can("ticket.merge", current) &&
+                          parentTicket.relation === "merged"
+                            ? () => {
+                                void onUnmerge(parentTicket.number);
+                              }
+                            : undefined
+                        }
+                        onUnlink={
+                          can("ticket.link", current) &&
+                          parentTicket.relation !== "merged"
+                            ? () => {
+                                void onUnlink(parentTicket.number);
+                              }
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                    {linkedTickets.map((related) => (
+                      <RelatedTicketRow
+                        key={related.id}
+                        ticket={related}
+                        badge="Linked"
+                        onUnlink={
+                          can("ticket.link", current)
+                            ? () => {
+                                void onUnlink(related.number);
+                              }
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+          <TicketThread
+            messages={thread}
+            includeInternal
+            ticketNumber={current.number}
+            canEditMessage={(m) =>
+              m.authorId === actor.id && can("thread.edit", current)
+            }
+            onEditMessage={async (m, nextBody) => {
+              if (
+                !(await requirePermission(
+                  "thread.edit",
+                  current,
+                  "edit thread entries",
+                ))
+              )
+                return;
+              try {
+                await editTicketMessage(current.id, m.id, nextBody, actor);
+                setToast("Message updated.");
+              } catch (error) {
+                if (await handleError(error, "edit thread entries")) return;
+                setToast(
+                  error instanceof Error
+                    ? error.message
+                    : "Could not edit message.",
+                );
+              }
+            }}
+          />
+          <form
+            onSubmit={onReply}
+            className="rounded-2xl border border-line bg-surface p-4"
+          >
+            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-400">
+              Canned replies
+            </p>
             <div className="mb-3 flex flex-wrap gap-2">
-              {db.canned.filter((c) => isCannedVisibleToUser(c, user)).map((c) => (
-                <Button variant="ghost" key={c.id} type="button" className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line" onClick={() => setBody(c.body)}>
-                  {c.title}
-                </Button>
-              ))}
+              {db.canned
+                .filter((c) => isCannedVisibleToUser(c, user))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line"
+                    onClick={() => setBody(c.body)}
+                  >
+                    {c.title}
+                  </button>
+                ))}
             </div>
             <label className="block text-sm font-medium">
               Reply / note
-              <textarea required name="body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} className={inputClass + " mt-1"} />
+              <textarea
+                required
+                name="body"
+                rows={5}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className={inputClass + " mt-1"}
+              />
             </label>
             <div className="mt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">Attachments</span>
-                <span className="text-xs text-ink-500">{attachments.length} / {MAX_FILES} files</span>
+                <span className="text-xs text-ink-500">
+                  {attachments.length} / {MAX_FILES} files
+                </span>
               </div>
               <div
                 onDragOver={handleAttachmentDragOver}
@@ -623,21 +1766,25 @@ export function StaffTicketPage() {
                 onDrop={handleAttachmentDrop}
                 onClick={() => fileInputRef.current?.click()}
                 className={`relative mt-1 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-4 text-center transition ${
-                  isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-line bg-paper/50 hover:bg-paper'
+                  isDragging
+                    ? "border-brand-500 bg-brand-50/50"
+                    : "border-line bg-paper/50 hover:bg-paper"
                 }`}
               >
                 <Upload className="mb-1.5 h-5 w-5 text-ink-400" />
-                <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
-                <Button variant="ghost"
+                <p className="text-sm text-ink-600">
+                  Drag &amp; drop files here, or
+                </p>
+                <button
                   type="button"
                   onClick={(event) => {
-                    event.stopPropagation()
-                    fileInputRef.current?.click()
+                    event.stopPropagation();
+                    fileInputRef.current?.click();
                   }}
                   className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
                 >
                   <Paperclip className="h-4 w-4" /> Attach files
-                </Button>
+                </button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -647,9 +1794,16 @@ export function StaffTicketPage() {
                   onChange={handleAttachmentInput}
                   className="hidden"
                 />
-                <p className="mt-2 text-xs text-ink-400">PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to {MAX_FILES} files, 8 MB each</p>
+                <p className="mt-2 text-xs text-ink-400">
+                  PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP Â· Up to{" "}
+                  {MAX_FILES} files, 8 MB each
+                </p>
               </div>
-              {attachmentError ? <p role="alert" className="mt-1 text-xs text-rose-600">{attachmentError}</p> : null}
+              {attachmentError ? (
+                <p role="alert" className="mt-1 text-xs text-rose-600">
+                  {attachmentError}
+                </p>
+              ) : null}
               {attachments.length > 0 ? (
                 <ul className="mt-2 space-y-2">
                   {attachments.map((file, idx) => (
@@ -659,57 +1813,95 @@ export function StaffTicketPage() {
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <Paperclip className="h-4 w-4 shrink-0 text-brand-600" />
-                        <span className="truncate font-medium text-ink-800">{file.name}</span>
-                        <span className="shrink-0 text-xs text-ink-400">({formatFileSize(file.size)})</span>
+                        <span className="truncate font-medium text-ink-800">
+                          {file.name}
+                        </span>
+                        <span className="shrink-0 text-xs text-ink-400">
+                          ({formatFileSize(file.size)})
+                        </span>
                       </div>
-                      <Button variant="ghost"
+                      <button
                         type="button"
-                        onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() =>
+                          setAttachments((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
                         className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
                         title="Remove file"
                         aria-label={`Remove ${file.name}`}
                       >
                         <X className="h-4 w-4" />
-                      </Button>
+                      </button>
                     </li>
                   ))}
                 </ul>
               ) : null}
             </div>
-            <label className="mt-3 block text-sm font-medium">From email
-              <Select name="fromEmail" defaultValue={current.fromEmail || db.settings.defaultFromEmail}>
-                <SelectTrigger className={inputClass + ' mt-1'}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={db.settings.defaultFromEmail}>{db.settings.defaultFromEmail} (default)</SelectItem>
-                  {db.emails.filter((mail) => mail.active && mail.email !== db.settings.defaultFromEmail).map((mail) => (
-                    <SelectItem key={mail.id} value={mail.email}>{mail.name} &lt;{mail.email}&gt;</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <label className="mt-3 block text-sm font-medium">
+              From email
+              <select
+                name="fromEmail"
+                className={inputClass + " mt-1"}
+                defaultValue={fromEmailDefault}
+              >
+                {fromEmailOptions.map((option) => (
+                  <option key={option.email} value={option.email}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </label>
             <fieldset className="mt-3 rounded-xl border border-line p-3">
-              <legend className="px-1 text-sm font-medium">Email recipients</legend>
-              {[...(owner ? [{ name: owner.name, email: owner.email }] : []), ...collaboratorEntries.filter((person) => person.active)].map((person) => <label key={person.email} className="flex items-center gap-2 py-1 text-sm"><input type="checkbox" name="toRecipients" value={person.email} defaultChecked />{person.name} &lt;{person.email}&gt;</label>)}
+              <legend className="px-1 text-sm font-medium">
+                Email recipients
+              </legend>
+              {[
+                ...(owner ? [{ name: owner.name, email: owner.email }] : []),
+                ...collaboratorEntries.filter((person) => person.active),
+              ].map((person) => (
+                <label
+                  key={person.email}
+                  className="flex items-center gap-2 py-1 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    name="toRecipients"
+                    value={person.email}
+                    defaultChecked
+                  />
+                  {person.name} &lt;{person.email}&gt;
+                </label>
+              ))}
             </fieldset>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" name="internal" />
               Internal note (hidden from client)
             </label>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="default" name="action" value="reply" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
+              <button
+                name="action"
+                value="reply"
+                className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white"
+              >
                 Post reply
-              </Button>
-              <Button variant="ghost" name="action" value="pending" className="rounded-xl border border-line px-4 py-2 text-sm">
+              </button>
+              <button
+                name="action"
+                value="pending"
+                className="rounded-xl border border-line px-4 py-2 text-sm"
+              >
                 Reply & pending
-              </Button>
-              <Button variant="ghost" name="action" value="close" className="rounded-xl border border-line px-4 py-2 text-sm">
+              </button>
+              <button
+                name="action"
+                value="close"
+                className="rounded-xl border border-line px-4 py-2 text-sm"
+              >
                 Reply & close
-              </Button>
+              </button>
             </div>
           </form>
-        
         </div>
         <aside className="space-y-4">
           <section className="rounded-2xl border border-line bg-surface p-4 text-sm">
@@ -729,262 +1921,343 @@ export function StaffTicketPage() {
               </div>
               <div>
                 <dt className="text-ink-400">Department</dt>
-                <dd>{db.departments.find((d) => d.id === current.deptId)?.name}</dd>
+                <dd>
+                  {db.departments.find((d) => d.id === current.deptId)?.name}
+                </dd>
               </div>
               <div>
                 <dt className="text-ink-400">Branch</dt>
-                <dd>{current.branchName || '—'}</dd>
+                <dd>{current.branchName || "â€”"}</dd>
               </div>
             </dl>
-            {isAdminRole(actor.role) ? (
-            <label className="mt-4 block text-sm font-medium">
-              Ticket branch
-              <Select
-                value={current.branchId || '__none__'}
-                disabled={branchSaving}
-                onValueChange={(value) => void onBranchChange(value === '__none__' ? '' : value)}
-              >
-                <SelectTrigger className={inputClass + ' mt-1'}>
-                  <SelectValue placeholder="No branch" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">No branch</SelectItem>
-                  {current.branchId && !branches.some((branch) => branch.id === current.branchId) ? (
-                    <SelectItem value={current.branchId}>{current.branchName || `Branch ${current.branchId}`} (inactive)</SelectItem>
-                  ) : null}
-                  {branches.map((branch) => <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              {branchSaving ? <span className="mt-1 block text-xs text-ink-400">Saving branch…</span> : null}
-            </label>
-            ) : null}
+
             {!current.assigneeId ? (
-              <Button variant="ghost" type="button" className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" disabled={assigneeSaving} onClick={() => void onAssigneeChange(actor.id)}>
+              <button
+                type="button"
+                className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm"
+                disabled={assigneeSaving}
+                onClick={() => void onAssigneeChange(actor.id)}
+              >
                 Claim ticket
-              </Button>
+              </button>
             ) : null}
-            {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
               Assign
-              <Select
-                value={current.assigneeId || '__none__'}
+              <select
+                className={inputClass + " mt-1"}
+                value={current.assigneeId ?? ""}
                 disabled={assigneeSaving}
-                onValueChange={(value) => void onAssigneeChange(value === '__none__' ? '' : value)}
+                onChange={(e) => void onAssigneeChange(e.target.value)}
               >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue placeholder="Unassigned" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Unassigned</SelectItem>
-                  {current.assigneeId && !agents.some((agent) => agent.id === current.assigneeId) ? (
-                    <SelectItem value={current.assigneeId}>{currentAssignee?.name || current.assigneeId} (current)</SelectItem>
-                  ) : null}
-                  {agents.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {assigneeSaving ? <span className="mt-1 block text-xs text-ink-400">Saving assignee…</span> : null}
+                <option value="">Unassigned</option>
+                {current.assigneeId &&
+                !assignableAgents.some(
+                  (agent) => agent.id === current.assigneeId,
+                ) ? (
+                  <option value={current.assigneeId}>
+                    {currentAssignee?.name || current.assigneeId} (current)
+                  </option>
+                ) : null}
+                {assignableAgents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              {assigneeSaving ? (
+                <span className="mt-1 block text-xs text-ink-400">
+                  Saving assignee…
+                </span>
+              ) : null}
             </label>
-            ) : (
-              <div className="mt-4">
-                <span className="block text-sm font-medium text-ink-400">Assigned to</span>
-                <p className="mt-1 text-sm">{currentAssignee?.name || 'Unassigned'}</p>
-              </div>
-            )}
-            {isAdminRole(actor.role) ? (
             <label className="mt-3 block text-sm font-medium">
               Transfer to department
-              <Select
+              <select
+                className={inputClass + " mt-1"}
                 value={current.deptId}
                 disabled={deptSaving}
-                onValueChange={(value) => void onDepartmentChange(value)}
+                onChange={(e) => void onDepartmentChange(e.target.value)}
               >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {current.deptId && !departments.some((department) => department.id === current.deptId) ? (
-                    <SelectItem value={current.deptId}>{currentDepartment?.name || current.deptId} (current)</SelectItem>
-                  ) : null}
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {deptSaving ? <span className="mt-1 block text-xs text-ink-400">Saving department…</span> : null}
+                {current.deptId &&
+                !departments.some(
+                  (department) => department.id === current.deptId,
+                ) ? (
+                  <option value={current.deptId}>
+                    {currentDepartment?.name || current.deptId} (current)
+                  </option>
+                ) : null}
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              {deptSaving ? (
+                <span className="mt-1 block text-xs text-ink-400">
+                  Saving departmentâ€¦
+                </span>
+              ) : null}
             </label>
-            ) : null}
+
             <label className="mt-3 block text-sm font-medium text-ink-400">
               Status
-              <Select
+              <select
+                className={inputClass + " mt-1"}
                 value={currentStatusValue}
                 disabled={statusSaving}
-                onValueChange={(value) => void onStatusChange(value)}
+                onChange={(e) => void onStatusChange(e.target.value)}
               >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!selectedStatus ? <SelectItem value={currentStatusValue}>{current.statusName || current.status}</SelectItem> : null}
-                  {statusChoices.map((status) => (
-                    <SelectItem key={status.id} value={status.id}>{status.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {statusSaving ? <span className="mt-1 block text-xs text-ink-400">Saving status…</span> : null}
+                {!selectedStatus ? (
+                  <option value={currentStatusValue}>
+                    {current.statusName || current.status}
+                  </option>
+                ) : null}
+                {statusChoices.map((status) => (
+                  <option key={status.id} value={status.id}>
+                    {status.name}
+                  </option>
+                ))}
+              </select>
+              {statusSaving ? (
+                <span className="mt-1 block text-xs text-ink-400">
+                  Saving statusâ€¦
+                </span>
+              ) : null}
             </label>
             {isAdminRole(actor.role) ? (
-            <label className="mt-3 block text-sm font-medium">
-              Help topic
-              <Select
-                value={selectedTopic?.id || current.topicId || '__none__'}
-                onValueChange={(value) => {
-                  if (value === '__none__') return
-                  const topic = ticketOptions.topics.find((item) => item.id === value)
-                  if (topic) void runAction(() => updateTicket(current.id, { topicId: topic.id, topicName: topic.name }, actor), 'Could not update the ticket topic.')
-                }}
-              >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue placeholder="Select topic" />
-                </SelectTrigger>
-                <SelectContent>
-                  {current.topicId && !selectedTopic ? <SelectItem value={current.topicId}>{currentTopicName || current.topicId} (current)</SelectItem> : null}
+              <label className="mt-3 block text-sm font-medium">
+                Help topic
+                <select
+                  className={inputClass + " mt-1"}
+                  value={selectedTopic?.id || current.topicId || ""}
+                  onChange={(e) => {
+                    const topic = ticketOptions.topics.find(
+                      (item) => item.id === e.target.value,
+                    );
+                    if (topic)
+                      void runAction(
+                        () =>
+                          updateTicket(
+                            current.id,
+                            { topicId: topic.id, topicName: topic.name },
+                            actor,
+                          ),
+                        "Could not update the ticket topic.",
+                      );
+                  }}
+                >
+                  {current.topicId && !selectedTopic ? (
+                    <option value={current.topicId}>
+                      {currentTopicName || current.topicId} (current)
+                    </option>
+                  ) : null}
                   {ticketOptions.topics.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
+                    <option key={t.id} value={t.id}>
                       {t.name}
-                    </SelectItem>
+                    </option>
                   ))}
-                </SelectContent>
-              </Select>
-            </label>
+                </select>
+              </label>
             ) : (
               <div className="mt-3">
-                <span className="block text-sm font-medium text-ink-400">Help topic</span>
-                <p className="mt-1 text-sm">{selectedTopic?.name || currentTopicName || '-'}</p>
+                <span className="block text-sm font-medium text-ink-400">
+                  Help topic
+                </span>
+                <p className="mt-1 text-sm">
+                  {selectedTopic?.name || currentTopicName || "-"}
+                </p>
               </div>
             )}
             {isAdminRole(actor.role) ? (
-            <label className="mt-3 block text-sm font-medium">
-              SLA plan
-              <Select
-                value={current.slaId && current.slaId !== '0' ? current.slaId : '__none__'}
-                disabled={slaSaving}
-                onValueChange={(value) => void onSlaChange(value === '__none__' ? '' : value)}
-              >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue placeholder="No SLA" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">No SLA</SelectItem>
-                  {current.slaId && current.slaId !== '0' && !ticketOptions.slas.some((sla) => sla.id === current.slaId) ? (
-                    <SelectItem value={current.slaId}>{current.slaName || `SLA #${current.slaId}`} (current)</SelectItem>
+              <label className="mt-3 block text-sm font-medium">
+                SLA plan
+                <select
+                  className={inputClass + " mt-1"}
+                  value={
+                    current.slaId && current.slaId !== "0" ? current.slaId : ""
+                  }
+                  disabled={slaSaving}
+                  onChange={(e) => void onSlaChange(e.target.value)}
+                >
+                  <option value="">No SLA</option>
+                  {current.slaId &&
+                  current.slaId !== "0" &&
+                  !ticketOptions.slas.some(
+                    (sla) => sla.id === current.slaId,
+                  ) ? (
+                    <option value={current.slaId}>
+                      {current.slaName || `SLA #${current.slaId}`} (current)
+                    </option>
                   ) : null}
                   {ticketOptions.slas.map((sla) => (
-                    <SelectItem key={sla.id} value={sla.id}>
-                      {sla.name} ({sla.graceHours}h{Number(sla.scheduleId) > 0 ? ', scheduled' : ', calendar'})
-                    </SelectItem>
+                    <option key={sla.id} value={sla.id}>
+                      {sla.name} ({sla.graceHours}h
+                      {Number(sla.scheduleId) > 0
+                        ? ", scheduled"
+                        : ", calendar"}
+                      )
+                    </option>
                   ))}
-                </SelectContent>
-              </Select>
-              {slaSaving ? <span className="mt-1 block text-xs text-ink-400">Saving SLA…</span> : null}
-            </label>
+                </select>
+                {slaSaving ? (
+                  <span className="mt-1 block text-xs text-ink-400">
+                    Saving SLAâ€¦
+                  </span>
+                ) : null}
+              </label>
             ) : (
               <div className="mt-3">
-                <span className="block text-sm font-medium text-ink-400">SLA plan</span>
+                <span className="block text-sm font-medium text-ink-400">
+                  SLA plan
+                </span>
                 <p className="mt-1 text-sm">{currentSlaName}</p>
               </div>
             )}
             {isAdminRole(actor.role) ? (
-            <label className="mt-3 block text-sm font-medium">
-              Due date (overrides SLA)
-              <input
-                type="datetime-local"
-                className={inputClass + " mt-1"}
-                value={dueInput}
-                disabled={dueSaving || !canOverrideDeadline}
-                onChange={(e) => {
-                  const value = e.target.value
-                  setDueInput(value)
-                  if (!value || value.length >= 16) void onDueChange(value)
-                }}
-              />
-              {!canOverrideDeadline ? (
-                <span className="mt-1 block text-xs text-ink-500">Only admins can override the SLA deadline.</span>
-              ) : null}
-              {dueSaving ? <span className="mt-1 block text-xs text-ink-400">Saving due date…</span> : null}
-              {underlyingSlaDeadline ? (
-                <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(underlyingSlaDeadline)}</span>
-              ) : null}
-              {current.duedate ? (
-                <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>
-              ) : null}
-            </label>
-            ) : (
-              <div className="mt-3">
-                <span className="block text-sm font-medium text-ink-400">Due date</span>
-                <p className="mt-1 text-sm">{effectiveSlaDeadline ? formatDate(effectiveSlaDeadline) : 'No due date'}</p>
+              <label className="mt-3 block text-sm font-medium">
+                Due date (overrides SLA)
+                <input
+                  type="datetime-local"
+                  className={inputClass + " mt-1"}
+                  value={dueInput}
+                  disabled={dueSaving || !canOverrideDeadline}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setDueInput(value);
+                    if (!value || value.length >= 16) void onDueChange(value);
+                  }}
+                />
+                {!canOverrideDeadline ? (
+                  <span className="mt-1 block text-xs text-ink-500">
+                    Only admins can override the SLA deadline.
+                  </span>
+                ) : null}
+                {dueSaving ? (
+                  <span className="mt-1 block text-xs text-ink-400">
+                    Saving due dateâ€¦
+                  </span>
+                ) : null}
                 {underlyingSlaDeadline ? (
-                  <span className="mt-1 block text-xs text-ink-500">SLA deadline: {formatDate(underlyingSlaDeadline)}</span>
+                  <span className="mt-1 block text-xs text-ink-500">
+                    SLA deadline: {formatDate(underlyingSlaDeadline)}
+                  </span>
                 ) : null}
                 {current.duedate ? (
-                  <span className="mt-1 block text-xs text-rose-600">Explicit due: {formatDate(current.duedate)}</span>
+                  <span className="mt-1 block text-xs text-rose-600">
+                    Explicit due: {formatDate(current.duedate)}
+                  </span>
+                ) : null}
+              </label>
+            ) : (
+              <div className="mt-3">
+                <span className="block text-sm font-medium text-ink-400">
+                  Due date
+                </span>
+                <p className="mt-1 text-sm">
+                  {effectiveSlaDeadline
+                    ? formatDate(effectiveSlaDeadline)
+                    : "No due date"}
+                </p>
+                {underlyingSlaDeadline ? (
+                  <span className="mt-1 block text-xs text-ink-500">
+                    SLA deadline: {formatDate(underlyingSlaDeadline)}
+                  </span>
+                ) : null}
+                {current.duedate ? (
+                  <span className="mt-1 block text-xs text-rose-600">
+                    Explicit due: {formatDate(current.duedate)}
+                  </span>
                 ) : null}
               </div>
             )}
             {isAdminRole(actor.role) ? (
-            <label className="mt-3 block text-sm font-medium">
-              Priority
-              <Select
-                value={current.priority}
-                disabled={prioritySaving}
-                onValueChange={(value) => void onPriorityChange(value as typeof current.priority)}
-              >
-                <SelectTrigger className={inputClass + " mt-1"}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!ticketOptions.priorities.includes(current.priority) ? <SelectItem value={current.priority}>{current.priority}</SelectItem> : null}
+              <label className="mt-3 block text-sm font-medium">
+                Priority
+                <select
+                  className={inputClass + " mt-1"}
+                  value={current.priority}
+                  disabled={prioritySaving}
+                  onChange={(e) =>
+                    void onPriorityChange(
+                      e.target.value as typeof current.priority,
+                    )
+                  }
+                >
+                  {!ticketOptions.priorities.includes(current.priority) ? (
+                    <option value={current.priority}>{current.priority}</option>
+                  ) : null}
                   {ticketOptions.priorities.map((p) => (
-                    <SelectItem key={p} value={p}>
+                    <option key={p} value={p}>
                       {p}
-                    </SelectItem>
+                    </option>
                   ))}
-                </SelectContent>
-              </Select>
-              {prioritySaving ? <span className="mt-1 block text-xs text-ink-400">Saving priority…</span> : null}
-            </label>
+                </select>
+                {prioritySaving ? (
+                  <span className="mt-1 block text-xs text-ink-400">
+                    Saving priorityâ€¦
+                  </span>
+                ) : null}
+              </label>
             ) : (
               <div className="mt-3">
-                <span className="block text-sm font-medium text-ink-400">Priority</span>
+                <span className="block text-sm font-medium text-ink-400">
+                  Priority
+                </span>
                 <p className="mt-1 text-sm capitalize">{current.priority}</p>
               </div>
             )}
             {isAdminRole(actor.role) ? (
-            <label className="mt-3 block text-sm font-medium">
-              Subject
-              <input
-                className={inputClass + " mt-1"}
-                defaultValue={current.subject}
-                onBlur={(e) => {
-                  if (e.target.value.trim() && e.target.value !== current.subject) void runAction(() => updateTicket(current.id, { subject: e.target.value.trim() }, actor), 'Could not update the ticket subject.')
-                }}
-              />
-            </label>
+              <label className="mt-3 block text-sm font-medium">
+                Subject
+                <input
+                  className={inputClass + " mt-1"}
+                  defaultValue={current.subject}
+                  onBlur={(e) => {
+                    if (
+                      e.target.value.trim() &&
+                      e.target.value !== current.subject
+                    )
+                      void runAction(
+                        () =>
+                          updateTicket(
+                            current.id,
+                            { subject: e.target.value.trim() },
+                            actor,
+                          ),
+                        "Could not update the ticket subject.",
+                      );
+                  }}
+                />
+              </label>
             ) : (
               <div className="mt-3">
-                <span className="block text-sm font-medium text-ink-400">Subject</span>
+                <span className="block text-sm font-medium text-ink-400">
+                  Subject
+                </span>
                 <p className="mt-1 text-sm">{current.subject}</p>
               </div>
             )}
-            {isAdminRole(actor.role) ? <p className="mt-3 text-xs text-ink-500">Add collaborators when assigning a ticket to one of your agents.</p> : null}
-            {isAdminRole(actor.role) ? <div className="mt-4"><Button variant="outline" type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</Button></div> : null}
+            {isAdminRole(actor.role) ? (
+              <p className="mt-3 text-xs text-ink-500">
+                Add collaborators when assigning a ticket to one of your agents.
+              </p>
+            ) : null}
+            {isAdminRole(actor.role) ? (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  className={`${btnGhost} w-full`}
+                  onClick={() => setShowCollaborators(true)}
+                >
+                  ðŸ‘¥ {collaboratorEntries.length} Â· Manage collaborators
+                </button>
+              </div>
+            ) : null}
             {owner ? (
-              <Link to={`/scp/users/${owner.id}`} className="mt-4 inline-block text-brand-600">
+              <Link
+                to={`/scp/users/${owner.id}`}
+                className="mt-4 inline-block text-brand-600"
+              >
                 View user profile
               </Link>
             ) : null}
@@ -995,19 +2268,29 @@ export function StaffTicketPage() {
               <ul className="mt-2 space-y-1">
                 {linkedTasks.map((task) => (
                   <li key={task.id}>
-                    <Link to={`/scp/tasks/${task.id}`} className="text-brand-600">
+                    <Link
+                      to={`/scp/tasks/${task.id}`}
+                      className="text-brand-600"
+                    >
                       #{task.number} {task.title}
                     </Link>
                     <span className="ml-2 text-ink-400">{task.status}</span>
                   </li>
                 ))}
-                {linkedTasks.length === 0 ? <li className="text-ink-400">No linked tasks.</li> : null}
+                {linkedTasks.length === 0 ? (
+                  <li className="text-ink-400">No linked tasks.</li>
+                ) : null}
               </ul>
               <form onSubmit={onAddTask} className="mt-3 flex gap-2">
-                <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="New task title" className={inputClass + " flex-1"} />
-                <Button variant="default" type="submit" className={btnPrimary}>
+                <input
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  placeholder="New task title"
+                  className={inputClass + " flex-1"}
+                />
+                <button type="submit" className={btnPrimary}>
                   Add
-                </Button>
+                </button>
               </form>
             </section>
           ) : null}
@@ -1018,11 +2301,31 @@ export function StaffTicketPage() {
         value={collaboratorEntries}
         onClose={() => setShowCollaborators(false)}
         onSave={async (entries) => {
-          await setTicketCollaborators(current.id, entries, actor)
-          setToast('Collaborators saved successfully.')
+          await setTicketCollaborators(current.id, entries, actor);
+          setToast("Collaborators saved successfully.");
         }}
       />
-      {toast ? <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-[60] rounded-xl bg-emerald-700 px-4 py-3 text-sm font-medium text-white shadow-lg">{toast}</div> : null}
+      {toast ? (
+        <div
+          role={
+            /assign this ticket before|could not|failed|cannot|error|no authorization|select a|choose a/i.test(
+              toast,
+            )
+              ? "alert"
+              : "status"
+          }
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-[60] rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg ${
+            /assign this ticket before|could not|failed|cannot|error|no authorization|select a|choose a/i.test(
+              toast,
+            )
+              ? "bg-rose-700"
+              : "bg-emerald-700"
+          }`}
+        >
+          {toast}
+        </div>
+      ) : null}
     </div>
-  )
+  );
 }

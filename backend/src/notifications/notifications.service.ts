@@ -222,6 +222,7 @@ export class NotificationsService {
     sla_id: bigint;
     dept_id: bigint;
     created: Date;
+    sla_start?: Date | null;
     duedate: Date | null;
     est_duedate: Date | null;
   }) {
@@ -231,7 +232,7 @@ export class NotificationsService {
     const calculatedEstDue = sla && (Number(sla.flags) & 1) && Number(sla.grace_period || 0) > 0
       ? await this.slaSchedule.estimateDueDate({
           slaId: row.sla_id,
-          start: row.created,
+          start: row.sla_start ?? row.created,
           departmentId: row.dept_id,
         })
       : null;
@@ -496,6 +497,72 @@ export class NotificationsService {
       );
     } catch (error) {
       console.warn('[notifications] ticket change failed', error);
+    }
+  }
+
+  async notifyTicketTransferred(
+    ref: TicketNotificationRef,
+    info: {
+      fromDepartment?: string | null;
+      toDepartment: string;
+      toDeptId?: bigint | number | string | null;
+      actorName?: string | null;
+      dedupeKey?: string | null;
+      excludeStaffIds?: Array<number | bigint | string>;
+    },
+  ) {
+    try {
+      const deptId = Number(info.toDeptId || 0);
+      if (deptId <= 0) return;
+      const [deptStaff, deptAccess] = await Promise.all([
+        this.prisma.staff.findMany({
+          where: { isactive: 1, dept_id: deptId },
+          select: { staff_id: true },
+        }),
+        this.prisma.staffDeptAccess.findMany({
+          where: { dept_id: deptId },
+          select: { staff_id: true },
+        }),
+      ]);
+      const ids = new Set<number>(deptStaff.map((s) => Number(s.staff_id)));
+      const accessIds = deptAccess
+        .map((a) => Number(a.staff_id))
+        .filter((id) => id > 0 && !ids.has(id));
+      if (accessIds.length) {
+        const activeAccess = await this.prisma.staff.findMany({
+          where: { staff_id: { in: accessIds }, isactive: 1 },
+          select: { staff_id: true },
+        });
+        for (const s of activeAccess) ids.add(Number(s.staff_id));
+      }
+      const staffIds = [...ids];
+      if (!staffIds.length) return;
+
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const fromDept = clean(info.fromDepartment);
+      const toDept = clean(info.toDepartment);
+      const actor = clean(info.actorName);
+      const movedText = fromDept
+        ? `Transferred from ${fromDept} to ${toDept}`
+        : `Transferred to ${toDept}`;
+      const byText = actor ? ` by ${actor}` : '';
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_department',
+          title: `Ticket #${number} transferred`,
+          body: `${movedText}${byText} for "${subject}".`,
+          dedupeKey: info.dedupeKey || null,
+        },
+        {
+          audience: 'staff',
+          staffIds,
+          excludeStaffIds: info.excludeStaffIds,
+        },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket transfer failed', error);
     }
   }
 
@@ -925,7 +992,7 @@ export class NotificationsService {
       }
       if (!due || (sla && (Number(sla.flags) & 4))) continue;
       const dueMs = due.getTime();
-      const totalMs = dueMs - row.created.getTime();
+      const totalMs = dueMs - (row.sla_start ?? row.created).getTime();
       const remainingMs = dueMs - nowMs;
       if (totalMs <= 0 || remainingMs <= 0) continue;
 
