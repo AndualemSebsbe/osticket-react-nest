@@ -13,7 +13,13 @@ import {
   Upload,
 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
+import { RichTextEditor } from '../../components/RichTextEditor'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
+import {
+  CANNED_VARIABLE_GROUPS,
+  buildSampleCannedContext,
+  resolveCannedVariables,
+} from '../../lib/cannedVariables'
 import { Button } from '../../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
@@ -52,6 +58,23 @@ const EMPTY_OPTIONS: ApiKbOptions = {
   categories: [],
   topics: [],
   departments: [],
+}
+
+function stripHtmlPreview(html: string): string {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function isHtmlContentEmpty(html: string): boolean {
+  return stripHtmlPreview(html).length === 0 && !/<img|<iframe|<video|<audio/i.test(html || '')
 }
 
 function formatBytes(bytes: number) {
@@ -1208,6 +1231,11 @@ export function AdminKbCannedPage() {
   const [editing, setEditing] = useState<ApiKbCannedResponse | null>(null)
   const [deptIdValue, setDeptIdValue] = useState('0')
   const [enabledValue, setEnabledValue] = useState('1')
+  const [responseHtml, setResponseHtml] = useState('')
+  const [activeTokenGroup, setActiveTokenGroup] = useState('Ticket')
+  const [showTokenPicker, setShowTokenPicker] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [existingAttachments, setExistingAttachments] = useState<ApiKbAttachment[]>([])
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
 
@@ -1243,6 +1271,9 @@ export function AdminKbCannedPage() {
     setNotice('')
     setDeptIdValue('0')
     setEnabledValue('1')
+    setResponseHtml('')
+    setShowTokenPicker(false)
+    setShowPreview(false)
     setExistingAttachments([])
     setPendingFiles([])
     setModalOpen(true)
@@ -1254,19 +1285,62 @@ export function AdminKbCannedPage() {
     setNotice('')
     setDeptIdValue(item.deptId || '0')
     setEnabledValue(String(item.isenabled))
+    setResponseHtml(item.response || '')
+    setShowTokenPicker(false)
+    setShowPreview(false)
     setExistingAttachments(item.attachments || [])
     setPendingFiles([])
     setModalOpen(true)
   }
 
+  function insertVariableToken(token: string) {
+    setResponseHtml((prev) => {
+      const current = prev || ''
+      if (!current || isHtmlContentEmpty(current)) {
+        return `<p>${token} </p>`
+      }
+      if (/<\/p>\s*$/i.test(current)) {
+        return current.replace(/<\/p>\s*$/i, ` ${token} </p>`)
+      }
+      return `${current} ${token} `
+    })
+  }
+
+  async function onToggleEnabled(item: ApiKbCannedResponse) {
+    const nextEnabled = item.enabled ? 0 : 1
+    setTogglingId(item.id)
+    setError('')
+    setNotice('')
+    try {
+      const res = await updateApiKbCanned(item.id, {
+        deptId: item.deptId || '0',
+        isenabled: nextEnabled,
+        title: item.title,
+        response: item.response,
+        lang: item.lang || 'en_US',
+        notes: item.notes || '',
+      })
+      setItems((prev) => prev.map((row) => (row.id === item.id ? res.canned : row)))
+      setNotice(`"${item.title}" ${nextEnabled === 1 ? 'enabled' : 'disabled'}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update canned response status.')
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (isHtmlContentEmpty(responseHtml)) {
+      setError('Response body is required.')
+      return
+    }
     const form = new FormData(e.currentTarget)
     const payload = {
       deptId: deptIdValue || '0',
       isenabled: Number(enabledValue),
       title: String(form.get('title') || '').trim(),
-      response: String(form.get('response') || '').trim(),
+      response: responseHtml.trim(),
       lang: String(form.get('lang') || 'en_US').trim() || 'en_US',
       notes: String(form.get('notes') || '').trim(),
     }
@@ -1481,10 +1555,36 @@ export function AdminKbCannedPage() {
                       >
                         {item.title}
                       </button>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-ink-500">{item.response}</p>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-ink-500">
+                        {stripHtmlPreview(item.response) || '—'}
+                      </p>
                     </TableCell>
                     <TableCell className="text-sm text-ink-600 dark:text-slate-300">{item.departmentName}</TableCell>
-                    <TableCell>{cannedStatusBadge(item.enabled)}</TableCell>
+                    <TableCell>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={item.enabled}
+                        aria-label={`${item.enabled ? 'Disable' : 'Enable'} ${item.title}`}
+                        title={item.enabled ? 'Click to disable' : 'Click to enable'}
+                        disabled={togglingId === item.id || saving}
+                        onClick={() => void onToggleEnabled(item)}
+                        className="inline-flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <span
+                          className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+                            item.enabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                              item.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </span>
+                        {cannedStatusBadge(item.enabled)}
+                      </button>
+                    </TableCell>
                     <TableCell className="text-sm text-ink-600">
                       {item.attachmentCount > 0 ? (
                         <span className="inline-flex items-center gap-1">
@@ -1539,15 +1639,26 @@ export function AdminKbCannedPage() {
         <form key={editing?.id || 'new-canned'} onSubmit={(e) => void onSave(e)} className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Status">
-              <Select value={enabledValue} onValueChange={setEnabledValue}>
-                <SelectTrigger className={inputClass}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">Active</SelectItem>
-                  <SelectItem value="0">Disabled</SelectItem>
-                </SelectContent>
-              </Select>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enabledValue === '1'}
+                onClick={() => setEnabledValue((v) => (v === '1' ? '0' : '1'))}
+                className="flex h-10 w-full items-center justify-between rounded-xl border border-line bg-surface px-3 text-sm text-ink-800 transition-colors hover:bg-paper dark:text-slate-200"
+              >
+                <span className="font-medium">{enabledValue === '1' ? 'Enabled (Active)' : 'Disabled'}</span>
+                <span
+                  className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+                    enabledValue === '1' ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      enabledValue === '1' ? 'translate-x-4.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
             </Field>
             <Field label="Department">
               <Select value={deptIdValue} onValueChange={setDeptIdValue}>
@@ -1575,16 +1686,94 @@ export function AdminKbCannedPage() {
             </Field>
           </div>
 
-          <Field label="Response">
-            <textarea
-              name="response"
-              required
-              rows={6}
-              defaultValue={editing?.response || ''}
-              className={inputClass}
-              placeholder="Write the reusable reply. Supports variables like %{ticket.number}, %{ticket.name}."
-            />
-          </Field>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-ink-800 dark:text-slate-200">Response</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-7 rounded-lg px-2.5 text-xs"
+                  onClick={() => setShowPreview((v) => !v)}
+                >
+                  {showPreview ? 'Back to editor' : 'Preview variables'}
+                </Button>
+                {!showPreview ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-7 rounded-lg px-2.5 text-xs"
+                    onClick={() => setShowTokenPicker((v) => !v)}
+                  >
+                    {showTokenPicker ? 'Hide variables' : 'Insert variable'}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+
+            {showPreview ? (
+              <div className="space-y-2 rounded-xl border border-line bg-paper/50 p-4 dark:bg-slate-900/40">
+                <p className="text-xs text-ink-500">
+                  Preview with sample ticket data (empty fields such as <code>{'%{ticket.due_date}'}</code> are left blank).
+                </p>
+                <div
+                  className="prose prose-sm max-w-none rounded-lg border border-line bg-surface p-3 text-ink-900 dark:prose-invert dark:text-slate-100"
+                  dangerouslySetInnerHTML={{
+                    __html: resolveCannedVariables(responseHtml, buildSampleCannedContext()) || '<p class="text-ink-400">Nothing to preview yet.</p>',
+                  }}
+                />
+              </div>
+            ) : (
+              <>
+                {showTokenPicker ? (
+                  <div className="rounded-xl border border-line bg-paper/60 p-3 dark:bg-slate-900/40">
+                    <p className="mb-2 text-xs text-ink-500">
+                      Click a token to insert it into the response body. Correlating fields are populated automatically when applied to a ticket; empty fields are left blank.
+                    </p>
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {CANNED_VARIABLE_GROUPS.map((group) => (
+                        <button
+                          key={group.label}
+                          type="button"
+                          onClick={() => setActiveTokenGroup(group.label)}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                            activeTokenGroup === group.label
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-surface text-ink-700 hover:bg-paper dark:text-slate-200'
+                          }`}
+                        >
+                          {group.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(CANNED_VARIABLE_GROUPS.find((g) => g.label === activeTokenGroup) || CANNED_VARIABLE_GROUPS[0]).tokens.map(
+                        (item) => (
+                          <button
+                            key={item.token}
+                            type="button"
+                            title={`${item.desc} (e.g. ${item.sample})`}
+                            onClick={() => insertVariableToken(item.token)}
+                            className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs transition-colors hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15"
+                          >
+                            <code className="font-mono font-semibold text-brand-700 dark:text-brand-300">{item.token}</code>
+                            <span className="text-ink-500">{item.desc}</span>
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+
+                <RichTextEditor
+                  value={responseHtml}
+                  onChange={setResponseHtml}
+                  placeholder="Write the reusable reply. Click Insert variable to add dynamic tokens like %{ticket.number} or %{ticket.name}."
+                  minHeight="min-h-[200px]"
+                />
+              </>
+            )}
+          </div>
 
           <AttachmentsPanel
             attachments={existingAttachments}

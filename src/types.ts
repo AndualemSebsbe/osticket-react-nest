@@ -213,6 +213,14 @@ export interface EmailTemplate {
   notes?: string
 }
 
+export interface CannedResponseAttachment {
+  id: string
+  fileId?: string
+  name: string
+  mimeType: string
+  size: number
+}
+
 export interface CannedResponse {
   id: string
   title: string
@@ -224,6 +232,8 @@ export interface CannedResponse {
   createdByRole?: UserRole
   /** Superadmin-only sharing toggle. Defaults to true for superadmin/legacy responses. */
   sharedWithAll?: boolean
+  /** Uploaded attachments from Knowledgebase canned responses (ost_attachment / ost_file). */
+  attachments?: CannedResponseAttachment[]
 }
 
 export interface Task {

@@ -3509,6 +3509,14 @@ export function massApiFilterAction(
 
 // --- Canned Responses (role-scoped, persisted in PostgreSQL) ----------------
 
+export interface ApiCannedAttachment {
+  id: string
+  fileId?: string
+  name: string
+  mimeType: string
+  size: number
+}
+
 export interface ApiCannedResponse {
   id: string
   title: string
@@ -3517,6 +3525,27 @@ export interface ApiCannedResponse {
   createdByStaffId?: string
   createdByRole?: 'agent' | 'admin' | 'superadmin' | 'client'
   sharedWithAll?: boolean
+  attachments?: ApiCannedAttachment[]
+}
+
+export async function fetchApiCannedAttachmentFile(
+  cannedId: string,
+  attachment: ApiCannedAttachment,
+  token?: string | null,
+): Promise<File> {
+  const url = `/api/v1/canned-responses/kb/${encodeURIComponent(cannedId)}/attachments/${encodeURIComponent(attachment.id)}`
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
+  })
+  if (!res.ok) {
+    throw new Error(`Could not load attachment "${attachment.name}".`)
+  }
+  const blob = await res.blob()
+  return new File([blob], attachment.name, {
+    type: attachment.mimeType || blob.type || 'application/octet-stream',
+  })
 }
 
 export function listApiCannedResponses(token?: string | null) {
