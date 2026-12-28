@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   BookOpen,
-  Download,
   FolderOpen,
   MessageSquareText,
   Paperclip,
@@ -10,8 +9,8 @@ import {
   Search,
   Star,
   Trash2,
-  Upload,
 } from 'lucide-react'
+import { AttachmentsCard } from '../../components/AttachmentsCard'
 import { FormModal } from '../../components/FormModal'
 import { RichTextEditor } from '../../components/RichTextEditor'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
@@ -75,13 +74,6 @@ function stripHtmlPreview(html: string): string {
 
 function isHtmlContentEmpty(html: string): boolean {
   return stripHtmlPreview(html).length === 0 && !/<img|<iframe|<video|<audio/i.test(html || '')
-}
-
-function formatBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
 function formatDate(iso?: string) {
@@ -196,122 +188,22 @@ function AttachmentsPanel({
   onDeleteExisting: (att: ApiKbAttachment) => void
   busy: boolean
 }) {
-  const inputRef = useRef<HTMLInputElement | null>(null)
-
-  function handleSelect(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return
-    const next = [...pendingFiles, ...Array.from(fileList)].slice(0, 5)
-    onPendingChange(next)
-    if (inputRef.current) inputRef.current.value = ''
-  }
-
-  function removePending(index: number) {
-    onPendingChange(pendingFiles.filter((_, idx) => idx !== index))
-  }
-
   return (
-    <div className="rounded-xl border border-line bg-paper/50 p-3 dark:bg-slate-900/30">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-medium text-ink-800 dark:text-slate-200">
-          <Paperclip className="h-4 w-4 text-ink-500" />
-          Attachments
-          <span className="text-xs font-normal text-ink-500">
-            ({attachments.length + pendingFiles.length})
-          </span>
-        </div>
-        <div>
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => handleSelect(e.target.files)}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            className={btnGhost}
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload className="mr-1.5 h-3.5 w-3.5" /> Add files
-          </Button>
-        </div>
-      </div>
-
-      {attachments.length === 0 && pendingFiles.length === 0 ? (
-        <p className="mt-2 text-xs text-ink-500">
-          No attachments yet. Up to 5 files (8 MB each, 15 MB combined) stored in database.
-        </p>
-      ) : (
-        <ul className="mt-3 space-y-1.5">
-          {attachments.map((att) => (
-            <li
-              key={att.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm"
-            >
-              <div className="min-w-0 truncate">
-                <span className="font-medium text-ink-800 dark:text-slate-200">{att.name}</span>
-                <span className="ml-2 text-xs text-ink-500">
-                  {formatBytes(att.size)} · {att.mimeType}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title="Download attachment"
-                  aria-label={`Download ${att.name}`}
-                  className="h-7 w-7 text-ink-500 hover:text-brand-700"
-                  disabled={busy}
-                  onClick={() => onDownload(att)}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title="Remove attachment"
-                  aria-label={`Remove ${att.name}`}
-                  className="h-7 w-7 text-ink-500 hover:bg-rose-50 hover:text-rose-600"
-                  disabled={busy}
-                  onClick={() => onDeleteExisting(att)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </li>
-          ))}
-          {pendingFiles.map((file, idx) => (
-            <li
-              key={`${file.name}-${idx}`}
-              className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-brand-300 bg-brand-50/40 px-3 py-1.5 text-sm dark:border-brand-500/40 dark:bg-brand-500/10"
-            >
-              <div className="min-w-0 truncate">
-                <span className="font-medium text-brand-800 dark:text-brand-200">{file.name}</span>
-                <span className="ml-2 text-xs text-brand-700/80 dark:text-brand-300">
-                  {formatBytes(file.size)} · pending upload
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                title="Remove pending file"
-                aria-label={`Remove ${file.name}`}
-                className="h-7 w-7 text-ink-500 hover:bg-rose-50 hover:text-rose-600"
-                disabled={busy}
-                onClick={() => removePending(idx)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <AttachmentsCard
+      files={pendingFiles}
+      onFilesChange={onPendingChange}
+      existingAttachments={attachments}
+      onDownloadExisting={(att) => {
+        const match = attachments.find((item) => item.id === att.id)
+        if (match) onDownload(match)
+      }}
+      onDeleteExisting={(att) => {
+        const match = attachments.find((item) => item.id === att.id)
+        if (match) onDeleteExisting(match)
+      }}
+      disabled={busy}
+      hint="PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files (8 MB each, 15 MB combined) stored in database"
+    />
   )
 }
 
