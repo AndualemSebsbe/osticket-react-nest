@@ -22,6 +22,7 @@ import {
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
+import { findMissingFields } from "../../lib/validation";
 import { useDb } from "../../hooks/useDb";
 import {
   isAdminRole,
@@ -4233,7 +4234,7 @@ const labels: Record<string, string> = {
 };
 
 export function AdminSettingsPage() {
-  const { alert } = useDialogs();
+  const { success, error: showError } = useDialogs();
   const db = useDb();
   const [params, setParams] = useSearchParams();
   const tab = params.get("t") || "company";
@@ -4249,19 +4250,32 @@ export function AdminSettingsPage() {
         (patch as Record<string, unknown>)[key] = form.get(key) === "on";
       else if (typeof value === "number")
         (patch as Record<string, unknown>)[key] = Number(form.get(key));
-      else (patch as Record<string, unknown>)[key] = String(form.get(key));
+      else (patch as Record<string, unknown>)[key] = String(form.get(key) ?? "");
     }
     saveSettings(patch);
-    if (typeof patch.hideCollaboratorTickets === "boolean")
-      void saveApiTicketVisibility(patch.hideCollaboratorTickets).catch(
-        async (error) => {
-          await alert(
-            error instanceof Error
-              ? error.message
-              : "Could not save collaborator visibility.",
-          );
-        },
-      );
+    if (typeof patch.hideCollaboratorTickets === "boolean") {
+      void saveApiTicketVisibility(patch.hideCollaboratorTickets)
+        .then(() => {
+          void success({
+            title: `${current.label} Settings Saved`,
+            description: `Your ${current.label.toLowerCase()} settings have been saved successfully.`,
+          });
+        })
+        .catch(async (error) => {
+          await showError({
+            title: `Unable to Save ${current.label} Settings`,
+            description:
+              error instanceof Error
+                ? error.message
+                : "Could not save collaborator visibility.",
+          });
+        });
+      return;
+    }
+    void success({
+      title: `${current.label} Settings Saved`,
+      description: `Your ${current.label.toLowerCase()} settings have been saved successfully.`,
+    });
   }
 
   return (
@@ -4427,13 +4441,31 @@ export function AdminSettingsPage() {
 
 export function AdminEmailSettingsPage() {
   const db = useDb();
+  const { success, error: showError } = useDialogs();
   function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const defaultFromEmail = String(form.get("defaultFromEmail") || "").trim();
+    const missingFields = findMissingFields([
+      { label: "Default system email", value: defaultFromEmail },
+    ]);
+    if (missingFields.length > 0) {
+      void showError({
+        title: "Missing Mandatory Fields",
+        description:
+          "Please complete the following mandatory fields before saving email settings:",
+        missingFields,
+      });
+      return;
+    }
     saveSettings({
-      defaultFromEmail: String(form.get("defaultFromEmail")),
+      defaultFromEmail,
       stripQuotedReply: form.get("stripQuotedReply") === "on",
       acceptAllEmails: form.get("acceptAllEmails") === "on",
+    });
+    void success({
+      title: "Email Settings Saved",
+      description: "Your email settings have been saved successfully.",
     });
   }
   return (
@@ -4443,7 +4475,7 @@ export function AdminEmailSettingsPage() {
         subtitle="Defaults for outbound mail and inbound fetching."
       />
       <Card>
-        <form onSubmit={onSave} className="grid gap-4">
+        <form onSubmit={onSave} noValidate className="grid gap-4">
           <Field label="Default system email">
             <input
               name="defaultFromEmail"

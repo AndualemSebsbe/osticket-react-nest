@@ -5,6 +5,7 @@ import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../..
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
 import {
@@ -65,12 +66,11 @@ function usageSummary(team: ApiTeam) {
 }
 
 export function AdminTeamsPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [data, setData] = useState<ApiTeamsResponse>({ teams: [], staff: [] })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   const [editing, setEditing] = useState<ApiTeam | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('team')
@@ -112,7 +112,6 @@ export function AdminTeamsPage() {
     setEditing(team)
     setTab('team')
     setError('')
-    setSuccess('')
     if (team === 'new') {
       setName('')
       setNotes('')
@@ -173,15 +172,20 @@ export function AdminTeamsPage() {
     if (!editing) return
 
     const trimmedName = name.trim()
-    if (!trimmedName) {
+    const missingFields = findMissingFields([{ label: 'Team Name', value: trimmedName }])
+    if (missingFields.length > 0) {
       setError('Team name is required.')
       setTab('team')
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving the team:',
+        missingFields,
+      })
       return
     }
 
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       if (!token) throw new Error('Administrator session expired. Sign in again.')
       const payload = {
@@ -192,18 +196,23 @@ export function AdminTeamsPage() {
         leadId,
         members: draftMembers.map(member => ({ staffId: member.staffId, alerts: member.alerts })),
       }
-      if (editing === 'new') {
+      const isNew = editing === 'new'
+      if (isNew) {
         await createApiTeam(payload, token)
-        setSuccess(`Team “${trimmedName}” created.`)
       } else {
         await updateApiTeam(editing.id, payload, token)
-        setSuccess(`Team “${trimmedName}” updated.`)
       }
       await reload()
       setEditing(null)
       setTab('team')
+      void showSuccess({
+        title: isNew ? 'Team Created' : 'Team Saved',
+        description: `Team “${trimmedName}” has been ${isNew ? 'created' : 'saved'} successfully.`,
+      })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save the team.')
+      const msg = reason instanceof Error ? reason.message : 'Could not save the team.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Team', description: msg })
     } finally {
       setSaving(false)
     }
@@ -221,10 +230,12 @@ export function AdminTeamsPage() {
     }))) return
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       await deleteApiTeam(team.id, token)
-      setSuccess(`Team “${team.name}” deleted.`)
+      void showSuccess({
+        title: 'Team Deleted',
+        description: `Team “${team.name}” has been deleted.`,
+      })
       setSelectedIds(current => current.filter(id => id !== team.id))
       await reload()
       if (editing !== 'new' && editing?.id === team.id) setEditing(null)
@@ -252,14 +263,19 @@ export function AdminTeamsPage() {
 
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       const result = await massApiTeamAction(action, selectedIds, token)
       if (action === 'delete') {
-        setSuccess(`Deleted ${result.deleted || 0} ${result.deleted === 1 ? 'team' : 'teams'}.`)
+        void showSuccess({
+          title: 'Teams Deleted',
+          description: `Deleted ${result.deleted || 0} ${result.deleted === 1 ? 'team' : 'teams'}.`,
+        })
         if (editing !== 'new' && editing && selectedIds.includes(editing.id)) setEditing(null)
       } else {
-        setSuccess(`${action === 'enable' ? 'Enabled' : 'Disabled'} ${result.updated || 0} ${result.updated === 1 ? 'team' : 'teams'}.`)
+        void showSuccess({
+          title: 'Teams Updated',
+          description: `${action === 'enable' ? 'Enabled' : 'Disabled'} ${result.updated || 0} ${result.updated === 1 ? 'team' : 'teams'}.`,
+        })
       }
       setSelectedIds([])
       await reload()
@@ -307,7 +323,6 @@ export function AdminTeamsPage() {
         actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add team</Button>}
       />
 
-      {success ? <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</p> : null}
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
       <FormModal
@@ -338,7 +353,7 @@ export function AdminTeamsPage() {
         }
       >
         {editing ? (
-          <form onSubmit={event => void submit(event)}>
+          <form onSubmit={event => void submit(event)} noValidate>
             <div className={tab === 'team' ? 'space-y-5' : 'hidden'}>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name">

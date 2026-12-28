@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CircleAlert, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, CircleAlert, CircleX, TriangleAlert, X } from 'lucide-react'
 
 import {
   AlertDialog,
@@ -34,11 +34,17 @@ export interface ConfirmOptions {
   destructive?: boolean
 }
 
+export type AlertVariant = 'info' | 'success' | 'error' | 'warning'
+
 export interface AlertOptions {
-  /** Heading shown above the message. Defaults to a hidden “Notice”. */
+  /** Visual style and icon for the modal. Defaults to "info". */
+  variant?: AlertVariant
+  /** Heading shown above the message. Defaults to a contextual title or hidden “Notice”. */
   title?: ReactNode
   /** Body copy shown to the user. */
   description?: ReactNode
+  /** Optional list of specific missing mandatory fields to display in an error modal. */
+  missingFields?: string[]
   /** Label for the dismissal button. Defaults to “OK”. */
   confirmLabel?: string
 }
@@ -71,11 +77,23 @@ interface QueuedDialog {
   request: DialogRequest
 }
 
+interface ToastItem {
+  id: number
+  variant: 'success' | 'error'
+  title: ReactNode
+  description?: ReactNode
+  missingFields?: string[]
+}
+
 interface DialogsApi {
   /** Opens a shadcn/ui AlertDialog asking the user to confirm. Resolves true when confirmed. */
   confirm(options: ConfirmOptions | string): Promise<boolean>
   /** Opens a shadcn/ui AlertDialog with a single acknowledgement button. Resolves once dismissed. */
   alert(options: AlertOptions | string): Promise<void>
+  /** Shows a formal shadcn-style success toast notification (auto-dismisses after 5 seconds). */
+  success(options: Omit<AlertOptions, 'variant'> | string): Promise<void>
+  /** Shows a formal shadcn-style error toast notification detailing what went wrong or which mandatory fields are missing. */
+  error(options: Omit<AlertOptions, 'variant'> | string): Promise<void>
   /** Opens a shadcn/ui Dialog with a text input. Resolves the entered value, or null when cancelled. */
   prompt(options: PromptOptions | string): Promise<string | null>
 }
@@ -83,9 +101,11 @@ interface DialogsApi {
 const DialogsContext = createContext<DialogsApi | null>(null)
 
 let nextDialogId = 0
+let nextToastId = 0
 
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<QueuedDialog[]>([])
+  const [toasts, setToasts] = useState<ToastItem[]>([])
   const [promptValue, setPromptValue] = useState('')
 
   const active = queue[0] ?? null
@@ -93,6 +113,44 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const enqueue = useCallback((request: DialogRequest) => {
     setQueue((current) => [...current, { id: ++nextDialogId, settled: false, request }])
   }, [])
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((current) => current.filter((item) => item.id !== id))
+  }, [])
+
+  const pushToast = useCallback(
+    (variant: 'success' | 'error', options: Omit<AlertOptions, 'variant'> | string) => {
+      const normalized =
+        typeof options === 'string'
+          ? {
+              title: variant === 'success' ? 'Changes Saved' : 'Unable to Save Changes',
+              description: options,
+            }
+          : {
+              title:
+                options.title ??
+                (variant === 'success'
+                  ? 'Changes Saved'
+                  : options.missingFields?.length
+                    ? 'Missing Mandatory Fields'
+                    : 'Unable to Save Changes'),
+              description:
+                options.description ??
+                (variant === 'error' && options.missingFields?.length
+                  ? 'Please complete the following mandatory fields before saving:'
+                  : undefined),
+              missingFields: options.missingFields?.filter(Boolean),
+            }
+
+      const id = ++nextToastId
+      setToasts((current) => [...current, { id, variant, ...normalized }])
+      const durationMs = variant === 'error' && normalized.missingFields?.length ? 7000 : 5000
+      window.setTimeout(() => {
+        dismissToast(id)
+      }, durationMs)
+    },
+    [dismissToast],
+  )
 
   /** Resolves the dialog promise exactly once and advances the queue. */
   const settle = useCallback((dialog: QueuedDialog, resolve: () => void) => {
@@ -120,6 +178,14 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             resolve,
           })
         }),
+      success: (options) => {
+        pushToast('success', options)
+        return Promise.resolve()
+      },
+      error: (options) => {
+        pushToast('error', options)
+        return Promise.resolve()
+      },
       prompt: (options) =>
         new Promise<string | null>((resolve) => {
           enqueue({
@@ -129,7 +195,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           })
         }),
     }),
-    [enqueue],
+    [enqueue, pushToast],
   )
 
   // Seed the input whenever a prompt becomes the active dialog.
@@ -177,6 +243,34 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
     if (request.kind === 'alert') {
       const { options } = request
+      const variant = options.variant ?? 'info'
+      const missingFields = options.missingFields?.filter(Boolean) ?? []
+      const defaultTitle =
+        variant === 'success'
+          ? 'Changes Saved'
+          : variant === 'error'
+            ? missingFields.length
+              ? 'Missing Mandatory Fields'
+              : 'Unable to Save Changes'
+            : 'Notice'
+      const titleText = options.title ?? defaultTitle
+      const hideTitle = !options.title && variant === 'info'
+
+      const icon =
+        variant === 'success' ? (
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        ) : variant === 'error' ? (
+          <CircleX className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+        ) : (
+          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" aria-hidden="true" />
+        )
+
+      const descriptionText =
+        options.description ??
+        (variant === 'error' && missingFields.length
+          ? 'Please complete the following mandatory fields before saving:'
+          : '')
+
       return (
         <AlertDialog
           key={active.id}
@@ -185,19 +279,35 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             if (!open) settle(active, () => request.resolve())
           }}
         >
-          <AlertDialogContent className="max-w-md">
+          <AlertDialogContent
+            variant={variant === 'error' ? 'destructive' : 'default'}
+            className={
+              variant === 'success'
+                ? 'max-w-md border-emerald-200 dark:border-emerald-900/60'
+                : 'max-w-md'
+            }
+          >
             <div className="flex items-start gap-3">
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" aria-hidden="true" />
+              {icon}
               <div className="grid min-w-0 gap-2">
-                <AlertDialogTitle className={options.title ? '' : 'sr-only'}>
-                  {options.title ?? 'Notice'}
-                </AlertDialogTitle>
-                <AlertDialogDescription className="text-left">{options.description ?? ''}</AlertDialogDescription>
+                <AlertDialogTitle className={hideTitle ? 'sr-only' : ''}>{titleText}</AlertDialogTitle>
+                <AlertDialogDescription className="text-left">
+                  {descriptionText}
+                  {missingFields.length > 0 ? (
+                    <ul className="mt-2.5 list-disc space-y-1 pl-5 text-sm font-medium text-rose-700 dark:text-rose-300">
+                      {missingFields.map((field) => (
+                        <li key={field}>{field}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </AlertDialogDescription>
               </div>
             </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel className={buttonVariants()}>{options.confirmLabel ?? 'OK'}</AlertDialogCancel>
-            </AlertDialogFooter>
+            {variant !== 'success' ? (
+              <AlertDialogFooter>
+                <AlertDialogCancel className={buttonVariants()}>{options.confirmLabel ?? 'OK'}</AlertDialogCancel>
+              </AlertDialogFooter>
+            ) : null}
           </AlertDialogContent>
         </AlertDialog>
       )
@@ -251,10 +361,63 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     )
   }
 
+  function renderToasts() {
+    if (!toasts.length) return null
+    return (
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+4.5rem)] right-5 z-[60] flex w-[calc(100%-2.5rem)] max-w-sm flex-col gap-2.5"
+      >
+        {toasts.map((toast) => {
+          const isError = toast.variant === 'error'
+          return (
+            <div
+              key={toast.id}
+              role={isError ? 'alert' : 'status'}
+              className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-surface p-4 shadow-xl transition-all ${
+                isError
+                  ? 'border-rose-200 dark:border-rose-900/60'
+                  : 'border-emerald-200 dark:border-emerald-900/60'
+              }`}
+            >
+              {isError ? (
+                <CircleX className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink-950 dark:text-slate-100">{toast.title}</p>
+                {toast.description ? (
+                  <p className="mt-1 text-xs leading-relaxed text-ink-600 dark:text-slate-300">{toast.description}</p>
+                ) : null}
+                {toast.missingFields?.length ? (
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs font-medium text-rose-700 dark:text-rose-300">
+                    {toast.missingFields.map((field) => (
+                      <li key={field}>{field}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => dismissToast(toast.id)}
+                className="rounded-md p-1 text-ink-400 transition-colors hover:text-ink-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <DialogsContext.Provider value={api}>
       {children}
       {renderActiveDialog()}
+      {renderToasts()}
     </DialogsContext.Provider>
   )
 }

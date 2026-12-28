@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 import {
   getApiSystemSettings,
   purgeApiExpiredLocks,
@@ -42,7 +43,7 @@ function messageOf(error: unknown, fallback: string) {
 }
 
 export function AdminSystemSettings() {
-  const { confirm } = useDialogs()
+  const { confirm, success, error: showError } = useDialogs()
   const [data, setData] = useState<ApiSystemSettingsResponse | null>(null)
   const [values, setValues] = useState<ApiSystemSettingsValues | null>(null)
   const [section, setSection] = useState<SystemSection>('general')
@@ -50,7 +51,6 @@ export function AdminSystemSettings() {
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   async function load(showSpinner = true) {
     if (showSpinner) setLoading(true)
@@ -77,7 +77,6 @@ export function AdminSystemSettings() {
 
   function setValue<K extends keyof ApiSystemSettingsValues>(key: K, value: ApiSystemSettingsValues[K]) {
     setValues((current) => (current ? { ...current, [key]: value } : current))
-    setNotice('')
   }
 
   function toggleLanguage(code: string) {
@@ -92,9 +91,42 @@ export function AdminSystemSettings() {
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!values) return
+    const missingFields = findMissingFields([
+      { label: 'Helpdesk URL (General)', value: values.helpdeskUrl },
+      { label: 'Helpdesk Name/Title (General)', value: values.helpdeskTitle },
+      { label: 'Default Department (General)', value: values.defaultDeptId },
+      ...(values.dateFormats === 'custom'
+        ? [
+            { label: 'Time Format (Date & Time)', value: values.timeFormat },
+            { label: 'Date Format (Date & Time)', value: values.dateFormat },
+            { label: 'Date and Time Format (Date & Time)', value: values.datetimeFormat },
+            { label: 'Day, Date and Time Format (Date & Time)', value: values.daydatetimeFormat },
+          ]
+        : []),
+    ])
+    if (missingFields.length > 0) {
+      const msg = `Please complete the following mandatory fields: ${missingFields.join(', ')}.`
+      setError(msg)
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving your system settings:',
+        missingFields,
+      })
+      return
+    }
+    try {
+      new URL(values.helpdeskUrl.trim())
+    } catch {
+      const msg = 'Please enter a valid URL for the Helpdesk URL field (for example, https://support.example.com).'
+      setError(msg)
+      void showError({
+        title: 'Invalid Helpdesk URL',
+        description: msg,
+      })
+      return
+    }
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const result = await saveApiSystemSettings(values)
       setData(result)
@@ -122,9 +154,17 @@ export function AdminSystemSettings() {
         filesRequireAuth: result.values.filesRequireAuth,
         registrationMode: result.values.clientRegistration,
       })
-      setNotice('System settings saved.')
+      void success({
+        title: 'System Settings Saved',
+        description: 'Your system settings have been saved and applied successfully.',
+      })
     } catch (err) {
-      setError(messageOf(err, 'Could not save system settings.'))
+      const msg = messageOf(err, 'Could not save system settings.')
+      setError(msg)
+      void showError({
+        title: 'Unable to Save System Settings',
+        description: msg,
+      })
     } finally {
       setSaving(false)
     }
@@ -152,20 +192,21 @@ export function AdminSystemSettings() {
     if (!confirmed) return
     setBusy(kind)
     setError('')
-    setNotice('')
     try {
       const result = kind === 'logs'
         ? await purgeApiSystemLogs()
         : kind === 'locks'
           ? await purgeApiExpiredLocks()
           : await purgeApiExpiredSessions()
-      setNotice(
-        kind === 'logs'
-          ? `${result.deleted} log entr${result.deleted === 1 ? 'y' : 'ies'} purged.`
-          : kind === 'locks'
-            ? `${result.deleted} expired lock${result.deleted === 1 ? '' : 's'} removed.`
-            : `${result.deleted} expired or revoked session${result.deleted === 1 ? '' : 's'} purged.`,
-      )
+      void success({
+        title: 'Maintenance Completed',
+        description:
+          kind === 'logs'
+            ? `${result.deleted} log entr${result.deleted === 1 ? 'y' : 'ies'} purged.`
+            : kind === 'locks'
+              ? `${result.deleted} expired lock${result.deleted === 1 ? '' : 's'} removed.`
+              : `${result.deleted} expired or revoked session${result.deleted === 1 ? '' : 's'} purged.`,
+      })
       await load(false)
     } catch (err) {
       setError(messageOf(err, kind === 'logs' ? 'Could not purge system logs.' : kind === 'locks' ? 'Could not purge expired locks.' : 'Could not purge expired sessions.'))
@@ -198,7 +239,7 @@ export function AdminSystemSettings() {
 
   return (
     <Card>
-      <form onSubmit={onSave} className="space-y-5">
+      <form onSubmit={onSave} noValidate className="space-y-5">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {sections.map((item) => (
             <Button variant="ghost"
@@ -213,9 +254,6 @@ export function AdminSystemSettings() {
             </Button>
           ))}
         </div>
-
-        {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-        {notice ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
 
         {section === 'general' ? (
           <div className="space-y-6">

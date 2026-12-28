@@ -5,6 +5,7 @@ import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../..
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 import { accountSessionToken } from '../../lib/store'
 import {
   createApiHelpTopic,
@@ -107,7 +108,7 @@ function newTopicForms(options: ApiHelpTopicOptions): ApiHelpTopicFormLink[] {
 }
 
 export function AdminHelpTopicsPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiHelpTopicOptions>(emptyOptions)
   const [editing, setEditing] = useState<ApiHelpTopic | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('information')
@@ -121,7 +122,6 @@ export function AdminHelpTopicsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const token = accountSessionToken()
 
   async function reload() {
@@ -147,7 +147,6 @@ export function AdminHelpTopicsPage() {
     setEditing(topic)
     setTab('information')
     setError('')
-    setNotice('')
     setAddFormId('')
     if (topic === 'new') {
       setFormsDraft(newTopicForms(options))
@@ -235,25 +234,51 @@ export function AdminHelpTopicsPage() {
     if (!editing) return
     if (!token) { setError('Administrator session expired. Sign in again.'); return }
     const data = buildInput(new FormData(event.currentTarget))
-    if (!data.name) { setError('Help topic name is required.'); setTab('information'); return }
-    if (data.name.length < 5) { setError('Topic is too short. Five characters minimum.'); setTab('information'); return }
+    const missingFields = findMissingFields([
+      { label: 'Help Topic Name', value: data.name },
+      ...(data.customNumbers ? [{ label: 'Ticket Number Format', value: data.numberFormat }] : []),
+    ])
+    if (missingFields.length > 0) {
+      setError(`Please complete the following mandatory fields: ${missingFields.join(', ')}.`)
+      setTab(missingFields.includes('Help Topic Name') ? 'information' : 'new-ticket')
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving the help topic:',
+        missingFields,
+      })
+      return
+    }
+    if (data.name.length < 5) {
+      const msg = 'Topic is too short. Five characters minimum.'
+      setError(msg)
+      setTab('information')
+      void showError({ title: 'Invalid Help Topic Name', description: msg })
+      return
+    }
     if (data.customNumbers && !/(?<!\\)#/.test(data.numberFormat || '')) {
-      setError('Ticket number format requires at least one hash character (#).')
+      const msg = 'Ticket number format requires at least one hash character (#).'
+      setError(msg)
       setTab('new-ticket')
+      void showError({ title: 'Invalid Ticket Number Format', description: msg })
       return
     }
     setSaving(true)
     setError('')
-    setNotice('')
     try {
-      if (editing === 'new') await createApiHelpTopic(data, token)
+      const isNew = editing === 'new'
+      if (isNew) await createApiHelpTopic(data, token)
       else await updateApiHelpTopic(editing.id, data, token)
       await reload()
-      setNotice(editing === 'new' ? 'Help topic created.' : 'Help topic saved.')
       setEditing(null)
       setFormsDraft([])
+      void showSuccess({
+        title: isNew ? 'Help Topic Created' : 'Help Topic Saved',
+        description: `Help topic “${data.name}” has been ${isNew ? 'created' : 'saved'} successfully.`,
+      })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save the help topic.')
+      const msg = reason instanceof Error ? reason.message : 'Could not save the help topic.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Help Topic', description: msg })
     } finally {
       setSaving(false)
     }
@@ -268,11 +293,13 @@ export function AdminHelpTopicsPage() {
     }))) return
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       await deleteApiHelpTopic(topic.id, token)
       await reload()
-      setNotice('Help topic deleted.')
+      void showSuccess({
+        title: 'Help Topic Deleted',
+        description: `Help topic “${topic.name}” has been deleted.`,
+      })
       if (editing !== 'new' && editing?.id === topic.id) setEditing(null)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not delete the help topic.')
@@ -291,13 +318,17 @@ export function AdminHelpTopicsPage() {
     }))) return
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       const result = await massActionApiHelpTopics(action, Array.from(selected), token)
       await reload()
       setSelected(new Set())
-      if (action === 'delete') setNotice(`Deleted ${result.deleted ?? 0} help topic(s)${result.skipped ? `; ${result.skipped} could not be deleted` : ''}.`)
-      else setNotice(`Updated ${result.updated ?? 0} help topic(s).`)
+      void showSuccess({
+        title: 'Help Topics Updated',
+        description:
+          action === 'delete'
+            ? `Deleted ${result.deleted ?? 0} help topic(s)${result.skipped ? `; ${result.skipped} could not be deleted` : ''}.`
+            : `Updated ${result.updated ?? 0} help topic(s).`,
+      })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not apply the selected action.')
     } finally {
@@ -369,7 +400,6 @@ export function AdminHelpTopicsPage() {
       />
 
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-      {notice ? <p className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
 
       <FormModal
         open={Boolean(editing)}
@@ -399,7 +429,7 @@ export function AdminHelpTopicsPage() {
         }
       >
         {editing ? (
-          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void submit(event)}>
+          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void submit(event)} noValidate>
             <div className={tab === 'information' ? 'space-y-6' : 'hidden'}>
               <Section title="Help topic information">
                 <Field label="Parent topic">

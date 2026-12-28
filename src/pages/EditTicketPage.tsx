@@ -2,8 +2,10 @@
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { EmptyState } from '../components/TicketThread'
 import { useAuth } from '../context/AuthContext'
+import { useDialogs } from '../context/DialogContext'
 import { useDb } from '../hooks/useDb'
 import { canAccessTicket, editClientTicket, getTicket } from '../lib/store'
+import { findMissingFields } from '../lib/validation'
 import { inputClass } from "../components/ui"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { Button } from '../components/ui/button'
@@ -12,6 +14,7 @@ export function EditTicketPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { success, error: showError } = useDialogs()
   const db = useDb()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -31,16 +34,38 @@ export function EditTicketPage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const subject = String(form.get('subject') || '').trim()
+    const topicId = String(form.get('topicId') || '').trim()
+    const missingFields = findMissingFields([
+      { label: 'Subject', value: subject },
+      { label: 'Help topic', value: topicId },
+    ])
+    if (missingFields.length > 0) {
+      const msg = `Please complete the following mandatory fields: ${missingFields.join(', ')}.`
+      setError(msg)
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving your ticket changes:',
+        missingFields,
+      })
+      return
+    }
     setSaving(true)
     setError('')
     try {
       editClientTicket(ticket!.id, user!.id, {
-        subject: String(form.get('subject')),
-        topicId: String(form.get('topicId')),
+        subject,
+        topicId,
+      })
+      await success({
+        title: 'Ticket Changes Saved',
+        description: `Your changes to ticket #${ticket!.number} have been saved successfully.`,
       })
       navigate(`/tickets/${ticket!.id}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save ticket changes.')
+      const msg = err instanceof Error ? err.message : 'Could not save ticket changes.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Ticket Changes', description: msg })
     } finally { setSaving(false) }
   }
 
@@ -50,7 +75,7 @@ export function EditTicketPage() {
         ← Back to ticket
       </Link>
       <h1 className="mt-2 text-2xl font-semibold">Edit ticket #{ticket.number}</h1>
-      <form onSubmit={onSubmit} className="mt-6 space-y-4 rounded-2xl border border-line bg-surface p-5">
+      <form onSubmit={onSubmit} noValidate className="mt-6 space-y-4 rounded-2xl border border-line bg-surface p-5">
         <label className="block text-sm font-medium">
           Subject
           <input name="subject" required defaultValue={ticket.subject} className={inputClass + " mt-1"} />

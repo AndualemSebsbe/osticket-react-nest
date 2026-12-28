@@ -15,6 +15,8 @@ import {
 } from '../../lib/api'
 import { saveSettings } from '../../lib/store'
 import { Button } from '../../components/ui/button'
+import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 
 type CompanySection = 'basic' | 'pages' | 'logos' | 'backdrop'
 
@@ -235,6 +237,7 @@ function ImageManager({
 }
 
 export function AdminCompanySettings() {
+  const { success, error: showError } = useDialogs()
   const [data, setData] = useState<ApiCompanySettings | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<ApiCompanySelection>(emptySelection)
@@ -245,7 +248,6 @@ export function AdminCompanySettings() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<'logo' | 'backdrop' | ''>('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   async function load(showSpinner = true) {
     if (showSpinner) setLoading(true)
@@ -310,9 +312,26 @@ export function AdminCompanySettings() {
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const missingFields = findMissingFields(
+      (data?.fields ?? [])
+        .filter((field) => Boolean(field.configuration?.required) || field.name === 'name')
+        .map((field) => ({
+          label: field.label,
+          value: values[field.name] ?? '',
+        })),
+    )
+    if (missingFields.length > 0) {
+      const msg = `Please complete the following mandatory fields: ${missingFields.join(', ')}.`
+      setError(msg)
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving your company settings:',
+        missingFields,
+      })
+      return
+    }
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       await saveApiCompanySettings({ values, ...selected, deleteLogoIds, deleteBackdropIds })
       saveSettings({
@@ -325,9 +344,17 @@ export function AdminCompanySettings() {
         staffBackdropId: selected.staffBackdropId,
       })
       await load(false)
-      setNotice('Company settings saved.')
+      void success({
+        title: 'Company Settings Saved',
+        description: 'Your company settings have been saved successfully.',
+      })
     } catch (err) {
-      setError(messageOf(err))
+      const msg = messageOf(err)
+      setError(msg)
+      void showError({
+        title: 'Unable to Save Company Settings',
+        description: msg,
+      })
     } finally {
       setSaving(false)
     }
@@ -336,7 +363,6 @@ export function AdminCompanySettings() {
   async function onUpload(kind: 'logo' | 'backdrop', file: File) {
     setUploading(kind)
     setError('')
-    setNotice('')
     try {
       const image = await uploadApiCompanyImage(kind, file)
       setData((current) => {
@@ -350,7 +376,10 @@ export function AdminCompanySettings() {
       } else {
         setSelected((current) => ({ ...current, staffBackdropId: image.id }))
       }
-      setNotice('Image uploaded. Save changes to apply it.')
+      void success({
+        title: 'Image Uploaded',
+        description: 'The image has been uploaded. Save your company settings to apply it.',
+      })
     } catch (err) {
       setError(messageOf(err))
     } finally {
@@ -432,7 +461,7 @@ export function AdminCompanySettings() {
 
   return (
     <Card>
-      <form onSubmit={onSave} className="space-y-5">
+      <form onSubmit={onSave} noValidate className="space-y-5">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {sections.map((item) => (
             <Button variant="ghost"
@@ -447,9 +476,6 @@ export function AdminCompanySettings() {
             </Button>
           ))}
         </div>
-
-        {error ? <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p> : null}
-        {notice ? <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p> : null}
 
         {section === 'basic' ? (
           <div className="space-y-4">

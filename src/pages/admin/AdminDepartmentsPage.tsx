@@ -13,6 +13,8 @@ import {
   type ApiDepartmentOptions,
 } from '../../lib/api'
 import { Button } from '../../components/ui/button'
+import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 
 type Tab = 'settings' | 'access'
 
@@ -95,6 +97,7 @@ function orderDepartments(items: ApiDepartment[]) {
 }
 
 export function AdminDepartmentsPage() {
+  const { success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiDepartmentOptions>(emptyOptions)
   const [editing, setEditing] = useState<ApiDepartment | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('settings')
@@ -182,9 +185,15 @@ export function AdminDepartmentsPage() {
       extendedMembers,
     }
 
-    if (!data.name) {
+    const missingFields = findMissingFields([{ label: 'Department Name', value: data.name }])
+    if (missingFields.length > 0) {
       setError('Department name is required.')
       setTab('settings')
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving the department:',
+        missingFields,
+      })
       return
     }
     if (isDefault && data.status !== 'active') {
@@ -221,8 +230,14 @@ export function AdminDepartmentsPage() {
       setEditing(null)
       setPrimaryMembers([])
       setExtendedMembers([])
+      void showSuccess({
+        title: editing === 'new' ? 'Department Created' : 'Department Saved',
+        description: `Department “${saved.name}” has been ${editing === 'new' ? 'created' : 'saved'} successfully.`,
+      })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save the department.')
+      const msg = reason instanceof Error ? reason.message : 'Could not save the department.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Department', description: msg })
     } finally {
       setSaving(false)
     }
@@ -325,7 +340,7 @@ export function AdminDepartmentsPage() {
         }
       >
         {editing ? (
-          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void submit(event)}>
+          <form key={editing === 'new' ? 'new' : editing.id} onSubmit={event => void submit(event)} noValidate>
             <div className={tab === 'settings' ? 'space-y-6' : 'hidden'}>
               <Section title="Department information">
                 <Field label="Parent department">
