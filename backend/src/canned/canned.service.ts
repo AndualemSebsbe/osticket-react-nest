@@ -29,6 +29,33 @@ export interface StoredCannedResponse {
 
 const NAMESPACE = 'react_app_state';
 const KEY = 'canned';
+const KB_CANNED_PREFIX = 'kb-can-';
+const ATTACHMENT_TYPE_CANNED = 'C';
+
+function parseKbCannedId(id: string): bigint | null {
+  const raw = String(id || '');
+  if (!raw.startsWith(KB_CANNED_PREFIX)) return null;
+  const numeric = raw.slice(KB_CANNED_PREFIX.length);
+  if (!/^\d+$/.test(numeric)) return null;
+  const parsed = BigInt(numeric);
+  return parsed > 0n ? parsed : null;
+}
+
+function mapKbCannedRow(row: {
+  canned_id: bigint;
+  dept_id: bigint;
+  title: string;
+  response: string;
+}): StoredCannedResponse {
+  return {
+    id: `${KB_CANNED_PREFIX}${row.canned_id}`,
+    title: row.title || '',
+    body: row.response || '',
+    ...(row.dept_id && row.dept_id > 0n ? { deptId: String(row.dept_id) } : {}),
+    createdByRole: 'superadmin',
+    sharedWithAll: true,
+  };
+}
 
 function parseList(raw?: string | null): StoredCannedResponse[] {
   if (!raw) return [];
@@ -89,8 +116,16 @@ export class CannedService {
   }
 
   async list(actor: CannedActor): Promise<StoredCannedResponse[]> {
-    const all = await this.readAll();
-    return all.filter((item) => isVisibleToActor(item, actor));
+    const [all, kbRows] = await Promise.all([
+      this.readAll(),
+      this.prisma.cannedResponse.findMany({
+        where: { isenabled: 1 },
+        orderBy: [{ title: 'asc' }, { canned_id: 'desc' }],
+      }),
+    ]);
+    const configItems = all.filter((item) => isVisibleToActor(item, actor));
+    const kbItems = kbRows.map(mapKbCannedRow).filter((item) => isVisibleToActor(item, actor));
+    return [...kbItems, ...configItems];
   }
 
   async create(
@@ -134,6 +169,32 @@ export class CannedService {
     if (!title) throw new BadRequestException('Title is required.');
     if (!body) throw new BadRequestException('Response body is required.');
 
+    const kbId = parseKbCannedId(id);
+    if (kbId !== null) {
+      if (actor.role !== 'superadmin') {
+        throw new ForbiddenException('You do not have permission to edit this canned response.');
+      }
+      const existing = await this.prisma.cannedResponse.findUnique({ where: { canned_id: kbId } });
+      if (!existing) throw new NotFoundException('Canned response not found.');
+
+      const deptBigInt = deptId && /^\d+$/.test(deptId) ? BigInt(deptId) : 0n;
+      if (deptBigInt > 0n) {
+        const dept = await this.prisma.department.findUnique({ where: { id: deptBigInt } });
+        if (!dept) throw new BadRequestException('Selected department does not exist.');
+      }
+
+      const updated = await this.prisma.cannedResponse.update({
+        where: { canned_id: kbId },
+        data: {
+          title: title.slice(0, 255),
+          response: body,
+          dept_id: deptBigInt,
+          updated: new Date(),
+        },
+      });
+      return mapKbCannedRow(updated);
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const all = await this.readAll(tx);
       const idx = all.findIndex((item) => String(item.id) === String(id));
@@ -165,6 +226,37 @@ export class CannedService {
   }
 
   async remove(id: string, actor: CannedActor): Promise<{ deleted: true; id: string }> {
+    const kbId = parseKbCannedId(id);
+    if (kbId !== null) {
+      if (actor.role !== 'superadmin') {
+        throw new ForbiddenException('You do not have permission to delete this canned response.');
+      }
+      return this.prisma.$transaction(async (tx) => {
+        const existing = await tx.cannedResponse.findUnique({ where: { canned_id: kbId } });
+        if (!existing) throw new NotFoundException('Canned response not found.');
+
+        const attachments = await tx.attachment.findMany({
+          where: { type: ATTACHMENT_TYPE_CANNED, object_id: kbId },
+        });
+        if (attachments.length) {
+          await tx.attachment.deleteMany({
+            where: { id: { in: attachments.map((a) => a.id) } },
+          });
+          const fileIds = [...new Set(attachments.map((a) => a.file_id))];
+          for (const fileId of fileIds) {
+            const remaining = await tx.attachment.count({ where: { file_id: fileId } });
+            if (remaining === 0) {
+              await tx.fileChunk.deleteMany({ where: { file_id: fileId } });
+              await tx.file.deleteMany({ where: { id: fileId } });
+            }
+          }
+        }
+
+        await tx.cannedResponse.delete({ where: { canned_id: kbId } });
+        return { deleted: true, id: `${KB_CANNED_PREFIX}${kbId}` };
+      });
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const all = await this.readAll(tx);
       const existing = all.find((item) => String(item.id) === String(id));
