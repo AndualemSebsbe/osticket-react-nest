@@ -650,7 +650,7 @@ export function StaffQueuePage() {
             onClick={() => patch("queue", queue.id)}
             className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
               queueId === queue.id
-                ? "bg-brand-600 border-brand-600 text-white shadow-sm"
+                ? "bg-brand-600 border-brand-600 hover:bg-brand-700 text-white shadow-sm"
                 : "bg-surface border-line text-ink-700 hover:bg-paper hover:border-brand-200"
             }`}
           >
