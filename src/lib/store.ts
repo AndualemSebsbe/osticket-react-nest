@@ -2312,6 +2312,7 @@ export function matchQueue(tickets: Ticket[], queue: string, agentId?: string, d
       let value: unknown
       if (criterion.field === 'assignee') {
         if (expected === 'mine') return ticket.assigneeId === agentId
+        if (expected === 'assigned') return Boolean(ticket.assigneeId)
         if (expected === 'unassigned') return !ticket.assigneeId
         return criterion.op === 'eq' ? ticket.assigneeId === expected : ticket.assigneeId !== expected
       }
@@ -2336,6 +2337,7 @@ export function matchQueue(tickets: Ticket[], queue: string, agentId?: string, d
   const list = [...tickets].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   switch (queue) {
     case 'mine': return list.filter((t) => t.assigneeId === agentId && t.status !== 'closed')
+    case 'assigned': return list.filter((t) => Boolean(t.assigneeId) && t.status === 'open')
     case 'unassigned': return list.filter((t) => !t.assigneeId && t.status !== 'closed')
     case 'overdue': return list.filter((t) => t.overdue && t.status !== 'closed')
     case 'closed': return list.filter((t) => t.status === 'closed')

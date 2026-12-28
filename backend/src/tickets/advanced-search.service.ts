@@ -66,6 +66,7 @@ type SearchBundle = {
   threadByTicket: Map<string, any>;
   entriesByThread: Map<string, any[]>;
   staffReplyIdsByTicket: Map<string, Set<string>>;
+  assignedByStaffIdsByTicket: Map<string, Set<string>>;
   attachmentsByTicket: Map<string, number>;
   collaboratorsByThread: Map<string, number>;
   searchIndexByTicket: Map<string, string>;
@@ -315,11 +316,17 @@ export class AdvancedSearchService {
 
     const threadIds = threads.map((thread) => thread.id);
     const threadIdNumbers = threads.map((thread) => Number(thread.id));
-    const [entries, attachments, collaborators, searchIndex] = await Promise.all([
+    const [entries, assignmentEvents, attachments, collaborators, searchIndex] = await Promise.all([
       threadIds.length
         ? this.prisma.threadEntry.findMany({
             where: { thread_id: { in: threadIds } },
             select: { id: true, thread_id: true, type: true, title: true, created: true, staff_id: true, ...(includeKeyword ? { body: true } : {}) },
+          })
+        : Promise.resolve([] as any[]),
+      threadIds.length
+        ? this.prisma.threadEvent.findMany({
+            where: { thread_id: { in: threadIds }, thread_type: 'T', event_id: 4n, annulled: 0, uid_type: 'S' },
+            select: { thread_id: true, uid: true },
           })
         : Promise.resolve([] as any[]),
       threadIds.length
@@ -390,6 +397,17 @@ export class AdvancedSearchService {
           if (!staffReplyIdsByTicket.has(ticketId)) staffReplyIdsByTicket.set(ticketId, new Set());
           staffReplyIdsByTicket.get(ticketId)!.add(String(staffId));
         }
+      }
+    }
+
+    const assignedByStaffIdsByTicket = new Map<string, Set<string>>();
+    for (const event of assignmentEvents) {
+      const thread = threadById.get(toStr(event.thread_id));
+      const actorId = Number(event.uid || 0);
+      if (thread && actorId > 0) {
+        const ticketId = toStr(thread.object_id);
+        if (!assignedByStaffIdsByTicket.has(ticketId)) assignedByStaffIdsByTicket.set(ticketId, new Set());
+        assignedByStaffIdsByTicket.get(ticketId)!.add(String(actorId));
       }
     }
 
@@ -551,6 +569,7 @@ export class AdvancedSearchService {
       threadByTicket,
       entriesByThread,
       staffReplyIdsByTicket,
+      assignedByStaffIdsByTicket,
       attachmentsByTicket,
       collaboratorsByThread,
       searchIndexByTicket,
@@ -1071,7 +1090,14 @@ export class AdvancedSearchService {
     return replyStaffIds.has(String(scope.staffId));
   }
 
-  private async searchWithBundle(input: any, bundle: SearchBundle, staffId: number, answeredOnly = false) {
+  private ticketInAssignedScope(row: any, bundle: SearchBundle, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
+    if (scope.isSuperadmin || scope.isAdmin) return this.ticketInScope(row, scope);
+    const ticketId = toStr(row.ticket_id);
+    const assignerIds = bundle.assignedByStaffIdsByTicket.get(ticketId);
+    return Boolean(assignerIds?.has(String(scope.staffId)));
+  }
+
+  private async searchWithBundle(input: any, bundle: SearchBundle, staffId: number, queueScope: 'default' | 'answered' | 'assigned' = 'default') {
     const scope = await this.staffTicketScope(staffId);
     let effectiveInput = input && typeof input === 'object' ? input : {};
     if (isSet(effectiveInput.savedSearchId)) {
@@ -1091,7 +1117,13 @@ export class AdvancedSearchService {
     const quickFilterDefinition = quickFilterField ? bundle.fieldByPath.get(quickFilterField) : undefined;
 
     let records = bundle.tickets
-      .filter((row) => answeredOnly ? this.ticketInAnsweredScope(row, bundle, scope) : this.ticketInScope(row, scope))
+      .filter((row) =>
+        queueScope === 'answered'
+          ? this.ticketInAnsweredScope(row, bundle, scope)
+          : queueScope === 'assigned'
+            ? this.ticketInAssignedScope(row, bundle, scope)
+            : this.ticketInScope(row, scope),
+      )
       .map((row) => this.buildRecord(row, bundle, keyword, staffId));
     if (terms.length) {
       if (quickFilterDefinition) {
@@ -1614,7 +1646,7 @@ export class AdvancedSearchService {
       sort: input?.sort ?? queue.sortBy ?? undefined,
       pageSize: input?.pageSize ?? queue.pageSize,
       savedSearchId: '',
-    }, bundle, staffId, toLower(queue.id) === 'answered');
+    }, bundle, staffId, toLower(queue.id) === 'answered' ? 'answered' : toLower(queue.id) === 'assigned' ? 'assigned' : 'default');
 
     return {
       queue: {

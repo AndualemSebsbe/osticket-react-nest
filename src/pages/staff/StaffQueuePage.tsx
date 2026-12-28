@@ -176,6 +176,7 @@ export function StaffQueuePage() {
   };
 
   useEffect(() => {
+
     let active = true;
     Promise.allSettled([listApiQueues(), getApiAdvancedSearchOptions()]).then(
       ([queuesResult, optionsResult]) => {
@@ -220,6 +221,7 @@ export function StaffQueuePage() {
                     "overdue",
                     "closed",
                     "reopened",
+                    "assigned",
                     "unassigned",
                     "pending",
                     "all",
@@ -236,6 +238,7 @@ export function StaffQueuePage() {
       active = false;
     };
   }, [user?.id]);
+
 
   useEffect(() => {
     setSearch(qParam);

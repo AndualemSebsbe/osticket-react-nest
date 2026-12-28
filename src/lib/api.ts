@@ -1849,8 +1849,10 @@ export interface DashboardWorkload {
   open: number;
   pending: number;
   overdue: number;
+  assigned?: number;
   unassigned: number;
   closed?: number;
+  reopened?: number;
 }
 
 export interface DashboardPlotData {

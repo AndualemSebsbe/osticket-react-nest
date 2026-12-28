@@ -36,8 +36,10 @@ export interface Workload {
   open: number;
   pending: number;
   overdue: number;
+  assigned?: number;
   unassigned: number;
   closed?: number;
+  reopened?: number;
 }
 
 export interface DashboardOverview {
@@ -255,6 +257,22 @@ export class DashboardService {
         stopDate = tmp;
         stopDate.setHours(23, 59, 59, 999);
       }
+    } else if (explicitEnd && period !== "now") {
+      stopDate = new Date(explicitEnd);
+      stopDate.setHours(23, 59, 59, 999);
+      startDate = new Date(explicitEnd);
+      startDate.setHours(0, 0, 0, 0);
+      if (period === "+7 days") {
+        startDate.setDate(startDate.getDate() - 6);
+      } else if (period === "+14 days") {
+        startDate.setDate(startDate.getDate() - 13);
+      } else if (period === "+1 month") {
+        startDate.setMonth(startDate.getMonth() - 1);
+        startDate.setDate(startDate.getDate() + 1);
+      } else if (period === "+3 months") {
+        startDate.setMonth(startDate.getMonth() - 3);
+        startDate.setDate(startDate.getDate() + 1);
+      }
     } else if (period === "today") {
       stopDate = new Date(startDate);
       stopDate.setHours(23, 59, 59, 999);
@@ -435,6 +453,7 @@ export class DashboardService {
           isoverdue: true,
           staff_id: true,
           team_id: true,
+          reopened: true,
         },
       }),
       this.prisma.ticketStatus.findMany({
@@ -449,25 +468,32 @@ export class DashboardService {
     let open = 0;
     let pending = 0;
     let overdue = 0;
+    let assigned = 0;
     let unassigned = 0;
     let closed = 0;
+    let reopened = 0;
 
     for (const t of tickets) {
       const state = statusMap.get(t.status_id.toString()) || "open";
       if (state === "open") {
         open++;
         if (t.isoverdue === 1) overdue++;
-        if (!filter?.staffId && t.staff_id === 0n && t.team_id === 0n)
-          unassigned++;
+        if (t.staff_id === 0n && t.team_id === 0n) {
+          if (!filter?.staffId) unassigned++;
+        } else {
+          assigned++;
+        }
+        if (t.reopened !== null) reopened++;
       } else if (state === "pending") {
         pending++;
         if (t.isoverdue === 1) overdue++;
+        if (t.reopened !== null) reopened++;
       } else if (state === "closed") {
         closed++;
       }
     }
 
-    return { open, pending, overdue, unassigned, closed };
+    return { open, pending, overdue, assigned, unassigned, closed, reopened };
   }
 
   async getPlotData(
