@@ -1,6 +1,26 @@
-import { DragEvent, useRef, useState } from "react";
-import { Download, Paperclip, Trash2, Upload, X } from "lucide-react";
+import { DragEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Download,
+  FileArchive,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Paperclip,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { Button } from "./ui/button";
+import {
+  Attachment,
+  AttachmentAction,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+} from "./ui/attachment";
 
 export const ATTACHMENT_ALLOWED_EXTENSIONS = new Set([
   "pdf",
@@ -28,6 +48,49 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getFileIcon(name: string, mimeType?: string) {
+  const ext = name.split(".").pop()?.toLowerCase() || "";
+  if (mimeType?.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) {
+    return <FileImage className="h-4 w-4" />;
+  }
+  if (["xls", "xlsx", "csv"].includes(ext)) {
+    return <FileSpreadsheet className="h-4 w-4" />;
+  }
+  if (ext === "zip") {
+    return <FileArchive className="h-4 w-4" />;
+  }
+  if (["pdf", "txt", "doc", "docx"].includes(ext)) {
+    return <FileText className="h-4 w-4" />;
+  }
+  return <Paperclip className="h-4 w-4" />;
+}
+
+function PendingFilePreview({ file }: { file: File }) {
+  const isImage = file.type.startsWith("image/");
+  const previewUrl = useMemo(
+    () => (isImage ? URL.createObjectURL(file) : null),
+    [file, isImage],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  if (previewUrl) {
+    return (
+      <img
+        src={previewUrl}
+        alt={file.name}
+        className="h-full w-full object-cover"
+      />
+    );
+  }
+
+  return getFileIcon(file.name, file.type);
 }
 
 export interface ExistingAttachment {
@@ -223,92 +286,81 @@ export function AttachmentsCard({
         </p>
       ) : null}
 
-      {/* Existing saved attachments (optional) */}
-      {existingAttachments.length > 0 && (
-        <ul className="space-y-2 pt-1">
+      {/* Saved & Pending Attachments */}
+      {(existingAttachments.length > 0 || files.length > 0) && (
+        <AttachmentGroup className="pt-1">
           {existingAttachments.map((att) => (
-            <li
-              key={att.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Paperclip className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
-                <span className="truncate font-medium text-ink-800 dark:text-slate-200">
-                  {att.name}
-                </span>
-                {typeof att.size === "number" && (
-                  <span className="shrink-0 text-xs text-ink-400 dark:text-slate-500">
-                    ({formatFileSize(att.size)}
-                    {att.mimeType ? ` · ${att.mimeType}` : ""})
-                  </span>
+            <Attachment key={att.id}>
+              <AttachmentMedia>
+                {getFileIcon(att.name, att.mimeType)}
+              </AttachmentMedia>
+              <AttachmentContent>
+                <AttachmentTitle>{att.name}</AttachmentTitle>
+                {(typeof att.size === "number" || att.mimeType) && (
+                  <AttachmentDescription>
+                    {[
+                      typeof att.size === "number" ? formatFileSize(att.size) : null,
+                      att.mimeType || null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </AttachmentDescription>
                 )}
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {onDownloadExisting && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    title="Download attachment"
-                    aria-label={`Download ${att.name}`}
-                    disabled={disabled}
-                    onClick={() => onDownloadExisting(att)}
-                    className="h-7 w-7 rounded-lg text-ink-500 hover:text-brand-700"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-                {onDeleteExisting && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    title="Remove attachment"
-                    aria-label={`Remove ${att.name}`}
-                    disabled={disabled}
-                    onClick={() => onDeleteExisting(att)}
-                    className="h-7 w-7 rounded-lg text-ink-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
-            </li>
+              </AttachmentContent>
+              {(onDownloadExisting || onDeleteExisting) && (
+                <AttachmentActions>
+                  {onDownloadExisting && (
+                    <AttachmentAction
+                      title="Download attachment"
+                      aria-label={`Download ${att.name}`}
+                      disabled={disabled}
+                      onClick={() => onDownloadExisting(att)}
+                      className="hover:text-brand-700"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </AttachmentAction>
+                  )}
+                  {onDeleteExisting && (
+                    <AttachmentAction
+                      title="Remove attachment"
+                      aria-label={`Remove ${att.name}`}
+                      disabled={disabled}
+                      onClick={() => onDeleteExisting(att)}
+                      className="hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </AttachmentAction>
+                  )}
+                </AttachmentActions>
+              )}
+            </Attachment>
           ))}
-        </ul>
-      )}
 
-      {/* List of chosen pending files */}
-      {files.length > 0 && (
-        <ul className="space-y-2 pt-1">
           {files.map((file, idx) => (
-            <li
-              key={`${file.name}-${idx}`}
-              className="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-sm"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Paperclip className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
-                <span className="truncate font-medium text-ink-800 dark:text-slate-200">
-                  {file.name}
-                </span>
-                <span className="shrink-0 text-xs text-ink-400 dark:text-slate-500">
-                  ({formatFileSize(file.size)})
-                </span>
-              </div>
-              <Button
-                variant="ghost"
-                type="button"
-                disabled={disabled}
-                onClick={() => handleRemoveFile(idx)}
-                className="p-1 rounded-lg text-ink-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                title="Remove file"
-                aria-label={`Remove ${file.name}`}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </li>
+            <Attachment key={`${file.name}-${idx}`} variant="outline">
+              <AttachmentMedia>
+                <PendingFilePreview file={file} />
+              </AttachmentMedia>
+              <AttachmentContent>
+                <AttachmentTitle>{file.name}</AttachmentTitle>
+                <AttachmentDescription>
+                  {formatFileSize(file.size)} · ready to upload
+                </AttachmentDescription>
+              </AttachmentContent>
+              <AttachmentActions>
+                <AttachmentAction
+                  title="Remove file"
+                  aria-label={`Remove ${file.name}`}
+                  disabled={disabled}
+                  onClick={() => handleRemoveFile(idx)}
+                  className="hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                >
+                  <X className="h-4 w-4" />
+                </AttachmentAction>
+              </AttachmentActions>
+            </Attachment>
           ))}
-        </ul>
+        </AttachmentGroup>
       )}
     </div>
   );
