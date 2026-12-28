@@ -22,6 +22,8 @@ import { TicketStatusesController } from './ticket-statuses.controller';
 import { TicketStatusesService } from './ticket-statuses.service';
 import { FiltersController } from './filters.controller';
 import { FiltersService } from './filters.service';
+import { KnowledgebaseController } from './knowledgebase.controller';
+import { KnowledgebaseService } from './knowledgebase.service';
 import { SlaScheduleService } from '../tickets/sla-schedule.service';
 import { MailModule } from '../mail/mail.module';
 import { AdminGuard } from '../common/admin.guard';
@@ -42,6 +44,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     ListsController,
     TicketStatusesController,
     FiltersController,
+    KnowledgebaseController,
   ],
   providers: [
     AdminService,
@@ -58,9 +61,10 @@ import { NotificationsModule } from '../notifications/notifications.module';
     ListsService,
     TicketStatusesService,
     FiltersService,
+    KnowledgebaseService,
     SlaScheduleService,
     AdminGuard,
   ],
-  exports: [FormsService, ListsService, TicketStatusesService, FiltersService, SlaScheduleService],
+  exports: [FormsService, ListsService, TicketStatusesService, FiltersService, KnowledgebaseService, SlaScheduleService],
 })
 export class AdminModule {}

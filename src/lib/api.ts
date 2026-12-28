@@ -3550,3 +3550,313 @@ export function deleteApiCannedResponse(id: string, token?: string | null) {
     headers: token ? { 'x-user-session': token } : currentSessionHeaders(),
   })
 }
+
+// --- Superadmin Knowledgebase (ost_faq, ost_faq_category, ost_faq_topic, ost_canned_response, ost_attachment, ost_file, ost_file_chunk) ---
+
+export interface ApiKbAttachment {
+  id: string
+  fileId: string
+  name: string
+  mimeType: string
+  size: number
+  signature: string | null
+  inline: boolean
+  created: string
+}
+
+export interface ApiKbOptions {
+  categories: Array<{ id: string; parentId: string | null; name: string; ispublic: number }>
+  topics: Array<{ id: string; parentId: string | null; name: string; ispublic: boolean }>
+  departments: Array<{ id: string; name: string; ispublic: boolean }>
+}
+
+export interface ApiKbFaq {
+  id: string
+  categoryId: string
+  categoryName: string
+  ispublished: number
+  published: boolean
+  question: string
+  answer: string
+  keywords: string
+  notes: string
+  topicIds: string[]
+  topics: Array<{ id: string; name: string }>
+  attachments: ApiKbAttachment[]
+  attachmentCount: number
+  created: string
+  updated: string
+}
+
+export interface ApiKbFaqInput {
+  categoryId: string
+  ispublished: number
+  question: string
+  answer: string
+  keywords?: string
+  notes?: string
+  topicIds?: string[]
+}
+
+export interface ApiKbCategory {
+  id: string
+  parentId: string | null
+  parentName: string
+  ispublic: number
+  published: boolean
+  name: string
+  description: string
+  notes: string
+  faqCount: number
+  publishedFaqCount: number
+  childCount: number
+  created: string
+  updated: string
+}
+
+export interface ApiKbCategoryInput {
+  parentId?: string | null
+  ispublic: number
+  name: string
+  description: string
+  notes?: string
+}
+
+export interface ApiKbCannedResponse {
+  id: string
+  deptId: string
+  departmentName: string
+  isenabled: number
+  enabled: boolean
+  title: string
+  response: string
+  lang: string
+  notes: string
+  attachments: ApiKbAttachment[]
+  attachmentCount: number
+  created: string
+  updated: string
+}
+
+export interface ApiKbCannedInput {
+  deptId?: string | null
+  isenabled: number
+  title: string
+  response: string
+  lang?: string
+  notes?: string
+}
+
+export function getApiKbOptions() {
+  return request<ApiKbOptions>('/admin/kb/options', {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function listApiKbFaqs(params?: { q?: string; categoryId?: string; status?: string; topicId?: string }) {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.categoryId && params.categoryId !== 'all') qs.set('categoryId', params.categoryId)
+  if (params?.status && params.status !== 'all') qs.set('status', params.status)
+  if (params?.topicId && params.topicId !== 'all') qs.set('topicId', params.topicId)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return request<{ faqs: ApiKbFaq[] }>(`/admin/kb/faqs${suffix}`, {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function createApiKbFaq(input: ApiKbFaqInput) {
+  return request<{ faq: ApiKbFaq }>('/admin/kb/faqs', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiKbFaq(id: string, input: ApiKbFaqInput) {
+  return request<{ faq: ApiKbFaq }>(`/admin/kb/faqs/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiKbFaq(id: string) {
+  return request<{ deleted: true; id: string }>(`/admin/kb/faqs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function massActionApiKbFaqs(action: 'publish' | 'feature' | 'unpublish' | 'delete', ids: string[]) {
+  return request<{ updated?: number; deleted?: number; action: string }>('/admin/kb/faqs/mass-action', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function uploadApiKbFaqAttachments(faqId: string, files: File[]) {
+  const form = new FormData()
+  for (const file of files) form.append('files', file)
+  return request<{ attachments: ApiKbAttachment[] }>(`/admin/kb/faqs/${encodeURIComponent(faqId)}/attachments`, {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: form,
+  })
+}
+
+export function deleteApiKbFaqAttachment(faqId: string, attachmentId: string) {
+  return request<{ deleted: true; id: string }>(
+    `/admin/kb/faqs/${encodeURIComponent(faqId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      method: 'DELETE',
+      headers: currentSessionHeaders(),
+    },
+  )
+}
+
+export async function downloadApiKbFaqAttachment(faqId: string, attachmentId: string, filename: string) {
+  const res = await fetch(
+    `/api/v1/admin/kb/faqs/${encodeURIComponent(faqId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: currentSessionHeaders(),
+    },
+  )
+  if (!res.ok) throw new Error('Could not download attachment.')
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function listApiKbCategories(params?: { q?: string; visibility?: string }) {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.visibility && params.visibility !== 'all') qs.set('visibility', params.visibility)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return request<{ categories: ApiKbCategory[] }>(`/admin/kb/categories${suffix}`, {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function createApiKbCategory(input: ApiKbCategoryInput) {
+  return request<{ category: ApiKbCategory }>('/admin/kb/categories', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiKbCategory(id: string, input: ApiKbCategoryInput) {
+  return request<{ category: ApiKbCategory }>(`/admin/kb/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiKbCategory(id: string) {
+  return request<{ deleted: true; id: string }>(`/admin/kb/categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function massActionApiKbCategories(action: 'public' | 'feature' | 'private' | 'delete', ids: string[]) {
+  return request<{ updated?: number; deleted?: number; action: string }>('/admin/kb/categories/mass-action', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function listApiKbCanned(params?: { q?: string; deptId?: string; status?: string }) {
+  const qs = new URLSearchParams()
+  if (params?.q) qs.set('q', params.q)
+  if (params?.deptId && params.deptId !== 'all') qs.set('deptId', params.deptId)
+  if (params?.status && params.status !== 'all') qs.set('status', params.status)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return request<{ canned: ApiKbCannedResponse[] }>(`/admin/kb/canned${suffix}`, {
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function createApiKbCanned(input: ApiKbCannedInput) {
+  return request<{ canned: ApiKbCannedResponse }>('/admin/kb/canned', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateApiKbCanned(id: string, input: ApiKbCannedInput) {
+  return request<{ canned: ApiKbCannedResponse }>(`/admin/kb/canned/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteApiKbCanned(id: string) {
+  return request<{ deleted: true; id: string }>(`/admin/kb/canned/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: currentSessionHeaders(),
+  })
+}
+
+export function massActionApiKbCanned(action: 'enable' | 'disable' | 'delete', ids: string[]) {
+  return request<{ updated?: number; deleted?: number; action: string }>('/admin/kb/canned/mass-action', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  })
+}
+
+export function uploadApiKbCannedAttachments(cannedId: string, files: File[]) {
+  const form = new FormData()
+  for (const file of files) form.append('files', file)
+  return request<{ attachments: ApiKbAttachment[] }>(`/admin/kb/canned/${encodeURIComponent(cannedId)}/attachments`, {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: form,
+  })
+}
+
+export function deleteApiKbCannedAttachment(cannedId: string, attachmentId: string) {
+  return request<{ deleted: true; id: string }>(
+    `/admin/kb/canned/${encodeURIComponent(cannedId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      method: 'DELETE',
+      headers: currentSessionHeaders(),
+    },
+  )
+}
+
+export async function downloadApiKbCannedAttachment(cannedId: string, attachmentId: string, filename: string) {
+  const res = await fetch(
+    `/api/v1/admin/kb/canned/${encodeURIComponent(cannedId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: currentSessionHeaders(),
+    },
+  )
+  if (!res.ok) throw new Error('Could not download attachment.')
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

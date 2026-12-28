@@ -247,6 +247,16 @@ export const adminGroups: NavGroup[] = [
       { to: "/scp/admin/branches", label: "Branches", icon: GitBranch },
     ],
   },
+  {
+    id: "knowledgebase",
+    label: "Knowledgebase",
+    icon: BookOpen,
+    items: [
+      { to: "/scp/admin/kb/faqs", label: "FAQs", icon: BookOpen },
+      { to: "/scp/admin/kb/categories", label: "Categories", icon: FolderOpen },
+      { to: "/scp/admin/kb/canned", label: "Canned Responses", icon: MessageSquareText },
+    ],
+  },
 ];
 
 export const adminNavItems = adminGroups.flatMap((g) => g.items);
