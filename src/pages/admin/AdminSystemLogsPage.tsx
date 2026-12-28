@@ -92,6 +92,8 @@ const LOGGER_LABELS: Record<string, string> = {
   "api.request.error": "System error",
   "api.admin.action": "Admin action",
   "audit.admin.action": "Staff activity",
+  "audit.ticket.delete": "Ticket deleted",
+  "audit.task.delete": "Task deleted",
   "api.ticket": "Ticket",
   "api.task": "Task",
 };
@@ -179,6 +181,22 @@ function parseAuditBody(path: string, rawBody: any): any {
   if (/^\/?tickets$/.test(p) && typeof rawBody.ticket === "string") {
     try {
       const parsed = JSON.parse(rawBody.ticket);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      /* keep raw body */
+    }
+  }
+  if ((/^\/?tasks$/.test(p) || /^\/?tasks\/[^/]+$/.test(p)) && typeof rawBody.task === "string") {
+    try {
+      const parsed = JSON.parse(rawBody.task);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch {
+      /* keep raw body */
+    }
+  }
+  if (/tasks\/[^/]+\/messages$/.test(p) && typeof rawBody.message === "string") {
+    try {
+      const parsed = JSON.parse(rawBody.message);
       if (parsed && typeof parsed === "object") return parsed;
     } catch {
       /* keep raw body */
@@ -891,6 +909,11 @@ function actionFromMethodPath(
 
   // Task routes
   if (p.startsWith("tasks")) {
+    if (m === "GET" && /^tasks\/[^/]+$/.test(p) && p !== "tasks/options")
+      return {
+        what: "Viewed a task",
+        reason: "A staff member opened this task to view it (no edits made).",
+      };
     if (p.endsWith("/close"))
       return {
         what: "Closed a task",
@@ -901,32 +924,127 @@ function actionFromMethodPath(
         what: "Reopened a task",
         reason: "A staff member reopened a task.",
       };
-    if (p.endsWith("/messages"))
+    if (p.endsWith("/messages")) {
+      const isNote =
+        body?.internal === true ||
+        body?.kind === "note" ||
+        body?.type === "note" ||
+        body?.isNote === true;
       return {
-        what: "Posted a task update/note",
-        reason: "A staff member added a message or note to a task.",
+        what: isNote ? "Added an internal task note" : "Posted a task update",
+        reason: isNote
+          ? "A staff member added an internal note to a task."
+          : "A staff member posted an update on a task.",
       };
+    }
     if (p.endsWith("/collaborators"))
       return {
         what: "Updated task collaborators",
         reason: "A staff member changed collaborators on a task.",
       };
-    if (m === "POST")
+    if (m === "POST") {
+      if (assignment?.action === "claimed")
+        return {
+          what: "Created & claimed a task",
+          reason: "A staff member created a new task and claimed it.",
+        };
+      if (assignment?.action === "assigned")
+        return {
+          what: "Created & assigned a task",
+          reason: "A staff member created a new task and assigned it.",
+        };
       return {
         what: "Created a task",
         reason: "A staff member created a new task.",
       };
-    if (m === "PUT" || m === "PATCH")
+    }
+    if (m === "PUT" || m === "PATCH") {
+      if (body?.deptId || body?.departmentId)
+        return {
+          what: "Transferred a task",
+          reason: "A staff member transferred a task to another department.",
+        };
+      if (assignment?.action === "claimed")
+        return {
+          what: "Claimed a task",
+          reason: "A staff member claimed (self-assigned) a task.",
+        };
+      if (assignment?.action === "assigned")
+        return {
+          what: "Assigned a task",
+          reason: "A staff member assigned a task to an agent or team.",
+        };
+      if (assignment?.action === "released")
+        return {
+          what: "Released a task",
+          reason: "A staff member unassigned a task.",
+        };
+      if (body?.status === "closed")
+        return {
+          what: "Closed a task",
+          reason: "A staff member closed a task.",
+        };
+      if (body?.status === "open")
+        return {
+          what: "Reopened a task",
+          reason: "A staff member reopened a task.",
+        };
       return {
         what: "Updated a task",
         reason: "A staff member changed task details.",
       };
+    }
     if (m === "DELETE")
       return {
         what: "Deleted a task",
         reason: "A staff member deleted a task.",
       };
   }
+
+  // Canned responses
+  if (p.startsWith("canned-responses")) {
+    if (m === "POST")
+      return {
+        what: "Created a canned response",
+        reason: "A staff member created a new canned response.",
+      };
+    if (m === "PUT" || m === "PATCH")
+      return {
+        what: "Updated a canned response",
+        reason: "A staff member edited a canned response.",
+      };
+    if (m === "DELETE")
+      return {
+        what: "Deleted a canned response",
+        reason: "A staff member deleted a canned response.",
+      };
+  }
+
+  // Staff / Auth actions
+  if (m === "POST" && p === "staff/login")
+    return { what: "Signed in", reason: "A staff member signed in to the help desk." };
+  if (m === "POST" && (p === "staff/logout" || p === "auth/logout"))
+    return { what: "Signed out", reason: "A staff member signed out." };
+  if (m === "POST" && p === "auth/logout-all")
+    return {
+      what: "Signed out of all sessions",
+      reason: "A staff member revoked all active sessions.",
+    };
+  if (m === "DELETE" && /^auth\/sessions\/[^/]+$/.test(p))
+    return {
+      what: "Revoked a session",
+      reason: "A staff member revoked an active sign-in session.",
+    };
+  if (m === "PATCH" && p === "staff/profile")
+    return {
+      what: "Updated profile",
+      reason: "A staff member updated their profile information.",
+    };
+  if (m === "PATCH" && p === "staff/password")
+    return {
+      what: "Changed password",
+      reason: "A staff member changed their account password.",
+    };
 
   if (m === "GET")
     return {
@@ -966,6 +1084,25 @@ function friendlyTitle(log: ApiSystemLog, currentUserEmail = "") {
       ? (details.params as Record<string, any>)
       : {};
   const p = path.toLowerCase().replace(/^\/+/, "");
+
+  if (log.logger === "audit.task.delete") {
+    const actor = parseActorField(
+      details.deleted_by || details.staff || details.actor || "",
+    );
+    const who = formatPersonDisplay(actor.name, actor.email, currentUserEmail, {
+      capitalize: true,
+    });
+    const taskNum = String(details.task_number || details.task || "")
+      .replace(/^#/, "")
+      .trim();
+    const taskTitle = String(details.title || details.taskTitle || "").trim();
+    const target = taskTitle
+      ? `"${taskTitle}"`
+      : taskNum
+        ? `task #${taskNum}`
+        : "a task";
+    return who ? `${who} — Deleted ${target}` : `Deleted ${target}`;
+  }
 
   if (log.logger === "audit.ticket.delete" || details.deleted_by) {
     const actor = parseActorField(
@@ -1050,6 +1187,19 @@ function friendlyTitle(log: ApiSystemLog, currentUserEmail = "") {
       (details.ticketNumber as string) || (params.number as string) || "";
     const isQueuePath = /^tickets\/queues\//.test(p);
     const isTaskPath = /^tasks(\/|$)/.test(p);
+    const taskNum = isTaskPath
+      ? String(details.taskNumber || params.id || details.taskId || "")
+          .replace(/^#/, "")
+          .trim()
+      : "";
+    const taskTitle = isTaskPath
+      ? String(details.taskTitle || body?.title || "").trim()
+      : "";
+    const taskDisplay = taskTitle
+      ? `"${taskTitle}"`
+      : taskNum
+        ? `task #${taskNum}`
+        : "";
     const secondary =
       body?.secondaryNumber ||
       body?.mergeNumber ||
@@ -1100,14 +1250,45 @@ function friendlyTitle(log: ApiSystemLog, currentUserEmail = "") {
         { capitalize: false },
       );
       target = `ticket #${ticketNum} → ${assigneeDisplay}`;
-    } else if (ticketNum) {
+    } else if (ticketNum && !isTaskPath) {
       target = `ticket #${ticketNum}`;
+    } else if (
+      isTaskPath &&
+      taskDisplay &&
+      assignment?.action === "assigned" &&
+      (assignment.assignedTo || assignment.assignedToEmail)
+    ) {
+      const assigneeDisplay = formatPersonDisplay(
+        assignment.assignedTo,
+        assignment.assignedToEmail,
+        currentUserEmail,
+        { capitalize: false },
+      );
+      target = `${taskDisplay} → ${assigneeDisplay}`;
+    } else if (isTaskPath && taskDisplay) {
+      target = taskDisplay;
     } else if (params.id && isTaskPath) {
       target = `task #${params.id}`;
     } else if (params.id && /^tickets\//.test(p)) {
       target = `ticket #${params.id}`;
-    } else if (body && typeof body === "object" && body.name) {
-      target = String(body.name);
+    } else if (body && typeof body === "object" && (body.name || body.title)) {
+      target = String(body.name || body.title);
+    } else if (
+      p.includes("admin/system-settings") ||
+      p.includes("admin/ticket-settings") ||
+      p.includes("admin/company") ||
+      p === "app-state"
+    ) {
+      const diffFields =
+        details.diff && typeof details.diff === "object" && (details.diff as any).fieldsChanged
+          ? Object.keys((details.diff as any).fieldsChanged)
+          : [];
+      const keys = diffFields.length ? diffFields : collectChangedSettingKeys(body);
+      if (keys.length > 0 && keys.length <= 3) {
+        target = keys.map(formatSettingKeyLabel).join(", ");
+      } else if (keys.length > 3) {
+        target = `${keys.slice(0, 2).map(formatSettingKeyLabel).join(", ")} +${keys.length - 2} more`;
+      }
     }
     const who = formatPersonDisplay(actor.name, actor.email, currentUserEmail, {
       capitalize: true,
@@ -1154,6 +1335,155 @@ function summarizeTicketChanges(body: any): string {
   return changes.length ? `Changes: ${changes.join(", ")}.` : "";
 }
 
+const SETTING_KEY_LABELS: Record<string, string> = {
+  isactive: "Active",
+  isActive: "Active",
+  ispublic: "Public",
+  isPublic: "Public",
+  isadmin: "Admin",
+  issuperadmin: "Super Admin",
+  deptId: "Department",
+  dept_id: "Department",
+  departmentId: "Department",
+  slaId: "SLA plan",
+  sla_id: "SLA plan",
+  topicId: "Help topic",
+  topic_id: "Help topic",
+  scheduleId: "Schedule",
+  schedule_id: "Schedule",
+  roleId: "Role",
+  role_id: "Role",
+  staffId: "Staff",
+  teamId: "Team",
+  log_level: "Log level",
+  log_graceperiod: "Log retention (months)",
+  max_page_size: "Max page size",
+  helpdesk_title: "Helpdesk title",
+  helpdesk_url: "Helpdesk URL",
+  default_email: "Default email",
+  assigned_only: "Assigned tickets only",
+  assignedOnly: "Assigned tickets only",
+};
+
+function formatSettingKeyLabel(key: string): string {
+  if (SETTING_KEY_LABELS[key]) return SETTING_KEY_LABELS[key];
+  const spaced = key
+    .replace(/_/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .trim()
+    .toLowerCase();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : key;
+}
+
+function collectChangedSettingKeys(rawBody: any): string[] {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) return [];
+  const entries = Object.entries(rawBody).filter(([, v]) => v !== undefined);
+  if (
+    entries.length === 1 &&
+    entries[0][1] &&
+    typeof entries[0][1] === "object" &&
+    !Array.isArray(entries[0][1]) &&
+    ["settings", "config", "company", "data", "payload"].includes(entries[0][0].toLowerCase())
+  ) {
+    return Object.keys(entries[0][1] as Record<string, unknown>);
+  }
+  return entries.map(([k]) => k);
+}
+
+function formatSettingValue(key: string, val: unknown): string {
+  if (val === "[REDACTED]") return "[REDACTED]";
+  if (val === null || val === undefined || val === "") return "cleared";
+  if (typeof val === "boolean") return val ? "Enabled" : "Disabled";
+  const lowerKey = key.toLowerCase();
+  if (lowerKey === "permissions") {
+    if (Array.isArray(val)) {
+      const items = val.map((item) => String(item)).filter(Boolean);
+      if (!items.length) return "none";
+      const shown = items.slice(0, 8).join(", ");
+      return items.length > 8 ? `${shown} (+${items.length - 8} more)` : shown;
+    }
+    if (typeof val === "object") {
+      const enabled = Object.entries(val as Record<string, unknown>)
+        .filter(([, on]) => Boolean(on))
+        .map(([perm]) => perm);
+      if (!enabled.length) return "none";
+      const shown = enabled.slice(0, 8).join(", ");
+      return enabled.length > 8 ? `${shown} (+${enabled.length - 8} more)` : shown;
+    }
+  }
+  if (Array.isArray(val)) {
+    if (!val.length) return "none";
+    const labels = val.slice(0, 5).map((item) => {
+      if (item && typeof item === "object") {
+        const obj = item as Record<string, unknown>;
+        return String(obj.name || obj.title || obj.email || obj.label || obj.id || "[item]");
+      }
+      return String(item);
+    });
+    return val.length > 5 ? `${labels.join(", ")} (+${val.length - 5} more)` : labels.join(", ");
+  }
+  if (typeof val === "object") {
+    const sub = Object.entries(val as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined && v !== null && v !== "")
+      .slice(0, 4)
+      .map(([k, v]) => `${formatSettingKeyLabel(k)}: ${humanValue(v)}`);
+    return sub.length ? `{ ${sub.join(", ")} }` : "{ }";
+  }
+  const text = String(val);
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+}
+
+function formatDiffSummary(diff: any): string {
+  if (!diff || typeof diff !== "object") return "";
+  const parts: string[] = [];
+  if (Array.isArray(diff.permissionsAdded) && diff.permissionsAdded.length) {
+    parts.push(`Added permissions: ${diff.permissionsAdded.join(", ")}.`);
+  }
+  if (Array.isArray(diff.permissionsRemoved) && diff.permissionsRemoved.length) {
+    parts.push(`Removed permissions: ${diff.permissionsRemoved.join(", ")}.`);
+  }
+  if (diff.fieldsChanged && typeof diff.fieldsChanged === "object") {
+    const entries = Object.entries(diff.fieldsChanged as Record<string, { from?: unknown; to?: unknown }>);
+    if (entries.length) {
+      const formatted = entries.slice(0, 10).map(([key, change]) => {
+        const fromVal = change?.from === undefined || change?.from === "" ? "empty" : String(change.from);
+        const toVal = change?.to === undefined || change?.to === "" ? "cleared" : String(change.to);
+        const fromShort = fromVal.length > 50 ? `${fromVal.slice(0, 50)}…` : fromVal;
+        const toShort = toVal.length > 50 ? `${toVal.slice(0, 50)}…` : toVal;
+        return `${formatSettingKeyLabel(key)}: ${fromShort} → ${toShort}`;
+      });
+      const extra = entries.length > 10 ? ` (+${entries.length - 10} more)` : "";
+      parts.push(`Changed: ${formatted.join(", ")}${extra}.`);
+    }
+  }
+  return parts.length ? parts.join(" ") : "No fields changed since the previous version.";
+}
+
+function summarizeBodyChanges(rawBody: any): string {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) return "";
+  let obj = rawBody as Record<string, unknown>;
+  const topEntries = Object.entries(obj).filter(([, v]) => v !== undefined);
+  if (
+    topEntries.length === 1 &&
+    topEntries[0][1] &&
+    typeof topEntries[0][1] === "object" &&
+    !Array.isArray(topEntries[0][1]) &&
+    ["settings", "config", "company", "data", "payload", "role", "agent", "department", "team"].includes(
+      topEntries[0][0].toLowerCase(),
+    )
+  ) {
+    obj = topEntries[0][1] as Record<string, unknown>;
+  }
+  const parts: string[] = [];
+  const entries = Object.entries(obj).filter(([, v]) => v !== undefined);
+  for (const [key, val] of entries.slice(0, 10)) {
+    parts.push(`${formatSettingKeyLabel(key)} → ${formatSettingValue(key, val)}`);
+  }
+  if (!parts.length) return "";
+  const extra = entries.length > 10 ? ` (+${entries.length - 10} more)` : "";
+  return `Changes: ${parts.join(", ")}${extra}.`;
+}
+
 function ticketActivityKind(
   log: ApiSystemLog,
 ):
@@ -1182,12 +1512,14 @@ function ticketActivityKind(
     log.logger === "api.security.rate_limit" ||
     p.includes("/login") ||
     p.includes("/logout") ||
-    p.includes("/password")
+    p.includes("/password") ||
+    p.startsWith("auth/")
   ) {
     return "auth";
   }
   if (
     (m === "GET" && /^tickets\/[^/]+(\/staff)?$/.test(p)) ||
+    (m === "GET" && /^tasks\/[^/]+$/.test(p) && p !== "tasks/options") ||
     (m === "POST" && /^tickets\/[^/]+\/lock$/.test(p))
   ) {
     return "view";
@@ -1208,6 +1540,18 @@ function ticketActivityKind(
       return "staff";
     }
   }
+  if ((m === "PATCH" || m === "PUT") && /^tasks\/[^/]+$/.test(p)) {
+    if ("overdue" in body) return "overdue";
+    if (body.department || body.deptId || body.departmentId) return "transfer";
+    if (
+      details.assignmentAction ||
+      "assigneeId" in body ||
+      "staffId" in body ||
+      "teamId" in body
+    ) {
+      return "staff";
+    }
+  }
   if (p.startsWith("admin/agents")) return "staff";
   if (
     ((m === "PATCH" || m === "PUT") &&
@@ -1216,7 +1560,11 @@ function ticketActivityKind(
       )) ||
     (m === "POST" &&
       /^tickets\/[^/]+\/(replies?|notes?|merge|unmerge|ban-email)$/.test(p)) ||
-    (m === "DELETE" && /^tickets\/[^/]+$/.test(p))
+    (m === "DELETE" && /^tickets\/[^/]+$/.test(p)) ||
+    ((m === "PATCH" || m === "PUT") &&
+      /^tasks\/[^/]+(\/collaborators)?$/.test(p)) ||
+    (m === "POST" && /^tasks\/[^/]+\/(close|reopen|messages)$/.test(p)) ||
+    (m === "DELETE" && /^tasks\/[^/]+$/.test(p))
   ) {
     return "edit";
   }
@@ -1248,6 +1596,34 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = "") {
       ? `ticket #${ticketNum} ("${ticketSubject}")`
       : `ticket #${ticketNum}`
     : "a ticket";
+  const taskNum = String(
+    details.taskNumber || details.task_number || "",
+  )
+    .replace(/^#/, "")
+    .trim();
+  const taskTitle =
+    typeof details.taskTitle === "string"
+      ? details.taskTitle.trim()
+      : typeof details.title === "string"
+        ? details.title.trim()
+        : "";
+  const taskFallback = taskNum || (params.id ? String(params.id) : "");
+  const taskLabel = taskFallback
+    ? taskTitle
+      ? `task #${taskFallback} ("${taskTitle}")`
+      : `task #${taskFallback}`
+    : "a task";
+
+  if (log.logger === "audit.task.delete") {
+    const actor = parseActorField(
+      details.deleted_by || details.staff || details.actor || "",
+    );
+    const actorSubject =
+      formatPersonDisplay(actor.name, actor.email, currentUserEmail, {
+        capitalize: true,
+      }) || "A staff member";
+    return `${actorSubject} deleted ${taskLabel}.`;
+  }
 
   if (log.logger === "audit.ticket.delete" || details.deleted_by) {
     const actor = parseActorField(
@@ -1476,7 +1852,96 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = "") {
       return `${actorSubject} opened the "${params.id || "ticket"}" queue/list to view tickets.`;
     if (m === "DELETE" && /^tickets\/[^/]+$/.test(p))
       return `${actorSubject} deleted ${ticketLabel}.`;
-    return a.reason;
+
+    if (m === "GET" && /^tasks\/[^/]+$/.test(p) && p !== "tasks/options")
+      return `${actorSubject} viewed ${taskLabel} (no edits made by this action). Any edits appear as separate entries.`;
+    if (m === "POST" && p === "tasks") {
+      if (assignment?.action === "claimed")
+        return `${actorSubject} created and claimed (self-assigned) ${taskLabel}.`;
+      if (assignment?.action === "assigned") {
+        const assigneeDisplay =
+          formatPersonDisplay(
+            assignment.assignedTo,
+            assignment.assignedToEmail,
+            currentUserEmail,
+            { capitalize: false },
+          ) || "an agent";
+        return `${actorSubject} created ${taskLabel} and assigned it to ${assigneeDisplay}.`;
+      }
+      return `${actorSubject} created ${taskLabel}.`;
+    }
+    if (m === "POST" && /^tasks\/[^/]+\/close$/.test(p))
+      return `${actorSubject} closed ${taskLabel}.`;
+    if (m === "POST" && /^tasks\/[^/]+\/reopen$/.test(p))
+      return `${actorSubject} reopened ${taskLabel}.`;
+    if (m === "POST" && /^tasks\/[^/]+\/messages$/.test(p)) {
+      const isNote =
+        body?.internal === true ||
+        body?.kind === "note" ||
+        body?.type === "note" ||
+        body?.isNote === true;
+      return isNote
+        ? `${actorSubject} added an internal note to ${taskLabel}.`
+        : `${actorSubject} posted an update on ${taskLabel}.`;
+    }
+    if (m === "PUT" && /^tasks\/[^/]+\/collaborators$/.test(p))
+      return `${actorSubject} updated collaborators on ${taskLabel}.`;
+    if ((m === "PATCH" || m === "PUT") && /^tasks\/[^/]+$/.test(p)) {
+      const changeText = summarizeTicketChanges(body);
+      if (body?.deptId || body?.departmentId)
+        return changeText
+          ? `${actorSubject} transferred ${taskLabel} to another department. ${changeText}`
+          : `${actorSubject} transferred ${taskLabel} to another department.`;
+      if (assignment?.action === "claimed")
+        return `${actorSubject} claimed (self-assigned) ${taskLabel}.`;
+      if (assignment?.action === "assigned") {
+        const assigneeDisplay =
+          formatPersonDisplay(
+            assignment.assignedTo,
+            assignment.assignedToEmail,
+            currentUserEmail,
+            { capitalize: false },
+          ) || "an agent";
+        return `${actorSubject} assigned ${taskLabel} to ${assigneeDisplay}.`;
+      }
+      if (assignment?.action === "released")
+        return `${actorSubject} released (unassigned) ${taskLabel}.`;
+      return changeText
+        ? `${actorSubject} edited details of ${taskLabel}. ${changeText}`
+        : `${actorSubject} edited details of ${taskLabel}.`;
+    }
+    if (m === "DELETE" && /^tasks\/[^/]+$/.test(p))
+      return `${actorSubject} deleted ${taskLabel}.`;
+
+    const whatLower = a.what
+      ? a.what.charAt(0).toLowerCase() + a.what.slice(1)
+      : "performed an action";
+    const targetName =
+      body && typeof body === "object"
+        ? String(
+            body.name ||
+              body.title ||
+              body.question ||
+              body.email ||
+              body.subject ||
+              "",
+          ).trim()
+        : "";
+    const targetHint = targetName
+      ? `"${targetName}"`
+      : params.id
+        ? `#${params.id}`
+        : "";
+    const changeSummary =
+      m === "GET" || m === "DELETE"
+        ? ""
+        : details.diff && typeof details.diff === "object"
+          ? formatDiffSummary(details.diff)
+          : summarizeBodyChanges(body);
+    const baseSentence = targetHint
+      ? `${actorSubject} ${whatLower} (${targetHint}).`
+      : `${actorSubject} ${whatLower}.`;
+    return changeSummary ? `${baseSentence} ${changeSummary}` : baseSentence;
   }
   if (msg) return msg;
   return "The system recorded this activity for transparency.";
@@ -1496,6 +1961,9 @@ function describeDetails(details: Record<string, unknown>) {
     "referralTarget",
     "ticketNumber",
     "ticketSubject",
+    "taskNumber",
+    "taskTitle",
+    "taskId",
     "reason",
     "message",
     "scope",
@@ -1543,6 +2011,9 @@ function labelForKey(key: string) {
     referralTarget: "Referred to",
     ticketNumber: "Ticket number",
     ticketSubject: "Ticket subject",
+    taskNumber: "Task number",
+    taskTitle: "Task title",
+    taskId: "Task ID",
     scope: "Account type",
     locked: "Temporarily locked",
     maxAttempts: "Max attempts allowed",

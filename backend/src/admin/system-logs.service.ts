@@ -16,6 +16,8 @@ function isHiddenQueueViewLog(row: { logger?: string | null; title?: string | nu
   if (/"method"\s*:\s*"POST"/i.test(log) && /"path"\s*:\s*"\/?tickets\/(advanced-)?search\/?"/i.test(log)) return true;
   // Auto-unlock on leaving a ticket page is neither a view nor an edit.
   if (/"method"\s*:\s*"DELETE"/i.test(log) && /"path"\s*:\s*"\/?tickets\/[^"]+\/lock\/?"/i.test(log)) return true;
+  // Successful sign-ins and sign-outs are not logged; only failed login attempts are kept.
+  if (/"method"\s*:\s*"POST"/i.test(log) && /"path"\s*:\s*"\/?(staff\/login|staff\/logout|auth\/logout(-all)?)\/?"/i.test(log)) return true;
   return false;
 }
 
@@ -71,6 +73,7 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
 
   const isViewed =
     (m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) ||
+    (m === 'GET' && /^tasks\/[^/]+$/.test(p) && p !== 'tasks/options') ||
     (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) ||
     (m === 'GET' && logger === 'audit.admin.action');
 
@@ -85,12 +88,18 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
       ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+(\/(branch|collaborators|assign|messages\/[^/]+))?$/.test(p)) ||
       (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?|merge|unmerge|link|unlink|refer|ban-email)$/.test(p)) ||
       (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) ||
+      (m === 'POST' && /^tasks\/[^/]+\/(close|reopen|messages)$/.test(p)) ||
+      (m === 'DELETE' && /^tasks\/[^/]+$/.test(p)) ||
       m === 'PUT' ||
       m === 'PATCH'
     );
   }
   if (filter === 'transfer') {
-    return (m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p) && (has('department') || has('deptId'));
+    return (
+      (m === 'PATCH' || m === 'PUT') &&
+      ((/^tickets\/[^/]+$/.test(p) && (has('department') || has('deptId'))) ||
+        (/^tasks\/[^/]+$/.test(p) && (has('department') || has('deptId') || has('departmentId'))))
+    );
   }
   if (filter === 'refer') {
     return m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p);
@@ -104,8 +113,8 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
   if (filter === 'overdue') {
     return (
       ((m === 'PATCH' || m === 'PUT') &&
-        /^tickets\/[^/]+$/.test(p) &&
-        (hasKey('overdue') || has('dueAt') || has('duedate') || has('slaId'))) ||
+        ((/^tickets\/[^/]+$/.test(p) && (hasKey('overdue') || has('dueAt') || has('duedate') || has('slaId'))) ||
+          (/^tasks\/[^/]+$/.test(p) && (hasKey('overdue') || has('dueAt') || has('duedate'))))) ||
       /overdue/i.test(title)
     );
   }
@@ -113,8 +122,9 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
     return (
       Boolean(details.assignmentAction) ||
       ((m === 'PATCH' || m === 'PUT') &&
-        /^tickets\/[^/]+$/.test(p) &&
-        (hasKey('assigneeEmail') || hasKey('assignee') || hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))) ||
+        ((/^tickets\/[^/]+$/.test(p) &&
+          (hasKey('assigneeEmail') || hasKey('assignee') || hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))) ||
+          (/^tasks\/[^/]+$/.test(p) && (hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))))) ||
       /^tickets\/[^/]+\/assign$/.test(p) ||
       p.startsWith('admin/agents')
     );
@@ -122,20 +132,29 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
   if (filter === 'reply') {
     return (
       (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?)$/.test(p)) ||
-      ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p))
+      ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p)) ||
+      (m === 'POST' && /^tasks\/[^/]+\/messages$/.test(p))
     );
   }
   if (filter === 'status') {
-    return (m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p) && (has('status') || has('statusId'));
+    return (
+      ((m === 'PATCH' || m === 'PUT') &&
+        ((/^tickets\/[^/]+$/.test(p) && (has('status') || has('statusId'))) ||
+          (/^tasks\/[^/]+$/.test(p) && has('status')))) ||
+      (m === 'POST' && /^tasks\/[^/]+\/(close|reopen)$/.test(p))
+    );
   }
   if (filter === 'created') {
     return (
       m === 'POST' &&
-      (p === 'tickets' || p === 'tasks' || (p.startsWith('admin/') && !p.includes('mass-action') && !p.includes('mail-test')))
+      (p === 'tickets' ||
+        p === 'tasks' ||
+        p === 'canned-responses' ||
+        (p.startsWith('admin/') && !p.includes('mass-action') && !p.includes('mail-test')))
     );
   }
   if (filter === 'deleted') {
-    return logger === 'audit.ticket.delete' || m === 'DELETE';
+    return logger === 'audit.ticket.delete' || logger === 'audit.task.delete' || m === 'DELETE';
   }
   if (filter === 'auth') {
     return (
@@ -143,11 +162,12 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
       logger === 'api.security.rate_limit' ||
       p.includes('/login') ||
       p.includes('/logout') ||
-      p.includes('/password')
+      p.includes('/password') ||
+      p.startsWith('auth/')
     );
   }
   if (filter === 'admin') {
-    return p.startsWith('admin/') || p.startsWith('app-state');
+    return p.startsWith('admin/') || p.startsWith('app-state') || p.startsWith('canned-responses');
   }
   return true;
 }
@@ -463,6 +483,9 @@ export class SystemLogsService {
     }
 
     return rows.filter((row) => {
+      if (row.logger === 'api.auth.login' || row.logger === 'api.security.rate_limit') {
+        return false;
+      }
       const staffId = this.resolveLogStaffId(row, staffByEmailOrUsername);
       if (staffId === null || !allowed.has(staffId)) return false;
       return true;
@@ -478,6 +501,9 @@ export class SystemLogsService {
     }
     const scope = await this.resolveLogScope(token);
     if (scope.mode !== 'all') {
+      if (row.logger === 'api.auth.login' || row.logger === 'api.security.rate_limit') {
+        throw new NotFoundException(`System log entry #${id} not found.`);
+      }
       const allStaff = await this.prisma.staff.findMany();
       const staffByEmailOrUsername = new Map<string, any>();
       for (const staff of allStaff) {

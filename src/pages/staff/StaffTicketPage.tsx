@@ -11,7 +11,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { PriorityBadge, StatusBadge } from "../../components/Badges";
 import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
-import { Button } from "../../components/ui/button";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
@@ -1359,7 +1358,9 @@ export function StaffTicketPage() {
         >
           Ban email
         </button>
-        <Button variant="ghost" size="icon"
+        <Button
+          variant="ghost"
+          size="icon"
           type="button"
           title="Delete ticket"
           aria-label="Delete ticket"
@@ -2359,7 +2360,8 @@ export function StaffTicketPage() {
               </Link>
             ) : null}
           </section>
-          {db.settings.tasksEnabled && (can("task.create", current) || linkedTasks.length > 0) ? (
+          {db.settings.tasksEnabled &&
+          (can("task.create", current) || linkedTasks.length > 0) ? (
             <section className="rounded-2xl border border-line bg-surface p-4 text-sm">
               <h2 className="font-semibold">Tasks</h2>
               <ul className="mt-2 space-y-1">
