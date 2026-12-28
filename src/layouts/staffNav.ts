@@ -177,7 +177,6 @@ export const adminGroups: NavGroup[] = [
     items: [
       { to: "/scp/tickets", label: "Tickets", icon: Ticket },
       { to: "/scp/tasks", label: "Tasks", icon: ListChecks },
-      { to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText },
     ],
   },
   {
@@ -253,7 +252,7 @@ export const adminGroups: NavGroup[] = [
     items: [
       { to: "/scp/admin/kb/faqs", label: "FAQs", icon: BookOpen },
       { to: "/scp/admin/kb/categories", label: "Categories", icon: FolderOpen },
-      { to: "/scp/admin/kb/canned", label: "Canned Responses", icon: MessageSquareText },
+      { to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText },
     ],
   },
 ];
