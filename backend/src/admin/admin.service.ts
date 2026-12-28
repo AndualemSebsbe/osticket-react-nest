@@ -440,26 +440,101 @@ export class AdminService {
     return state;
   }
 
+  private static readonly CORE_PUBLIC_KEYS = [
+    'isonline',
+    'offline_page_id',
+    'landing_page_id',
+    'thank-you_page_id',
+    'helpdesk_title',
+    'helpdesk_url',
+    'default_dept_id',
+    'autolock_minutes',
+    'max_page_size',
+    'enable_avatars',
+    'enable_richtext',
+    'embedded_domain_whitelist',
+    'default_locale',
+    'default_timezone',
+    'date_formats',
+    'time_format',
+    'date_format',
+    'datetime_format',
+    'daydatetime_format',
+    'system_language',
+    'secondary_langs',
+    'max_file_size',
+    'files_req_auth',
+    'client_registration',
+    'client_logo_id',
+    'staff_logo_id',
+    'staff_backdrop_id',
+  ];
+
+  private applyCoreSettings(settings: Record<string, any>, coreRows: any[]) {
+    const boolVal = (raw: unknown, fallback: boolean) => {
+      if (raw === undefined || raw === null || raw === '') return fallback;
+      return ['1', 'on', 'true', 'yes', 'enabled'].includes(String(raw).trim().toLowerCase());
+    };
+    const byKey = new Map<string, string>((coreRows as any[]).map((row) => [String(row.key), String(row.value ?? '')]));
+    if (byKey.has('isonline')) settings.helpdeskOffline = !boolVal(byKey.get('isonline'), true);
+    if (byKey.has('offline_page_id')) settings.offlinePageId = byKey.get('offline_page_id') || '0';
+    if (byKey.has('landing_page_id')) settings.landingPageId = byKey.get('landing_page_id') || '0';
+    if (byKey.has('thank-you_page_id')) settings.thankYouPageId = byKey.get('thank-you_page_id') || '0';
+    if (byKey.get('helpdesk_title')) settings.helpdeskName = byKey.get('helpdesk_title');
+    if (byKey.get('helpdesk_url')) settings.helpdeskUrl = byKey.get('helpdesk_url');
+    if (byKey.get('default_dept_id')) settings.defaultDeptId = byKey.get('default_dept_id');
+    if (byKey.has('autolock_minutes')) settings.autolock = Number(byKey.get('autolock_minutes') || 0) > 0;
+    if (byKey.has('max_page_size')) settings.maxPageSize = Number(byKey.get('max_page_size')) || 25;
+    if (byKey.has('enable_avatars')) settings.showAvatars = boolVal(byKey.get('enable_avatars'), true);
+    if (byKey.has('enable_richtext')) settings.enableRichText = boolVal(byKey.get('enable_richtext'), true);
+    if (byKey.has('embedded_domain_whitelist')) settings.embeddedDomainWhitelist = byKey.get('embedded_domain_whitelist') || '';
+    if (byKey.has('default_locale')) settings.defaultLocale = byKey.get('default_locale') || '';
+    if (byKey.get('default_timezone')) settings.timezone = byKey.get('default_timezone');
+    if (byKey.has('date_formats')) settings.dateFormats = byKey.get('date_formats') || '';
+    if (byKey.get('time_format')) settings.timeFormat = byKey.get('time_format');
+    if (byKey.get('date_format')) settings.dateFormat = byKey.get('date_format');
+    if (byKey.get('datetime_format')) settings.datetimeFormat = byKey.get('datetime_format');
+    if (byKey.get('daydatetime_format')) settings.daydatetimeFormat = byKey.get('daydatetime_format');
+    if (byKey.get('system_language')) settings.language = byKey.get('system_language');
+    if (byKey.has('secondary_langs')) {
+      settings.secondaryLanguages = String(byKey.get('secondary_langs') || '').split(',').map((s) => s.trim()).filter(Boolean);
+    }
+    if (byKey.has('max_file_size')) settings.maxFileSize = Number(byKey.get('max_file_size')) || 1048576;
+    if (byKey.has('files_req_auth')) settings.filesRequireAuth = boolVal(byKey.get('files_req_auth'), true);
+    if (byKey.get('client_registration')) settings.registrationMode = byKey.get('client_registration');
+    if (byKey.has('client_logo_id')) settings.clientLogoId = byKey.get('client_logo_id') || '0';
+    if (byKey.has('staff_logo_id')) settings.staffLogoId = byKey.get('staff_logo_id') || '0';
+    if (byKey.has('staff_backdrop_id')) settings.staffBackdropId = byKey.get('staff_backdrop_id') || '0';
+  }
+
+  private mergePages(statePages: any, contentPages: any[]) {
+    const dbViews = this.pageViews(contentPages);
+    if (!Array.isArray(statePages) || !statePages.length) return dbViews;
+    const stateViews = this.pageViews(statePages);
+    const seenIds = new Set(stateViews.map((p: any) => String(p.id)));
+    const merged = [...stateViews];
+    for (const p of dbViews) {
+      if (!seenIds.has(String(p.id))) merged.push(p);
+    }
+    return merged;
+  }
+
   async publicState() {
     const [faqs, categories, pages, state, coreRows] = await Promise.all([
       this.prisma.faq.findMany({ where: { ispublished: 1 }, orderBy: { question: 'asc' } }),
       this.prisma.faqCategory.findMany({ where: { ispublic: 1 }, orderBy: { name: 'asc' } }),
       this.prisma.content.findMany({ where: { isactive: 1 }, orderBy: { name: 'asc' } }),
       this.savedState(),
-      this.prisma.config.findMany({ where: { namespace: 'core', key: { in: ['client_logo_id', 'staff_logo_id', 'staff_backdrop_id'] } } }).catch(() => []),
+      this.prisma.config.findMany({ where: { namespace: 'core', key: { in: AdminService.CORE_PUBLIC_KEYS } } }).catch(() => []),
     ]);
     if (!state.settings) state.settings = {};
-    for (const row of (coreRows as any[])) {
-      if (row.key === 'client_logo_id') state.settings.clientLogoId = String(row.value || '0');
-      if (row.key === 'staff_logo_id') state.settings.staffLogoId = String(row.value || '0');
-      if (row.key === 'staff_backdrop_id') state.settings.staffBackdropId = String(row.value || '0');
-    }
+    this.applyCoreSettings(state.settings, coreRows);
     const { canned: _ignoredCanned, ...publicSafeState } = state;
     return {
       ...publicSafeState,
       faqs: this.faqViews(faqs),
       categories: this.categoryViews(categories),
-      pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages).filter(page => page.active),
+      pages: this.mergePages(state.pages, pages).filter((page: any) => page.active),
     };
   }
 
@@ -469,20 +544,16 @@ export class AdminService {
       this.prisma.faqCategory.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.content.findMany({ orderBy: [{ type: 'asc' }, { name: 'asc' }] }),
       this.savedState(),
-      this.prisma.config.findMany({ where: { namespace: 'core', key: { in: ['client_logo_id', 'staff_logo_id', 'staff_backdrop_id'] } } }).catch(() => []),
+      this.prisma.config.findMany({ where: { namespace: 'core', key: { in: AdminService.CORE_PUBLIC_KEYS } } }).catch(() => []),
     ]);
     if (!state.settings) state.settings = {};
-    for (const row of (coreRows as any[])) {
-      if (row.key === 'client_logo_id') state.settings.clientLogoId = String(row.value || '0');
-      if (row.key === 'staff_logo_id') state.settings.staffLogoId = String(row.value || '0');
-      if (row.key === 'staff_backdrop_id') state.settings.staffBackdropId = String(row.value || '0');
-    }
+    this.applyCoreSettings(state.settings, coreRows);
     const { canned: _ignoredCanned, ...appSafeState } = state;
     return {
       ...appSafeState,
       faqs: state.faqs ?? this.faqViews(faqs),
       categories: this.categoryViews(categories),
-      pages: this.pageViews(Array.isArray(state.pages) ? state.pages : pages),
+      pages: this.mergePages(state.pages, pages),
     };
   }
 

@@ -87,12 +87,14 @@ export function LoginPage() {
         >
           Sign in
         </Button>
-        <p className="mt-4 text-center text-sm text-ink-600">
-          Not yet registered?{" "}
-          <Link to="/register" className="font-medium text-brand-600">
-            Create an account
-          </Link>
-        </p>
+        {(db.settings.registrationMode || "public") === "public" ? (
+          <p className="mt-4 text-center text-sm text-ink-600">
+            Not yet registered?{" "}
+            <Link to="/register" className="font-medium text-brand-600">
+              Create an account
+            </Link>
+          </p>
+        ) : null}
         <p className="text-center text-sm text-ink-600">
           <Link to="/forgot" className="text-brand-600">
             Forgot password?

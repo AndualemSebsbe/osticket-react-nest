@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useDb } from '../hooks/useDb'
 import { listApiBranches } from '../lib/api'
 
 import { inputClass } from "../components/ui"
@@ -9,6 +10,8 @@ import { Button } from '../components/ui/button'
 
 export function RegisterPage() {
   const { register } = useAuth()
+  const db = useDb()
+  const registrationMode = db.settings.registrationMode || 'public'
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
@@ -55,7 +58,19 @@ export function RegisterPage() {
   return (
     <div className="mx-auto max-w-md">
       <h1 className="text-2xl font-semibold">Create an account</h1>
-      {submitted ? (
+      {registrationMode !== 'public' ? (
+        <div className="mt-6 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          <h2 className="font-semibold">
+            {registrationMode === 'disabled' ? 'Registration is disabled' : 'Registration is private'}
+          </h2>
+          <p>
+            {registrationMode === 'disabled'
+              ? 'New client registrations are currently disabled by the administrator.'
+              : 'Only agents or administrators can create new client accounts.'}
+          </p>
+          <Link to="/login" className="inline-flex font-semibold text-brand-700">Return to sign in</Link>
+        </div>
+      ) : submitted ? (
         <div className="mt-6 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">
           <h2 className="font-semibold">Account submitted for review</h2>
           <p>An administrator must verify your account before you can sign in. You can return to sign in after approval.</p>

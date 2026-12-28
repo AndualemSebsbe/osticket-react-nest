@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../components/Badges'
 import { inputClass } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
-import { formatDate, relativeTime } from '../lib/format'
+import { formatDate, relativeTime, stripHtml } from '../lib/format'
 import { apiCheckMyTicketStatus, type ApiPersistedTicket, type ApiPersistedMessage } from '../lib/api'
 import { getDb } from '../lib/store'
 import { Button } from '../components/ui/button'
@@ -198,7 +198,7 @@ export function CheckStatusPage() {
               {lastReply ? (
                 <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-700 p-3">
                   <p className="text-xs font-medium text-ink-500 dark:text-slate-400 mb-1">Latest agent reply</p>
-                  <p className="text-sm text-ink-700 dark:text-slate-200 line-clamp-3">{lastReply.body.replace(/<[^>]+>/g, '').trim()}</p>
+                  <p className="text-sm text-ink-700 dark:text-slate-200 line-clamp-3">{stripHtml(lastReply.body)}</p>
                 </div>
               ) : null}
             </section>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from './ui/button'
+import { useDb } from '../hooks/useDb'
 import {
   AlignCenter,
   AlignLeft,
@@ -44,6 +45,8 @@ export function RichTextEditor({
   minHeight = 'min-h-[180px]',
   id,
 }: RichTextEditorProps) {
+  const db = useDb()
+  const richTextEnabled = db.settings.enableRichText !== false
   const editorRef = useRef<HTMLDivElement>(null)
   const [isHtmlMode, setIsHtmlMode] = useState(false)
   const [htmlSource, setHtmlSource] = useState(value || '')
@@ -54,6 +57,7 @@ export function RichTextEditor({
   const [imageUrl, setImageUrl] = useState('')
   const [showVideoModal, setShowVideoModal] = useState(false)
   const [videoUrl, setVideoUrl] = useState('')
+  const [videoError, setVideoError] = useState('')
   const [isEmpty, setIsEmpty] = useState(!value || value === '<p><br></p>' || value === '<br>')
   const [activeFormats, setActiveFormats] = useState({
     bold: false,
@@ -271,32 +275,54 @@ export function RichTextEditor({
     e.target.value = ''
   }
 
+  function isEmbedHostAllowed(hostname: string) {
+    const rawWhitelist = String(db.settings.embeddedDomainWhitelist || '').trim()
+    if (!rawWhitelist) return true
+    const host = hostname.toLowerCase().replace(/^www\./, '')
+    return rawWhitelist.split(',').map((d) => d.trim().toLowerCase()).filter(Boolean).some((pattern) => {
+      if (pattern.startsWith('*.')) {
+        const base = pattern.slice(2)
+        return host === base || host.endsWith('.' + base)
+      }
+      return host === pattern || host.endsWith('.' + pattern)
+    })
+  }
+
   // Insert Video Embed
   function handleInsertVideo(e: React.FormEvent) {
     e.preventDefault()
     const url = videoUrl.trim()
     if (!url) return
-
-    restoreSelection()
-    editorRef.current?.focus()
+    setVideoError('')
 
     let embedHtml = ''
     const ytMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/)
     const vimeoMatch = url.match(/vimeo\.com\/(?:channels\/(?:\w+\/)?|groups\/(?:[^\/]*)\/videos\/|album\/(?:\d+)\/video\/|video\/|)(\d+)/)
 
     if (ytMatch && ytMatch[1]) {
+      if (!isEmbedHostAllowed('youtube.com')) {
+        setVideoError('youtube.com is not in the Embedded Domain Whitelist.')
+        return
+      }
       embedHtml = `<div class="aspect-video my-3 overflow-hidden rounded-xl border border-line"><iframe src="https://www.youtube.com/embed/${ytMatch[1]}" class="w-full h-full" frameborder="0" allowfullscreen></iframe></div>`
     } else if (vimeoMatch && vimeoMatch[1]) {
+      if (!isEmbedHostAllowed('player.vimeo.com') && !isEmbedHostAllowed('vimeo.com')) {
+        setVideoError('vimeo.com is not in the Embedded Domain Whitelist.')
+        return
+      }
       embedHtml = `<div class="aspect-video my-3 overflow-hidden rounded-xl border border-line"><iframe src="https://player.vimeo.com/video/${vimeoMatch[1]}" class="w-full h-full" frameborder="0" allowfullscreen></iframe></div>`
     } else {
       // Direct MP4 or video source
       embedHtml = `<video controls src="${url}" class="max-w-full rounded-xl my-3 border border-line max-h-96"></video>`
     }
 
+    restoreSelection()
+    editorRef.current?.focus()
     document.execCommand('insertHTML', false, embedHtml)
     handleContentChange()
     setShowVideoModal(false)
     setVideoUrl('')
+    setVideoError('')
   }
 
   // Toggle raw HTML view
@@ -308,6 +334,20 @@ export function RichTextEditor({
       setHtmlSource(editorRef.current?.innerHTML || '')
       setIsHtmlMode(true)
     }
+  }
+
+  if (!richTextEnabled) {
+    const plainValue = value.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>\s*<p>/gi, '\n\n').replace(/<[^>]+>/g, '')
+    return (
+      <textarea
+        id={id}
+        value={plainValue}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        disabled={disabled}
+        className={`w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-sm text-ink-800 outline-none focus:ring-2 focus:ring-brand-500 ${minHeight} ${className} ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
+      />
+    )
   }
 
   return (
@@ -741,6 +781,7 @@ export function RichTextEditor({
                 <p className="mt-1 text-[11px] text-ink-400">
                   Paste a link to a YouTube, Vimeo, or direct video file to embed it inside the message.
                 </p>
+                {videoError ? <p className="mt-1.5 text-xs text-rose-600">{videoError}</p> : null}
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-line">
                 <Button variant="ghost" size="sm"

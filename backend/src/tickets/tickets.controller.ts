@@ -1,4 +1,4 @@
-import { Inject, Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UploadedFiles, UseInterceptors, UnauthorizedException } from '@nestjs/common';
+import { Inject, Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, ServiceUnavailableException, UploadedFiles, UseInterceptors, UnauthorizedException } from '@nestjs/common';
 import { TicketsService } from './tickets.service';
 import { AdvancedSearchService } from './advanced-search.service';
 import { ApiSecurityService } from '../common/api-security.service';
@@ -61,18 +61,21 @@ export class TicketsController {
     const account = await this.staffAccount(token);
     return this.advancedSearch.saveSettings(body || {}, account.staffId);
   }
-  @Post('tickets') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:8*1024*1024}})) async create(@Body() body:any,@UploadedFiles() files:any[],@Req() req:any) {
+  @Post('tickets') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:25*1024*1024}})) async create(@Body() body:any,@UploadedFiles() files:any[],@Req() req:any) {
     if(!this.security.rateLimit(req.ip,'ticket-create',12)) throw new UnauthorizedException('Too many ticket requests. Try again later.');
     const data=typeof body.ticket==='string'?JSON.parse(body.ticket):body;
     const sessionToken = req.headers['x-user-session'];
     const session = await this.security.readSession(sessionToken);
+    const staff = session ? await this.auth.validateStaff(session.email) : null;
+    const client = session ? await this.auth.validateClient(session.email) : null;
+    const isStaff = this.auth.sessionAccount(staff, session, 'staff');
+    const isClient = this.auth.sessionAccount(client, session, 'client');
+    if (!isStaff && !(await this.security.isHelpdeskOnline())) {
+      throw new ServiceUnavailableException('The helpdesk is currently offline for maintenance.');
+    }
     if (!session) {
       throw new UnauthorizedException('Sign in required. Only registered clients or staff can open tickets.');
     }
-    const staff = await this.auth.validateStaff(session.email);
-    const client = await this.auth.validateClient(session.email);
-    const isStaff = this.auth.sessionAccount(staff, session, 'staff');
-    const isClient = this.auth.sessionAccount(client, session, 'client');
     if (!isStaff && !isClient) {
       throw new UnauthorizedException('Only registered clients in ost_user_account or staff in ost_staff can open tickets. Please sign in.');
     }
@@ -94,6 +97,9 @@ export class TicketsController {
     const session = await this.security.readSession(sessionToken);
     const staff = session ? await this.auth.validateStaff(session.email) : null;
     const staffAllowed = this.auth.sessionAccount(staff, session, 'staff');
+    if (!staffAllowed && !(await this.security.isHelpdeskOnline())) {
+      throw new ServiceUnavailableException('The helpdesk is currently offline for maintenance.');
+    }
     const result = await this.tickets.get(number);
     if (staffAllowed) {
       await this.tickets.assertStaffTicketAccess(number, staff!.staffId);
@@ -112,17 +118,19 @@ export class TicketsController {
     const staff=session?await this.auth.validateStaff(session.email):null;
     const client=session?await this.auth.validateClient(session.email):null;
     const staffAllowed=this.auth.sessionAccount(staff,session,'staff');
+    if(!staffAllowed && !(await this.security.isHelpdeskOnline())) throw new ServiceUnavailableException('The helpdesk is currently offline for maintenance.');
     const clientAllowed=this.auth.sessionAccount(client,session,'client')&&(client!.user.email.toLowerCase()===view.requesterEmail.toLowerCase()||view.collaborators.some((person:any)=>person.active&&person.email.toLowerCase()===client!.user.email.toLowerCase()));
-    const accessAllowed=Boolean(accessToken&&view.accessHash&&(await import('node:crypto')).createHash('sha256').update(accessToken).digest('hex')===view.accessHash);
+    const filesRequireAuth=await this.security.getCoreBool('files_req_auth', true);
+    const accessAllowed=!filesRequireAuth&&Boolean(accessToken&&view.accessHash&&(await import('node:crypto')).createHash('sha256').update(accessToken).digest('hex')===view.accessHash);
     const normalizedEmail=String(email||'').toLowerCase();
-    const emailAllowed=Boolean(normalizedEmail&&(normalizedEmail===view.requesterEmail.toLowerCase()||view.collaborators.some((person:any)=>person.active&&person.email.toLowerCase()===normalizedEmail)));
-    if(!staffAllowed&&!clientAllowed&&!accessAllowed&&!emailAllowed) throw new UnauthorizedException('Ticket access required.');
+    const emailAllowed=!filesRequireAuth&&Boolean(normalizedEmail&&(normalizedEmail===view.requesterEmail.toLowerCase()||view.collaborators.some((person:any)=>person.active&&person.email.toLowerCase()===normalizedEmail)));
+    if(!staffAllowed&&!clientAllowed&&!accessAllowed&&!emailAllowed) throw new UnauthorizedException(filesRequireAuth ? 'Sign in required to view attachments.' : 'Ticket access required.');
     const file=await this.tickets.getAttachment(number,id,Boolean(staffAllowed));
     res.setHeader('content-type',file.type);
     res.setHeader('content-disposition', 'attachment; filename="' + file.name.replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
     return res.send(file.data);
   }
-  @Post('tickets/:number/replies') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:8*1024*1024}})) async reply(@Param('number') number:string,@Body() body:any,@UploadedFiles() files:any[],@Headers('x-user-session') session:string,@Headers('x-ticket-access') access:string) { const data=typeof body.reply==='string'?JSON.parse(body.reply):body; return this.tickets.reply(number,data,session,access,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size}))); }
+  @Post('tickets/:number/replies') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:25*1024*1024}})) async reply(@Param('number') number:string,@Body() body:any,@UploadedFiles() files:any[],@Headers('x-user-session') session:string,@Headers('x-ticket-access') access:string) { const data=typeof body.reply==='string'?JSON.parse(body.reply):body; return this.tickets.reply(number,data,session,access,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size}))); }
   @Patch('tickets/:number/branch') async branch(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.setBranch(number,String(body.branchId||''),account!.staffId); }
   @Patch('users/tickets/:number/branch') async clientBranch(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateClient(session.email):null; if(!this.auth.sessionAccount(account,session,'client')) throw new UnauthorizedException('Approved client session required.'); const {view}=await this.tickets.get(number); if(view.requesterEmail.toLowerCase()!==account!.user.email.toLowerCase()) throw new UnauthorizedException('Only the ticket requester can change this branch.'); return this.tickets.setBranch(number,String(body.branchId||'')); }
   @Patch('tickets/:number') async update(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const session=await this.security.readSession(token); const account=session?await this.auth.validateStaff(session.email):null; if(!this.auth.sessionAccount(account,session,'staff')) throw new UnauthorizedException('Active staff session required.'); return this.tickets.update(number,body,account?.staffId); }

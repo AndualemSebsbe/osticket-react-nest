@@ -101,10 +101,25 @@ export function AdminSystemSettings() {
       setValues(result.values)
       saveSettings({
         helpdeskName: result.values.helpdeskTitle,
+        helpdeskOffline: !result.values.isOnline,
+        helpdeskUrl: result.values.helpdeskUrl,
         defaultDeptId: result.values.defaultDeptId,
         timezone: result.values.defaultTimezone,
+        defaultLocale: result.values.defaultLocale,
+        dateFormats: result.values.dateFormats,
+        timeFormat: result.values.timeFormat,
+        dateFormat: result.values.dateFormat,
+        datetimeFormat: result.values.datetimeFormat,
+        daydatetimeFormat: result.values.daydatetimeFormat,
         language: result.values.systemLanguage,
+        secondaryLanguages: result.values.secondaryLanguages,
         autolock: result.values.autolockMinutes > 0,
+        maxPageSize: result.values.maxPageSize,
+        showAvatars: result.values.showAvatars,
+        enableRichText: result.values.enableRichText,
+        embeddedDomainWhitelist: result.values.embeddedDomainWhitelist,
+        maxFileSize: result.values.maxFileSize,
+        filesRequireAuth: result.values.filesRequireAuth,
         registrationMode: result.values.clientRegistration,
       })
       setNotice('System settings saved.')

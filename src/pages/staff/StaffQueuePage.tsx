@@ -49,7 +49,7 @@ import {
   type ApiSearchField,
   type ApiSearchTicket,
 } from "../../lib/api";
-import { formatDate, relativeTime } from "../../lib/format";
+import { formatDate, relativeTime, stripHtml } from "../../lib/format";
 import { isAdminRole } from "../../lib/roles";
 import { bulkTickets } from "../../lib/store";
 import type { Priority, TicketStatus } from "../../types";
@@ -529,7 +529,7 @@ export function StaffQueuePage() {
           </Link>
           {ticket.snippet ? (
             <p className="mt-1 max-w-xl text-xs text-ink-500">
-              {ticket.snippet}
+              {stripHtml(ticket.snippet)}
             </p>
           ) : null}
         </div>
@@ -873,7 +873,7 @@ export function StaffQueuePage() {
                         </p>
                         {ticket.snippet ? (
                           <p className="mt-1 line-clamp-2 text-xs text-ink-500">
-                            {ticket.snippet}
+                            {stripHtml(ticket.snippet)}
                           </p>
                         ) : null}
                       </div>

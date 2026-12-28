@@ -1,6 +1,7 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { SyslogLogTypeEnum } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
 import { PrismaService } from '../prisma/prisma.service';
 import { clearSessionCookieOptions, SESSION_COOKIE_NAME, sessionCookieMaxAgeMs, sessionCookieOptions } from './session.constants';
 
@@ -83,6 +84,7 @@ export class ApiSecurityService {
   private readonly ttlCache = new Map<string, { value: number; expiresAt: number }>();
   private readonly boolCache = new Map<string, { value: boolean; expiresAt: number }>();
   private readonly policyCache = new Map<string, { maxLogins: number; lockMinutes: number; expiresAt: number }>();
+  private coreConfigCache: { map: Map<string, string>; expiresAt: number } | null = null;
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
@@ -106,6 +108,79 @@ export class ApiSecurityService {
     this.ttlCache.clear();
     this.boolCache.clear();
     this.policyCache.clear();
+    this.coreConfigCache = null;
+  }
+
+  async getCoreConfigMap(): Promise<Map<string, string>> {
+    if (this.coreConfigCache && this.coreConfigCache.expiresAt > Date.now()) {
+      return this.coreConfigCache.map;
+    }
+    const rows = await this.prisma.config
+      .findMany({ where: { namespace: 'core' }, select: { key: true, value: true } })
+      .catch(() => [] as Array<{ key: string; value: string }>);
+    const map = new Map<string, string>(rows.map((row) => [row.key, String(row.value ?? '')]));
+    this.coreConfigCache = { map, expiresAt: Date.now() + 60_000 };
+    return map;
+  }
+
+  async getCoreString(key: string, fallback = ''): Promise<string> {
+    const map = await this.getCoreConfigMap();
+    return map.has(key) ? (map.get(key) ?? fallback) : fallback;
+  }
+
+  async getCoreBool(key: string, fallback = false): Promise<boolean> {
+    const map = await this.getCoreConfigMap();
+    return map.has(key) ? configBool(map.get(key), fallback) : fallback;
+  }
+
+  async getCoreInt(key: string, fallback: number, allowZero = false): Promise<number> {
+    const map = await this.getCoreConfigMap();
+    return map.has(key) ? configNumber(map.get(key), fallback, allowZero) : fallback;
+  }
+
+  async isHelpdeskOnline(): Promise<boolean> {
+    return this.getCoreBool('isonline', true);
+  }
+
+  async shouldLogSyslog(logType: SyslogLogTypeEnum | 'DEBUG' | 'WARNING' | 'ERROR'): Promise<boolean> {
+    const level = await this.getCoreInt('log_level', 2, true);
+    if (level <= 0) return false;
+    const type = String(logType).toUpperCase();
+    if (type === 'ERROR') return level >= 1;
+    if (type === 'WARNING') return level >= 2;
+    if (type === 'DEBUG') return level >= 3;
+    return level >= 2;
+  }
+
+  async isIpAllowedForPanel(ip: string, panel: 'client' | 'staff'): Promise<boolean> {
+    const map = await this.getCoreConfigMap();
+    const backend = String(map.get('acl_backend') || '0').trim();
+    const aclRaw = String(map.get('acl') || '').trim();
+    if (backend === '0' || !aclRaw) return true;
+    if (backend === '2' && panel !== 'client') return true;
+    if (backend === '3' && panel !== 'staff') return true;
+
+    const normalized = normalizeIp(ip);
+    if (!normalized || !isIP(normalized)) return false;
+
+    const list = new BlockList();
+    for (const entry of aclRaw.split(',').map((item) => item.trim()).filter(Boolean)) {
+      const [addr, prefixRaw] = entry.split('/');
+      const family = isIP(addr);
+      if (!family) continue;
+      const type = family === 6 ? 'ipv6' : 'ipv4';
+      if (prefixRaw !== undefined) {
+        const prefix = Number(prefixRaw);
+        const maxBits = family === 6 ? 128 : 32;
+        if (Number.isInteger(prefix) && prefix >= 0 && prefix <= maxBits) {
+          list.addSubnet(addr, prefix, type);
+        }
+      } else {
+        list.addAddress(addr, type);
+      }
+    }
+    const targetFamily = isIP(normalized) === 6 ? 'ipv6' : 'ipv4';
+    return list.check(normalized, targetFamily);
   }
 
   rateLimit(ip: string, key: string, limit: number) {
