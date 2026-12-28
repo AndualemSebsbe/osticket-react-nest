@@ -439,6 +439,7 @@ export interface ApiAssignableStaff {
   active: boolean;
   title?: string;
   deptId?: string;
+  deptIds?: string[];
   roleId?: string;
 }
 export function listApiAssignableStaff(token: string) {
@@ -1507,6 +1508,7 @@ export interface ApiClientUser {
   org?: string;
   title?: string;
   deptId?: string;
+  deptIds?: string[];
   roleId?: string;
   avatar?: string;
 }

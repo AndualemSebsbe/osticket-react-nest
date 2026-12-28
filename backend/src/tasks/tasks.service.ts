@@ -507,7 +507,6 @@ export class TasksService {
         .filter(department => actor.isSuperAdmin || actor.deptIds.has(Number(department.id)))
         .map(department => ({ id: String(department.id), name: department.name })),
       staff: staff
-        .filter(person => !Number(person.isadmin) && !Number(person.issuperadmin))
         .filter(person => actor.isSuperAdmin || actor.deptIds.has(Number(person.dept_id)))
         .map(person => ({ id: String(person.staff_id), name: staffName(person), email: person.email || '' })),
       teams: teams.filter(team => Number(team.flags) & 1).map(team => ({ id: String(team.team_id), name: team.name })),
@@ -699,11 +698,7 @@ export class TasksService {
       throw new ForbiddenException('You do not have permission to assign tasks in that department.');
     }
     if (assigneeId) {
-      const assignee = await this.prisma.staff.findFirst({ where: { staff_id: Number(assigneeId), isactive: 1 } });
-      if (!assignee || Number(assignee.isadmin) || Number(assignee.issuperadmin)) throw new BadRequestException('Choose a valid agent.');
-      if (!actor.isSuperAdmin && !actor.deptIds.has(Number(assignee.dept_id))) {
-        throw new ForbiddenException('You do not have access to that assignee.');
-      }
+      await this.assertValidAssignee(actor, assigneeId, deptId);
     }
     if (teamId) {
       const team = await this.prisma.team.findUnique({ where: { team_id: teamId } });
@@ -780,6 +775,26 @@ export class TasksService {
     return { task: detail };
   }
 
+  private async assertValidAssignee(actor: Actor, assigneeId: bigint, deptId?: bigint) {
+    const assignee = await this.prisma.staff.findFirst({ where: { staff_id: Number(assigneeId), isactive: 1 } });
+    if (!assignee) throw new BadRequestException('Choose a valid agent.');
+    if (!actor.isSuperAdmin && !actor.deptIds.has(Number(assignee.dept_id))) {
+      throw new ForbiddenException('You do not have access to that assignee.');
+    }
+    if (deptId && Number(assignee.dept_id) !== Number(deptId)) {
+      const isAssigneeAdmin = Boolean(Number(assignee.isadmin) || Number(assignee.issuperadmin));
+      if (isAssigneeAdmin) {
+        throw new BadRequestException('Choose an agent or admin in the selected department.');
+      }
+      const access = await this.prisma.staffDeptAccess.findFirst({
+        where: { staff_id: Number(assigneeId), dept_id: Number(deptId) },
+      });
+      if (!access) {
+        throw new BadRequestException('Choose an agent or admin in the selected department.');
+      }
+    }
+  }
+
   private parseCollaborators(value: unknown) {
     let rows: any[] = [];
     if (Array.isArray(value)) rows = value;
@@ -825,11 +840,8 @@ export class TasksService {
       if (input.assigneeId !== undefined || input.staffId !== undefined) {
         const assigneeId = idOrZero(input.assigneeId ?? input.staffId);
         if (assigneeId) {
-          const assignee = await this.prisma.staff.findFirst({ where: { staff_id: Number(assigneeId), isactive: 1 } });
-          if (!assignee || Number(assignee.isadmin) || Number(assignee.issuperadmin)) throw new BadRequestException('Choose a valid agent.');
-          if (!actor.isSuperAdmin && !actor.deptIds.has(Number(assignee.dept_id))) {
-            throw new ForbiddenException('You do not have access to that assignee.');
-          }
+          const targetDeptId = data.dept_id ?? task.dept_id;
+          await this.assertValidAssignee(actor, assigneeId, targetDeptId);
         }
         data.staff_id = assigneeId;
       }

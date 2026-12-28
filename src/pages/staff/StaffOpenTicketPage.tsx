@@ -749,7 +749,7 @@ export function StaffOpenTicketPage() {
                 className="hidden"
               />
               <p className="mt-2 text-xs text-ink-400">
-                PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP Â· Up to 5
+                PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5
                 files, 8 MB each
               </p>
             </div>

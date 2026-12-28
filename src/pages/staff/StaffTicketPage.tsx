@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { PriorityBadge, StatusBadge } from "../../components/Badges";
 import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
+import { Button } from "../../components/ui/button";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
@@ -318,6 +319,9 @@ export function StaffTicketPage() {
     };
   }, [user?.id, user?.role]);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskDeptId, setTaskDeptId] = useState("");
+  const [taskAssigneeId, setTaskAssigneeId] = useState("");
   const [taskDueAt, setTaskDueAt] = useState("");
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>(
     [],
@@ -343,6 +347,10 @@ export function StaffTicketPage() {
   useEffect(() => {
     setDueInput(toDateTimeLocal(ticket?.duedate));
   }, [ticket?.id, ticket?.duedate]);
+
+  useEffect(() => {
+    setTaskDeptId(ticket?.deptId || "");
+  }, [ticket?.id, ticket?.deptId]);
 
   useEffect(() => {
     if (!id || !user) return;
@@ -441,11 +449,29 @@ export function StaffTicketPage() {
 
   const current = ticket;
   const actor = user;
-  const assignableAgents: Array<{ id: string; name: string }> = agents.some(
-    (agent) => agent.id === actor.id,
-  )
+  const assignableAgents: Array<{
+    id: string;
+    name: string;
+    deptId?: string;
+    deptIds?: string[];
+  }> = agents.some((agent) => agent.id === actor.id)
     ? agents
-    : [{ id: actor.id, name: actor.name }, ...agents];
+    : [
+        {
+          id: actor.id,
+          name: actor.name,
+          deptId: actor.deptId,
+          deptIds: actor.deptId ? [actor.deptId] : undefined,
+        },
+        ...agents,
+      ];
+  const effectiveTaskDeptId = taskDeptId || current.deptId;
+  const taskAssignableAgents = assignableAgents.filter((agent) => {
+    if (!effectiveTaskDeptId) return true;
+    if (agent.deptIds?.length) return agent.deptIds.includes(effectiveTaskDeptId);
+    if (agent.deptId) return agent.deptId === effectiveTaskDeptId;
+    return false;
+  });
   const currentAssignee = current.assigneeId
     ? db.users.find((person) => person.id === current.assigneeId)
     : undefined;
@@ -897,18 +923,13 @@ export function StaffTicketPage() {
         assignee?.name,
         actor,
       );
-      if (assignee && isAdminRole(actor.role)) {
-        setShowCollaborators(true);
-        setToast("Ticket assigned. Add collaborators for this agent now.");
-      } else {
-        setToast(
-          assignee
-            ? assigningSelf
-              ? "Ticket claimed."
-              : "Ticket assigned."
-            : "Ticket released.",
-        );
-      }
+      setToast(
+        assignee
+          ? assigningSelf
+            ? "Ticket claimed."
+            : "Ticket assigned."
+          : "Ticket released.",
+      );
     } catch (error) {
       if (
         await handleError(
@@ -1133,12 +1154,18 @@ export function StaffTicketPage() {
     try {
       await createTask({
         title: taskTitle.trim(),
-        deptId: current.deptId,
+        description: taskDescription.trim() || taskTitle.trim(),
+        deptId: taskDeptId || current.deptId,
         ticketId: current.id,
-        assigneeId: can("task.assign", current) ? actor.id : undefined,
+        assigneeId:
+          can("task.assign", current) && taskAssigneeId
+            ? taskAssigneeId
+            : undefined,
         dueAt: new Date(taskDueAt).toISOString(),
       });
       setTaskTitle("");
+      setTaskDescription("");
+      setTaskAssigneeId("");
       setTaskDueAt("");
       setToast("Task created.");
     } catch (error) {
@@ -1577,7 +1604,7 @@ export function StaffTicketPage() {
               <li key={r.id}>
                 {r.targetType}: {r.targetName}{" "}
                 <span className="text-ink-400">
-                  by {r.by} Â· {formatDate(r.at)}
+                  by {r.by} · {formatDate(r.at)}
                 </span>
               </li>
             ))}
@@ -1893,7 +1920,7 @@ export function StaffTicketPage() {
                   className="hidden"
                 />
                 <p className="mt-2 text-xs text-ink-400">
-                  PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP Â· Up to{" "}
+                  PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to{" "}
                   {MAX_FILES} files, 8 MB each
                 </p>
               </div>
@@ -2336,18 +2363,13 @@ export function StaffTicketPage() {
               </div>
             )}
             {isAdminRole(actor.role) ? (
-              <p className="mt-3 text-xs text-ink-500">
-                Add collaborators when assigning a ticket to one of your agents.
-              </p>
-            ) : null}
-            {isAdminRole(actor.role) ? (
               <div className="mt-4">
                 <button
                   type="button"
                   className={`${btnGhost} w-full`}
                   onClick={() => setShowCollaborators(true)}
                 >
-                  ðŸ‘¥ {collaboratorEntries.length} Â· Manage collaborators
+                  {"\u{1F465}"} {collaboratorEntries.length} · Manage collaborators
                 </button>
               </div>
             ) : null}
@@ -2389,6 +2411,57 @@ export function StaffTicketPage() {
                     required
                     className={inputClass}
                   />
+                  <textarea
+                    value={taskDescription}
+                    onChange={(e) => setTaskDescription(e.target.value)}
+                    placeholder="Task detail (optional, defaults to title)"
+                    rows={2}
+                    className={inputClass}
+                  />
+                  {departments.length > 0 ? (
+                    <select
+                      value={effectiveTaskDeptId}
+                      onChange={(e) => {
+                        const nextDeptId = e.target.value;
+                        setTaskDeptId(nextDeptId);
+                        if (
+                          taskAssigneeId &&
+                          !assignableAgents.some(
+                            (agent) =>
+                              agent.id === taskAssigneeId &&
+                              (agent.deptIds?.length
+                                ? agent.deptIds.includes(nextDeptId)
+                                : agent.deptId === nextDeptId),
+                          )
+                        ) {
+                          setTaskAssigneeId("");
+                        }
+                      }}
+                      aria-label="Task department"
+                      className={inputClass}
+                    >
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  {can("task.assign", current) ? (
+                    <select
+                      value={taskAssigneeId}
+                      onChange={(e) => setTaskAssigneeId(e.target.value)}
+                      aria-label="Task assignee"
+                      className={inputClass}
+                    >
+                      <option value="">Unassigned</option>
+                      {taskAssignableAgents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
                   <div className="flex gap-2">
                     <input
                       type="datetime-local"

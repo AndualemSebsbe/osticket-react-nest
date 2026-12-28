@@ -35,8 +35,25 @@ export class AuthService {
   }
 
   async listAssignableStaff() {
-    const rows = await this.prisma.staff.findMany({ where: { isactive: 1 }, orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] });
-    return rows.map(row => { const extra = parseExtra(row.extra); const role: AccountRole = row.issuperadmin ? 'superadmin' : row.isadmin ? 'admin' : 'agent'; return { id: String(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username, email: row.email || '', staffId: row.staff_id, role, deptId: String(row.dept_id || ''), active: Boolean(row.isactive), avatar: extra.avatar || '' }; });
+    const [rows, deptAccess] = await Promise.all([
+      this.prisma.staff.findMany({ where: { isactive: 1 }, orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] }),
+      this.prisma.staffDeptAccess.findMany(),
+    ]);
+    const accessByStaff = new Map<string, string[]>();
+    for (const access of deptAccess) {
+      const key = String(access.staff_id);
+      const list = accessByStaff.get(key) || [];
+      list.push(String(access.dept_id));
+      accessByStaff.set(key, list);
+    }
+    return rows.map(row => {
+      const extra = parseExtra(row.extra);
+      const role: AccountRole = row.issuperadmin ? 'superadmin' : row.isadmin ? 'admin' : 'agent';
+      const primaryDeptId = String(row.dept_id || '');
+      const extraDepts = role === 'agent' ? accessByStaff.get(String(row.staff_id)) || [] : [];
+      const deptIds = Array.from(new Set([primaryDeptId, ...extraDepts].filter(Boolean)));
+      return { id: String(row.staff_id), name: [row.firstname, row.lastname].filter(Boolean).join(' ') || row.username, email: row.email || '', staffId: row.staff_id, role, deptId: primaryDeptId, deptIds, active: Boolean(row.isactive), avatar: extra.avatar || '' };
+    });
   }
 
   async listStaffDepartments() {
