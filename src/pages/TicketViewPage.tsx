@@ -1,3 +1,4 @@
+import { AttachmentsCard } from "../components/AttachmentsCard";
 import { FormEvent, useEffect, useState } from 'react'
 import { Pencil } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -16,6 +17,7 @@ export function TicketViewPage() {
   const [params] = useSearchParams()
   const { user, ready } = useAuth()
   const { alert } = useDialogs()
+  const [replyFiles, setReplyFiles] = useState<File[]>([])
   const [, setTick] = useState(0)
   useEffect(() => subscribe(() => setTick((n) => n + 1)), [])
 
@@ -52,7 +54,7 @@ export function TicketViewPage() {
     if (!author) return
     const form = e.currentTarget
     const data = new FormData(form)
-    const files = data.getAll('files') as File[]
+    const files = replyFiles
     void addReply({
       ticketId: ticket!.id,
       author,
@@ -62,6 +64,7 @@ export function TicketViewPage() {
     }).catch(async (error: unknown) => {
       await alert(error instanceof Error ? error.message : 'Could not post the reply.')
     })
+    setReplyFiles([])
     form.reset()
   }
 
@@ -144,10 +147,13 @@ export function TicketViewPage() {
             Post a reply
             <textarea required name="body" rows={4} className={inputClass + " mt-1"} />
           </label>
-          <label className="mt-3 block text-sm">
-            Attachments
-            <input name="files" type="file" multiple className="mt-1 block w-full text-sm" />
-          </label>
+          <div className="mt-3">
+            <AttachmentsCard
+              id="client-reply-attachments"
+              files={replyFiles}
+              onFilesChange={setReplyFiles}
+            />
+          </div>
           <Button variant="default" type="submit" className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
             Send reply
           </Button>
