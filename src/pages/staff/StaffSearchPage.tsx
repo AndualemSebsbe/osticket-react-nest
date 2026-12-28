@@ -482,7 +482,7 @@ export function StaffSearchPage() {
                     <span className="block truncate font-medium">{search.title}</span>
                     <span className="block text-xs text-ink-500">{search.owner ? 'Private' : 'Shared'}{search.config.criteria.length ? ` · ${search.config.criteria.length} criteria` : ''}</span>
                   </Button>
-                  {search.editable ? <Button variant="ghost" type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-600" title="Delete saved search" aria-label={`Delete saved search ${search.title}`} onClick={() => void removeSaved(search)}><Trash2 className="h-3.5 w-3.5" /></Button> : null}
+                  {search.editable ? <Button variant="ghost" size="icon" type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-600" title="Delete saved search" aria-label={`Delete saved search ${search.title}`} onClick={() => void removeSaved(search)}><Trash2 className="h-3.5 w-3.5" /></Button> : null}
                 </div>
               ))}
               {savedSearches.length === 0 ? <p className="text-sm text-ink-500">No saved searches yet.</p> : null}
@@ -714,7 +714,7 @@ export function StaffSearchPage() {
                 <div className="flex flex-wrap gap-2">
                   <Button variant="default" type="button" className={btnPrimary} disabled={saving} onClick={() => void saveSearch()}>{saving ? 'Saving…' : activeSavedId ? 'Save changes' : 'Save search'}</Button>
                   <Button variant="outline" type="button" className={btnGhost} disabled={saving} onClick={() => void saveDefaults()}>Save as my defaults</Button>
-                  {activeSavedId ? <Button variant="ghost" type="button" title="Delete saved search" aria-label="Delete saved search" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50" onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}><Trash2 className="h-4 w-4" /></Button> : null}
+                  {activeSavedId ? <Button variant="ghost" size="icon" type="button" title="Delete saved search" aria-label="Delete saved search" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50" onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}><Trash2 className="h-4 w-4" /></Button> : null}
                 </div>
                 <p className="text-xs text-ink-500">Saving stores the keyword, criteria, columns, sorting, quick filter, page size, and export preference in the queue tables.</p>
               </div>

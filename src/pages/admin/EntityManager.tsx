@@ -204,7 +204,7 @@ export function EntityManager<K extends keyof Database>({
             label: 'Actions',
             render: (row: Record<string, unknown>) => (
               <div className="flex flex-wrap items-center gap-1">
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   title="Edit record"
                   aria-label="Edit record"
@@ -213,7 +213,7 @@ export function EntityManager<K extends keyof Database>({
                 >
                   <Pencil className="h-4 w-4" />
                 </Button>
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   title="Delete record"
                   aria-label="Delete record"
@@ -239,7 +239,7 @@ export function EntityManager<K extends keyof Database>({
               </p>
             ))}
             <div className="mt-3 flex flex-wrap items-center gap-1">
-              <Button variant="ghost"
+              <Button variant="ghost" size="icon"
                 type="button"
                 title="Edit record"
                 aria-label="Edit record"
@@ -248,7 +248,7 @@ export function EntityManager<K extends keyof Database>({
               >
                 <Pencil className="h-4 w-4" />
               </Button>
-              <Button variant="ghost"
+              <Button variant="ghost" size="icon"
                 type="button"
                 title="Delete record"
                 aria-label="Delete record"

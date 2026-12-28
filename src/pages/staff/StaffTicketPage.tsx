@@ -1345,7 +1345,7 @@ export function StaffTicketPage() {
         >
           Ban email
         </button>
-        <button
+        <Button variant="ghost" size="icon"
           type="button"
           title="Delete ticket"
           aria-label="Delete ticket"
@@ -1353,7 +1353,7 @@ export function StaffTicketPage() {
           onClick={onDelete}
         >
           <Trash2 className="h-4 w-4" />
-        </button>
+        </Button>
         {isOverdue && current.overdueAt ? (
           <OverdueElapsed since={current.overdueAt} />
         ) : slaDeadline ? (

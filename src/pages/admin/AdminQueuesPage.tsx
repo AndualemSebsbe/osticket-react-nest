@@ -170,7 +170,7 @@ export function AdminQueuesPage() {
   function queueActions(q: TicketQueue) {
     return (
       <div className="flex items-center gap-1">
-        <Button variant="ghost"
+        <Button variant="ghost" size="icon"
           type="button"
           title="Edit queue"
           aria-label={`Edit queue ${q.title}`}
@@ -179,7 +179,7 @@ export function AdminQueuesPage() {
         >
           <Pencil className="h-4 w-4" />
         </Button>
-        <Button variant="ghost"
+        <Button variant="ghost" size="icon"
           type="button"
           title="Delete queue"
           aria-label={`Delete queue ${q.title}`}

@@ -472,7 +472,7 @@ export function AdminRolesPage() {
             <p className="text-sm font-medium text-brand-800">{selectedIds.length} selected</p>
             <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</Button>
             <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</Button>
-            <Button variant="ghost"
+            <Button variant="ghost" size="icon"
               type="button"
               disabled={saving}
               title="Delete selected roles"
@@ -561,7 +561,7 @@ export function AdminRolesPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.updated)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         title="Edit role"
                         aria-label={`Edit role ${role.name}`}
@@ -571,7 +571,7 @@ export function AdminRolesPage() {
                         <Pencil className="h-4 w-4" />
                       </Button>
                       {role.canDelete ? (
-                        <Button variant="ghost"
+                        <Button variant="ghost" size="icon"
                           type="button"
                           disabled={saving}
                           title="Delete role"
@@ -622,7 +622,7 @@ export function AdminRolesPage() {
                         Created {formatTimestamp(role.created)} · Updated {formatTimestamp(role.updated)}
                       </p>
                       <div className="mt-3 flex flex-wrap items-center gap-1">
-                        <Button variant="ghost"
+                        <Button variant="ghost" size="icon"
                           type="button"
                           title="Edit role"
                           aria-label={`Edit role ${role.name}`}
@@ -632,7 +632,7 @@ export function AdminRolesPage() {
                           <Pencil className="h-4 w-4" />
                         </Button>
                         {role.canDelete ? (
-                          <Button variant="ghost"
+                          <Button variant="ghost" size="icon"
                             type="button"
                             disabled={saving}
                             title="Delete role"

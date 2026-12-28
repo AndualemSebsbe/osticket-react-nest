@@ -1146,7 +1146,7 @@ export function AdminFiltersPage() {
 
                     {renderRuleValueInput(rule)}
 
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       onClick={() => removeRule(rule.localId)}
                       title="Remove rule"
@@ -1223,7 +1223,7 @@ export function AdminFiltersPage() {
                             >
                               <ArrowDown className="h-4 w-4" />
                             </Button>
-                            <Button variant="ghost"
+                            <Button variant="ghost" size="icon"
                               type="button"
                               onClick={() => removeAction(action.localId)}
                               title="Remove action"
@@ -1307,7 +1307,7 @@ export function AdminFiltersPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               {!isNew ? (
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   onClick={() => void handleDeleteSingle(editing)}
                   title="Delete filter"
@@ -1421,7 +1421,7 @@ export function AdminFiltersPage() {
               <Button variant="outline" type="button" className={btnGhost} onClick={() => void handleMassAction('disable')}>
                 Disable
               </Button>
-              <Button variant="ghost"
+              <Button variant="ghost" size="icon"
                 type="button"
                 onClick={() => void handleMassAction('delete')}
                 title="Delete selected filters"
@@ -1510,7 +1510,7 @@ export function AdminFiltersPage() {
                   <div className="flex items-center justify-between border-t border-line pt-2 text-xs text-ink-500">
                     <span>Updated {formatDate(f.updated)}</span>
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         onClick={() => openEditor(f)}
                         title="Edit filter"
@@ -1519,7 +1519,7 @@ export function AdminFiltersPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         onClick={() => void handleDeleteSingle(f)}
                         title="Delete filter"
@@ -1664,7 +1664,7 @@ export function AdminFiltersPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.created)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.updated)}</TableCell>
                   <TableCell className="px-4 py-3 text-right">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       onClick={() => void handleDeleteSingle(f)}
                       title={`Delete ${f.name}`}

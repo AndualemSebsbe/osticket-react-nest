@@ -486,7 +486,7 @@ export function AdminTeamsPage() {
 
             <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
               {selectedTeam ? (
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   disabled={saving}
                   title="Delete team"
@@ -540,7 +540,7 @@ export function AdminTeamsPage() {
             <p className="text-sm font-medium text-brand-800">{selectedIds.length} selected</p>
             <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</Button>
             <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</Button>
-            <Button variant="ghost"
+            <Button variant="ghost" size="icon"
               type="button"
               disabled={saving}
               title="Delete selected teams"
@@ -623,7 +623,7 @@ export function AdminTeamsPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.updated)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         title="Edit team"
                         aria-label={`Edit team ${team.name}`}
@@ -632,7 +632,7 @@ export function AdminTeamsPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         disabled={saving}
                         title="Delete team"
@@ -678,7 +678,7 @@ export function AdminTeamsPage() {
                         Created {formatTimestamp(team.created)} · Updated {formatTimestamp(team.updated)}
                       </p>
                       <div className="mt-3 flex flex-wrap items-center gap-1">
-                        <Button variant="ghost"
+                        <Button variant="ghost" size="icon"
                           type="button"
                           title="Edit team"
                           aria-label={`Edit team ${team.name}`}
@@ -687,7 +687,7 @@ export function AdminTeamsPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost"
+                        <Button variant="ghost" size="icon"
                           type="button"
                           disabled={saving}
                           title="Delete team"

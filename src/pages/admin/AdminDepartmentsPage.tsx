@@ -278,7 +278,7 @@ export function AdminDepartmentsPage() {
 
   const departmentActions = (department: ApiDepartment) => (
     <div className="flex items-center gap-2">
-      <Button variant="ghost"
+      <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
         title="Edit department"

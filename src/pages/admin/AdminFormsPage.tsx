@@ -567,7 +567,7 @@ export function AdminFormsPage() {
                     <p className="mt-1 text-xs text-ink-500">
                       Deleting this custom form will detach it from all help topics and hide field definitions.
                     </p>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       onClick={() => handleDelete(formDetail.id, formDetail.title)}
                       title="Delete this custom form"
@@ -928,7 +928,7 @@ export function AdminFormsPage() {
             {selectedIds.length > 0 && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-ink-600">{selectedIds.length} selected</span>
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   onClick={handleMassDelete}
                   title="Delete selected forms"
@@ -1012,7 +1012,7 @@ export function AdminFormsPage() {
                               {formatDate(form.updated)}
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right">
-                              <Button variant="ghost"
+                              <Button variant="ghost" size="icon"
                                 type="button"
                                 onClick={() => openEditor(form.id)}
                                 title="Edit form"
@@ -1129,7 +1129,7 @@ export function AdminFormsPage() {
                                 </TableCell>
                                 <TableCell className="px-4 py-3 text-right">
                                   <div className="flex items-center justify-end gap-1.5">
-                                    <Button variant="ghost"
+                                    <Button variant="ghost" size="icon"
                                       type="button"
                                       onClick={() => openEditor(form.id)}
                                       title="Edit form"
@@ -1138,7 +1138,7 @@ export function AdminFormsPage() {
                                     >
                                       <Pencil className="size-3.5" />
                                     </Button>
-                                    <Button variant="ghost"
+                                    <Button variant="ghost" size="icon"
                                       type="button"
                                       onClick={() => handleDelete(form.id, form.title)}
                                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700"
