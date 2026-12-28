@@ -68,6 +68,8 @@ import {
   type ApiStaffAccount,
   listApiStaff,
   saveApiStaff,
+  getDashboardOverview,
+  type DashboardWorkload,
 } from "../../lib/api";
 import { formatDate } from "../../lib/format";
 import {
@@ -90,6 +92,7 @@ import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
 import { AgentReportsPanel } from "../../components/AgentReportsPanel";
+import { WorkloadOverview } from "../../components/WorkloadOverview";
 export {
   AdminDepartmentsPage,
   AdminRolesPage,
@@ -132,12 +135,37 @@ export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
 }
 
 export function AdminDashboardPage() {
+  const [workload, setWorkload] = useState<DashboardWorkload>({
+    open: 0,
+    pending: 0,
+    overdue: 0,
+    assigned: 0,
+    unassigned: 0,
+    closed: 0,
+    reopened: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void getDashboardOverview()
+      .then((data) => {
+        if (active && data.workload) setWorkload(data.workload);
+      })
+      .catch((err) => {
+        console.error("Failed to load workload overview:", err);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="min-w-0 space-y-8">
       <PageHeader
         title="Dashboard"
         subtitle="Review department and agent ticket reports by timeline."
       />
+      <WorkloadOverview workload={workload} />
       <AgentReportsPanel />
     </div>
   );
@@ -232,7 +260,7 @@ export function AdminBranchesPage() {
   }));
   const actions = (row: Record<string, unknown>) => (
     <div className="flex flex-wrap items-center gap-1">
-      <Button variant="ghost"
+      <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
         title="Edit branch"
@@ -246,7 +274,7 @@ export function AdminBranchesPage() {
       >
         <Pencil className="h-4 w-4" />
       </Button>
-      <Button variant="ghost"
+      <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
         title="Delete branch"
@@ -877,7 +905,7 @@ export function AdminSlasPage() {
   }
   const actions = (row: Record<string, unknown>) => (
     <div className="flex items-center gap-1">
-      <Button variant="ghost"
+      <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
         title="Edit SLA plan"
@@ -889,7 +917,7 @@ export function AdminSlasPage() {
       >
         <Pencil className="h-4 w-4" />
       </Button>
-      <Button variant="ghost"
+      <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
         title="Delete SLA plan"
@@ -1544,7 +1572,7 @@ export function AdminSchedulesPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1">
-                        <Button variant="ghost"
+                        <Button variant="ghost" size="icon"
                           type="button"
                           title="Edit schedule entry"
                           aria-label="Edit schedule entry"
@@ -1926,7 +1954,7 @@ export function AdminSchedulesPage() {
                   const s = row as unknown as ApiSchedule;
                   return (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         title="Edit schedule"
                         aria-label={`Edit schedule ${s.name}`}
@@ -1951,7 +1979,7 @@ export function AdminSchedulesPage() {
                       >
                         Diagnostics
                       </Button>
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         disabled={saving}
                         title="Delete schedule"
@@ -2002,7 +2030,7 @@ export function AdminSchedulesPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         title="Edit schedule"
                         aria-label={`Edit schedule ${s.name}`}
@@ -2027,7 +2055,7 @@ export function AdminSchedulesPage() {
                       >
                         Diagnostics
                       </Button>
-                      <Button variant="ghost"
+                      <Button variant="ghost" size="icon"
                         type="button"
                         disabled={saving}
                         title="Delete schedule"
@@ -2519,7 +2547,7 @@ function SuperAdminAccountPanel({
                       Managed in PostgreSQL
                     </span>
                   ) : (
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       title="Edit administrator"
                       aria-label={`Edit administrator ${person.name}`}
@@ -3948,7 +3976,7 @@ export function AdminAgentsPage() {
             {/* Form actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
               {currentAgent && (
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   title="Delete agent"
                   aria-label={`Delete agent ${currentAgent.name}`}

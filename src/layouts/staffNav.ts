@@ -148,6 +148,8 @@ export const ticketQueues = [
   { id: "mine", label: "My Tickets" },
   { id: "overdue", label: "Overdue" },
   { id: "closed", label: "Closed" },
+  { id: "reopened", label: "Reopened" },
+  { id: "assigned", label: "Assigned" },
   { id: "unassigned", label: "Unassigned" },
   { id: "pending", label: "Pending" },
   { id: "all", label: "All Tickets" },

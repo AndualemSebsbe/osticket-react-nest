@@ -176,6 +176,7 @@ export function StaffQueuePage() {
   };
 
   useEffect(() => {
+
     let active = true;
     Promise.allSettled([listApiQueues(), getApiAdvancedSearchOptions()]).then(
       ([queuesResult, optionsResult]) => {
@@ -219,6 +220,8 @@ export function StaffQueuePage() {
                     "mine",
                     "overdue",
                     "closed",
+                    "reopened",
+                    "assigned",
                     "unassigned",
                     "pending",
                     "all",
@@ -235,6 +238,7 @@ export function StaffQueuePage() {
       active = false;
     };
   }, [user?.id]);
+
 
   useEffect(() => {
     setSearch(qParam);
@@ -613,7 +617,7 @@ export function StaffQueuePage() {
 
       <PageHeader
         title="Ticket queues"
-        subtitle="Open, answered, mine, overdue, unassigned, and closed tickets."
+        subtitle="Open, answered, mine, overdue, closed, reopened, unassigned, and pending tickets."
         actions={
           <>
             <Link to="/scp/tickets/new" className={btnPrimary}>
@@ -637,7 +641,7 @@ export function StaffQueuePage() {
         }
       />
 
-      <div className="flex gap-2 overflow-x-auto pb-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm shadow-sm">
         {catalog.map((queue) => (
           <Button
             variant="ghost"

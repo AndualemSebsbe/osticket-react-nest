@@ -641,7 +641,7 @@ export function StaffUsersPage() {
             <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('register')}>Register</Button>
             <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('lock')}>Lock</Button>
             <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('unlock')}>Unlock</Button>
-            <Button variant="ghost"
+            <Button variant="ghost" size="icon"
               type="button"
               title="Delete selected users"
               aria-label="Delete selected users"
@@ -853,7 +853,7 @@ export function StaffOrgsPage() {
               render: (row) => {
                 const org = row as unknown as ApiOrganization
                 return (
-                  <Button variant="ghost"
+                  <Button variant="ghost" size="icon"
                     type="button"
                     title="Delete organization"
                     aria-label={`Delete organization ${org.name}`}
@@ -879,7 +879,7 @@ export function StaffOrgsPage() {
                 {org.website ? <p className="mt-1 break-all text-sm text-ink-600">{org.website}</p> : null}
                 {org.notes ? <p className="mt-2 text-sm text-ink-500">{org.notes}</p> : null}
                 <p className="mt-2 text-xs text-ink-400">{count} {count === 1 ? 'user' : 'users'}</p>
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   title="Delete organization"
                   aria-label={`Delete organization ${org.name}`}
@@ -1081,7 +1081,7 @@ export function StaffKbManagePage() {
                 const faq = row as unknown as Faq
                 return (
                   <div className="flex flex-wrap items-center gap-1">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       title="Edit FAQ article"
                       aria-label={`Edit FAQ article ${faq.question}`}
@@ -1090,7 +1090,7 @@ export function StaffKbManagePage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Delete FAQ article"
@@ -1118,7 +1118,7 @@ export function StaffKbManagePage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       title="Edit FAQ article"
                       aria-label={`Edit FAQ article ${faq.question}`}
@@ -1127,7 +1127,7 @@ export function StaffKbManagePage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Delete FAQ article"
@@ -1372,7 +1372,7 @@ export function StaffCannedPage() {
                 if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
                 return (
                   <div className="flex flex-wrap items-center gap-1">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Edit canned response"
@@ -1382,7 +1382,7 @@ export function StaffCannedPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Delete canned response"
@@ -1409,7 +1409,7 @@ export function StaffCannedPage() {
                 <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
                 {canManage(canned) ? (
                   <div className="mt-2 flex items-center gap-1">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Edit canned response"
@@ -1419,7 +1419,7 @@ export function StaffCannedPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Delete canned response"
@@ -2228,7 +2228,7 @@ export function StaffTaskPage() {
               </Button>
             ) : null}
             {permissions.canDelete ? (
-              <Button variant="ghost"
+              <Button variant="ghost" size="icon"
                 type="button"
                 title="Delete task"
                 aria-label="Delete task"
@@ -2433,7 +2433,7 @@ export function StaffTaskPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-ink-800">Collaborators</h2>
               {permissions.canEdit ? (
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   title="Edit collaborators"
                   aria-label="Edit collaborators"

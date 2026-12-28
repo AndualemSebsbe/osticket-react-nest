@@ -1030,7 +1030,7 @@ export function AdminListsPage() {
                     >
                       Disable
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       onClick={() => handleMassItemAction('delete')}
                       title="Delete selected items"
@@ -1748,7 +1748,7 @@ export function AdminListsPage() {
                 <span className="text-xs font-semibold text-ink-700">
                   {selectedListIds.length} selected
                 </span>
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   onClick={handleMassListDelete}
                   title="Delete selected lists"
@@ -1965,7 +1965,7 @@ export function AdminListsPage() {
                 <span className="text-xs font-semibold text-ink-700">
                   {selectedStatusIds.length} selected
                 </span>
-                <Button variant="ghost"
+                <Button variant="ghost" size="icon"
                   type="button"
                   onClick={handleMassStatusDelete}
                   title="Delete selected statuses"

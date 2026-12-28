@@ -39,19 +39,44 @@ function todayYMD() {
   return daysAgoYMD(0);
 }
 
-// "This week" starts on Monday of the current week.
-function thisWeekStartYMD() {
-  const d = new Date();
-  const offsetFromMonday = (d.getDay() + 6) % 7;
-  return daysAgoYMD(offsetFromMonday);
-}
-
-// "This month" starts on the 1st of the current month.
-function thisMonthStartYMD() {
-  const d = new Date();
+function formatYMD(d: Date) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
-  return `${y}-${m}-01`;
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function parseLocalYMD(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return new Date();
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function computeStartFromEnd(endStr: string, periodVal: string) {
+  const end = parseLocalYMD(endStr);
+  const start = new Date(end);
+  if (periodVal === "today") {
+    return formatYMD(end);
+  }
+  if (periodVal === "+7 days") {
+    start.setDate(start.getDate() - 6);
+    return formatYMD(start);
+  }
+  if (periodVal === "+14 days") {
+    start.setDate(start.getDate() - 13);
+    return formatYMD(start);
+  }
+  if (periodVal === "+1 month") {
+    start.setMonth(start.getMonth() - 1);
+    start.setDate(start.getDate() + 1);
+    return formatYMD(start);
+  }
+  if (periodVal === "+3 months") {
+    start.setMonth(start.getMonth() - 3);
+    start.setDate(start.getDate() + 1);
+    return formatYMD(start);
+  }
+  return formatYMD(start);
 }
 
 function RoleBadge({ role }: { role: AgentReportPerson["role"] }) {
@@ -76,19 +101,15 @@ function RoleBadge({ role }: { role: AgentReportPerson["role"] }) {
   );
 }
 
-const PRESET_OPTIONS: Array<{ id: AgentReportPreset; label: string }> = [
-  { id: "today", label: "Today" },
-  { id: "week", label: "This Week" },
-  { id: "month", label: "This Month" },
-  { id: "custom", label: "Custom" },
-];
-
 export function AgentReportsPanel() {
   const { user } = useAuth();
   const isSuperAdmin = isSuperAdminRole(user?.role);
 
-  const [preset, setPreset] = useState<AgentReportPreset>("week");
-  const [startDate, setStartDate] = useState<string>(() => thisWeekStartYMD());
+  const [preset, setPreset] = useState<AgentReportPreset>("custom");
+  const [period, setPeriod] = useState("+7 days");
+  const [startDate, setStartDate] = useState<string>(() =>
+    computeStartFromEnd(todayYMD(), "+7 days"),
+  );
   const [endDate, setEndDate] = useState<string>(todayYMD);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -286,26 +307,31 @@ export function AgentReportsPanel() {
     void loadReport(queryParams);
   }, [loadReport, queryParams]);
 
-  function handlePresetChange(next: AgentReportPreset) {
-    setPreset(next);
-    if (next === "today") {
-      const t = todayYMD();
-      setStartDate(t);
-      setEndDate(t);
-    } else if (next === "week") {
-      setStartDate(thisWeekStartYMD());
-      setEndDate(todayYMD());
-    } else if (next === "month") {
-      setStartDate(thisMonthStartYMD());
-      setEndDate(todayYMD());
-    } else if (next === "custom" && report?.timeframe) {
-      setStartDate(report.timeframe.startDateInput);
-      setEndDate(report.timeframe.endDateInput);
+  function handlePeriodChange(newPeriod: string) {
+    setPeriod(newPeriod);
+    const todayStr = todayYMD();
+    if (newPeriod === "now") {
+      setEndDate(todayStr);
+      setPreset("custom");
+    } else if (newPeriod === "custom") {
+      setPreset("custom");
+    } else if (newPeriod === "today") {
+      const anchorEnd = endDate || todayStr;
+      setStartDate(anchorEnd);
+      setEndDate(anchorEnd);
+      setPreset("today");
+    } else {
+      const anchorEnd = endDate || todayStr;
+      const nextStart = computeStartFromEnd(anchorEnd, newPeriod);
+      setStartDate(nextStart);
+      setEndDate(anchorEnd);
+      setPreset("custom");
     }
   }
 
   function handleStartDateChange(val: string) {
     setStartDate(val);
+    setPeriod("custom");
     if (preset === "today") {
       setEndDate(val);
     } else {
@@ -316,6 +342,7 @@ export function AgentReportsPanel() {
 
   function handleEndDateChange(val: string) {
     setEndDate(val);
+    setPeriod("custom");
     setPreset("custom");
     if (startDate && val < startDate) setStartDate(val);
   }
@@ -455,57 +482,188 @@ export function AgentReportsPanel() {
         </div>
       ) : null}
 
-      {/* KPI Summary Cards */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500">
-            <UserCheck className="h-3.5 w-3.5 text-blue-600" />
-            Open (in timeline)
-          </p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-blue-700 dark:text-blue-400">
-            {summary.openInPeriod}
-          </p>
-        </div>
+      {/* Controls */}
+      <div className="space-y-3 rounded-xl border border-line bg-paper/60 p-3.5 dark:bg-slate-900/40">
+        {/* Date inputs, Period, Department & Superadmin Role filter */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+              <span className="mb-1 flex items-center gap-1">
+                <CalendarDays className="h-3.5 w-3.5" />
+                From date
+              </span>
+              <input
+                type="date"
+                value={startDate}
+                max={preset === "today" ? undefined : endDate || undefined}
+                onChange={(e) => handleStartDateChange(e.target.value)}
+                className={`${inputClass} w-44 text-sm font-normal`}
+              />
+            </label>
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+              <span className="mb-1 flex items-center gap-1">
+                <CalendarDays className="h-3.5 w-3.5" />
+                To date
+              </span>
+              <input
+                type="date"
+                value={preset === "today" ? startDate : endDate}
+                min={preset === "today" ? undefined : startDate || undefined}
+                onChange={(e) => handleEndDateChange(e.target.value)}
+                className={`${inputClass} w-44 text-sm font-normal`}
+              />
+            </label>
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+              <span className="mb-1 block">Period</span>
+              <Select name="period" value={period} onValueChange={handlePeriodChange}>
+                <SelectTrigger className={`${inputClass} w-40 text-sm font-normal`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="now">Up to today</SelectItem>
+                  <SelectItem value="today">Single Day</SelectItem>
+                  <SelectItem value="+7 days">One Week</SelectItem>
+                  <SelectItem value="+14 days">Two Weeks</SelectItem>
+                  <SelectItem value="+1 month">One Month</SelectItem>
+                  <SelectItem value="+3 months">One Quarter</SelectItem>
+                  <SelectItem value="custom">Custom range</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            {isSuperAdmin ? (
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
+                <span className="mb-1 block">Department</span>
+                <Select value={deptId || "__all__"} onValueChange={(value) => handleDeptChange(value === "__all__" ? "" : value)}>
+                  <SelectTrigger aria-label="Department" className={`${inputClass} w-56 text-sm font-normal`}>
+                    <SelectValue placeholder="All departments" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All departments</SelectItem>
+                    {(report?.departments || []).map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.name} ({d.adminCount} admin
+                        {d.adminCount === 1 ? "" : "s"}, {d.agentCount} agent
+                        {d.agentCount === 1 ? "" : "s"})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+            ) : null}
+          </div>
 
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <p className="text-xs font-medium text-ink-500">Reopened</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400">
-            {summary.reopenedInPeriod}
-          </p>
-        </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {isSuperAdmin ? (
+              <div className="flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
+                {(
+                  [
+                    { id: "all", label: "All staff" },
+                    { id: "admin", label: "Admins" },
+                    { id: "agent", label: "Agents" },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    variant={roleFilter === item.id ? "default" : "ghost"}
+                    size="sm"
+                    onClick={() => {
+                      setRoleFilter(item.id);
+                      setSelectedStaffId("");
+                    }}
+                    className={`h-auto rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                      roleFilter === item.id ? "" : "text-ink-600 hover:bg-paper"
+                    }`}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
 
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <p className="text-xs font-medium text-ink-500">Assigned</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-purple-700 dark:text-purple-400">
-            {summary.assignedInPeriod}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <p className="text-xs font-medium text-ink-500">Closed</p>
-          <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-            {summary.closedInPeriod}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <p className="text-xs font-medium text-ink-500">Overdue</p>
-          <p
-            className={`mt-2 text-2xl font-bold tabular-nums ${summary.overdueInPeriod > 0 ? "text-rose-600" : "text-ink-900 dark:text-white"}`}
-          >
-            {summary.overdueInPeriod}
-          </p>
+            {report?.timeframe ? (
+              <span className="text-xs font-medium text-ink-600">
+                Range:{" "}
+                <strong className="text-ink-800 dark:text-slate-200">
+                  {report.timeframe.displayRange}
+                </strong>
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      {/* Controls */}
-      <div className="space-y-3 rounded-xl border border-line bg-paper/60 p-3.5 dark:bg-slate-900/40">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-12">
+      {/* Activity Timeline Chart */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-ink-800 dark:text-white">
+              Ticket Activity Timeline
+            </h3>
+            {selectedPerson ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                Focused: {selectedPerson.name}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setSelectedStaffId("")}
+                  aria-label="Show all matching staff"
+                  className="h-auto w-auto rounded-full p-0.5 text-white hover:bg-white/20 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </Button>
+              </span>
+            ) : (
+              <span className="text-xs text-ink-500">
+                Click any row below to inspect a single{" "}
+                {isSuperAdmin ? "person" : "agent"}
+              </span>
+            )}
+          </div>
+          {report?.timeframe.granularity === "hour" ? (
+            <span className="text-xs font-medium text-ink-500">
+              Hourly breakdown
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-ink-500">
+              Daily breakdown
+            </span>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="flex h-56 items-center justify-center rounded-xl border border-line text-sm text-ink-500">
+            Loading report timeline…
+          </div>
+        ) : report?.chart ? (
+          <ActivityChart
+            plots={report.chart}
+            visibleSeries={visibleSeries}
+            onToggleSeries={toggleSeries}
+            granularity={report.timeframe.granularity}
+          />
+        ) : null}
+      </section>
+
+      {/* Staff Table */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-ink-800 dark:text-white">
+              <Users className="h-4 w-4 text-ink-500" />
+              {isSuperAdmin ? "Staff Report" : "Agents Report"} (
+              {report?.staff.length || 0})
+            </h3>
+            {debouncedQuery ? (
+              <span className="block text-xs text-ink-500">
+                Filtered by &ldquo;{debouncedQuery}&rdquo;
+              </span>
+            ) : null}
+          </div>
+
           {/* Search input with live autocomplete dropdown */}
-          <div
-            ref={searchBoxRef}
-            className={isSuperAdmin ? "xl:col-span-4" : "xl:col-span-5"}
-          >
+          <div ref={searchBoxRef} className="w-full sm:w-80">
             <label
               htmlFor="agent-report-search"
               className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-ink-500"
@@ -634,204 +792,14 @@ export function AgentReportsPanel() {
               ) : null}
             </div>
           </div>
-
-          {/* Superadmin Department Picker */}
-          {isSuperAdmin ? (
-            <div className="xl:col-span-4">
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-                Department
-              </label>
-              <Select value={deptId || "__all__"} onValueChange={(value) => handleDeptChange(value === "__all__" ? "" : value)}>
-                <SelectTrigger aria-label="Department" className="text-sm">
-                  <SelectValue placeholder="All departments" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All departments</SelectItem>
-                  {(report?.departments || []).map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name} ({d.adminCount} admin
-                      {d.adminCount === 1 ? "" : "s"}, {d.agentCount} agent
-                      {d.agentCount === 1 ? "" : "s"})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-
-          {/* Timeline Preset Pills */}
-          <div className={isSuperAdmin ? "xl:col-span-4" : "xl:col-span-7"}>
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-              Timeline
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_OPTIONS.map((opt) => {
-                const active = preset === opt.id;
-                return (
-                  <Button
-                    key={opt.id}
-                    type="button"
-                    variant={active ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => handlePresetChange(opt.id)}
-                    className={`min-h-10 rounded-xl px-3.5 text-xs font-semibold ${
-                      active ? "" : "text-ink-700"
-                    }`}
-                  >
-                    {opt.label}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
         </div>
 
-        {/* Date inputs & Superadmin Role filter */}
-        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line/70 pt-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-              <span className="mb-1 flex items-center gap-1">
-                <CalendarDays className="h-3.5 w-3.5" />
-                From date
-              </span>
-              <input
-                type="date"
-                value={startDate}
-                max={preset === "today" ? undefined : endDate || undefined}
-                onChange={(e) => handleStartDateChange(e.target.value)}
-                className={`${inputClass} w-44 text-sm font-normal`}
-              />
-            </label>
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-              <span className="mb-1 flex items-center gap-1">
-                <CalendarDays className="h-3.5 w-3.5" />
-                To date
-              </span>
-              <input
-                type="date"
-                value={preset === "today" ? startDate : endDate}
-                min={preset === "today" ? undefined : startDate || undefined}
-                onChange={(e) => handleEndDateChange(e.target.value)}
-                className={`${inputClass} w-44 text-sm font-normal`}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {isSuperAdmin ? (
-              <div className="flex items-center gap-1 rounded-xl border border-line bg-surface p-1">
-                {(
-                  [
-                    { id: "all", label: "All staff" },
-                    { id: "admin", label: "Admins" },
-                    { id: "agent", label: "Agents" },
-                  ] as const
-                ).map((item) => (
-                  <Button
-                    key={item.id}
-                    type="button"
-                    variant={roleFilter === item.id ? "default" : "ghost"}
-                    size="sm"
-                    onClick={() => {
-                      setRoleFilter(item.id);
-                      setSelectedStaffId("");
-                    }}
-                    className={`h-auto rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                      roleFilter === item.id ? "" : "text-ink-600 hover:bg-paper"
-                    }`}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-
-            {report?.timeframe ? (
-              <span className="text-xs font-medium text-ink-600">
-                Range:{" "}
-                <strong className="text-ink-800 dark:text-slate-200">
-                  {report.timeframe.displayRange}
-                </strong>
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {/* Activity Timeline Chart */}
-      <section className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-ink-800 dark:text-white">
-              Ticket Activity Timeline
-            </h3>
-            {selectedPerson ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                Focused: {selectedPerson.name}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setSelectedStaffId("")}
-                  aria-label="Show all matching staff"
-                  className="h-auto w-auto rounded-full p-0.5 text-white hover:bg-white/20 hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </Button>
-              </span>
-            ) : (
-              <span className="text-xs text-ink-500">
-                Click any row below to inspect a single{" "}
-                {isSuperAdmin ? "person" : "agent"}
-              </span>
-            )}
-          </div>
-          {report?.timeframe.granularity === "hour" ? (
-            <span className="text-xs font-medium text-ink-500">
-              Hourly breakdown
-            </span>
-          ) : (
-            <span className="text-xs font-medium text-ink-500">
-              Daily breakdown
-            </span>
-          )}
-        </div>
-
-        {loading ? (
-          <div className="flex h-56 items-center justify-center rounded-xl border border-line text-sm text-ink-500">
-            Loading report timeline…
-          </div>
-        ) : report?.chart ? (
-          <ActivityChart
-            plots={report.chart}
-            visibleSeries={visibleSeries}
-            onToggleSeries={toggleSeries}
-            granularity={report.timeframe.granularity}
-          />
-        ) : null}
-      </section>
-
-      {/* Staff Table */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-ink-800 dark:text-white">
-            <Users className="h-4 w-4 text-ink-500" />
-            {isSuperAdmin ? "Staff Report" : "Agents Report"} (
-            {report?.staff.length || 0})
-          </h3>
-          {debouncedQuery ? (
-            <span className="text-xs text-ink-500">
-              Filtered by &ldquo;{debouncedQuery}&rdquo;
-            </span>
-          ) : null}
-        </div>
-
-        <Table className="w-full min-w-[960px] text-left text-sm">
+        <Table className="w-full min-w-[1040px] text-left text-sm">
           <TableHeader className="border-b border-line bg-paper text-[11px] uppercase tracking-wide text-ink-600">
             <TableRow>
               <TableCell variant="header" className="px-4 py-3 font-semibold">Person</TableCell>
               {showRoleCol ? (
-                <TableCell variant="header" className="px-3 py-3 font-semibold">Role</TableCell>
+                <TableCell variant="header" className="w-32 min-w-[110px] whitespace-nowrap px-3 py-3 font-semibold">Role</TableCell>
               ) : null}
               {showDeptCol ? (
                 <TableCell variant="header" className="px-3 py-3 font-semibold">Department</TableCell>
@@ -904,7 +872,7 @@ export function AgentReportsPanel() {
                         </div>
                       </TableCell>
                       {showRoleCol ? (
-                        <TableCell className="px-3 py-2.5">
+                        <TableCell className="w-32 min-w-[110px] whitespace-nowrap px-3 py-2.5">
                           <RoleBadge role={person.role} />
                         </TableCell>
                       ) : null}

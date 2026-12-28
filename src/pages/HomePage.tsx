@@ -1410,7 +1410,7 @@ export function HomePage() {
                   </div>
 
                   <div className="pt-4 border-t border-line flex items-center justify-between">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       disabled={submittingTicket}
                       onClick={() => setWizardStep(5)}
                       title="Edit details"

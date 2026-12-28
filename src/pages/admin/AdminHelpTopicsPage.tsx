@@ -682,7 +682,7 @@ export function AdminHelpTopicsPage() {
               <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('enable')}>Enable</Button>
               <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('disable')}>Disable</Button>
               <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('archive')}>Archive</Button>
-              <Button variant="ghost"
+              <Button variant="ghost" size="icon"
                 type="button"
                 disabled={saving || !selected.size}
                 title="Delete selected help topics"
@@ -740,7 +740,7 @@ export function AdminHelpTopicsPage() {
                 <TableCell className="px-3 py-3 text-ink-600">{topic.forms.length}</TableCell>
                 <TableCell className="whitespace-nowrap px-3 py-3 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Edit help topic"
@@ -750,7 +750,7 @@ export function AdminHelpTopicsPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost"
+                    <Button variant="ghost" size="icon"
                       type="button"
                       disabled={saving}
                       title="Delete help topic"

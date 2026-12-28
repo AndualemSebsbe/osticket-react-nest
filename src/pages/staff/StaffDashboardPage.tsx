@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ActivityChart } from '../../components/ActivityChart'
+import { WorkloadOverview } from '../../components/WorkloadOverview'
 import { Card, PageHeader, inputClass, btnPrimary, btnGhost } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from '../../components/ui/table'
@@ -109,18 +110,49 @@ function formatYMD(d: Date) {
   return `${y}-${m}-${day}`
 }
 
+function parseLocalYMD(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return new Date()
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
+function computeStartFromEnd(endStr: string, periodVal: string) {
+  const end = parseLocalYMD(endStr)
+  const start = new Date(end)
+  if (periodVal === 'today') {
+    return formatYMD(end)
+  }
+  if (periodVal === '+7 days') {
+    start.setDate(start.getDate() - 6)
+    return formatYMD(start)
+  }
+  if (periodVal === '+14 days') {
+    start.setDate(start.getDate() - 13)
+    return formatYMD(start)
+  }
+  if (periodVal === '+1 month') {
+    start.setMonth(start.getMonth() - 1)
+    start.setDate(start.getDate() + 1)
+    return formatYMD(start)
+  }
+  if (periodVal === '+3 months') {
+    start.setMonth(start.getMonth() - 3)
+    start.setDate(start.getDate() + 1)
+    return formatYMD(start)
+  }
+  return formatYMD(start)
+}
+
 export function StaffDashboardPage() {
   const { user } = useAuth()
   const isAdmin = isAdminRole(user?.role)
   const isAgent = !isAdmin
 
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date()
-    d.setMonth(d.getMonth() - 1)
-    return formatYMD(d)
-  })
+  const [startDate, setStartDate] = useState(() =>
+    computeStartFromEnd(formatYMD(new Date()), '+7 days'),
+  )
   const [endDate, setEndDate] = useState(() => formatYMD(new Date()))
-  const [period, setPeriod] = useState('now')
+  const [period, setPeriod] = useState('+7 days')
   const [activeTab, setActiveTab] = useState<TabGroup>(isAgent ? 'staff' : 'dept')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -162,25 +194,28 @@ export function StaffDashboardPage() {
   }
 
   useEffect(() => {
-    void loadData()
+    void loadData(startDate, period, period === 'now' ? undefined : endDate)
   }, [])
 
   function handleFilterSubmit(e: React.FormEvent) {
     e.preventDefault()
-    void loadData(startDate, period, period === 'custom' ? endDate : undefined)
+    void loadData(startDate, period, period === 'now' ? undefined : endDate)
   }
 
   function handlePeriodChange(newPeriod: string) {
     setPeriod(newPeriod)
     const todayStr = formatYMD(new Date())
-    if (newPeriod === 'today') {
-      setStartDate(todayStr)
+    if (newPeriod === 'now') {
       setEndDate(todayStr)
-      void loadData(todayStr, 'today')
+      void loadData(startDate, 'now')
     } else if (newPeriod === 'custom') {
       void loadData(startDate, 'custom', endDate)
     } else {
-      void loadData(startDate, newPeriod)
+      const anchorEnd = endDate || todayStr
+      const nextStart = computeStartFromEnd(anchorEnd, newPeriod)
+      setStartDate(nextStart)
+      setEndDate(anchorEnd)
+      void loadData(nextStart, newPeriod, anchorEnd)
     }
   }
 
@@ -200,31 +235,6 @@ export function StaffDashboardPage() {
     void loadData(nextStart, 'custom', val)
   }
 
-  function applyQuickPreset(preset: 'today' | 'week' | 'month') {
-    const today = new Date()
-    const todayStr = formatYMD(today)
-    if (preset === 'today') {
-      setStartDate(todayStr)
-      setEndDate(todayStr)
-      setPeriod('today')
-      void loadData(todayStr, 'today')
-    } else if (preset === 'week') {
-      const d = new Date(today.getTime() - 6 * 86400000)
-      const s = formatYMD(d)
-      setStartDate(s)
-      setEndDate(todayStr)
-      setPeriod('+7 days')
-      void loadData(s, '+7 days')
-    } else {
-      const d = new Date(today.getTime() - 29 * 86400000)
-      const s = formatYMD(d)
-      setStartDate(s)
-      setEndDate(todayStr)
-      setPeriod('+1 month')
-      void loadData(s, '+1 month')
-    }
-  }
-
   function toggleSeries(event: string) {
     setVisibleSeries((prev) => ({
       ...prev,
@@ -236,7 +246,7 @@ export function StaffDashboardPage() {
     try {
       setExporting(true)
       const targetTab = isAgent ? 'staff' : activeTab
-      await downloadDashboardExport(targetTab, startDate, period, undefined, period === 'custom' ? endDate : undefined)
+      await downloadDashboardExport(targetTab, startDate, period, undefined, period === 'now' ? undefined : endDate)
     } catch (err) {
       console.error('Export failed:', err)
     } finally {
@@ -282,7 +292,7 @@ export function StaffDashboardPage() {
     }
   }, [currentTable])
 
-  const workload = overview?.workload || { open: 0, pending: 0, overdue: 0, unassigned: 0, closed: 0 }
+  const workload = overview?.workload || { open: 0, pending: 0, overdue: 0, assigned: 0, unassigned: 0, closed: 0, reopened: 0 }
 
   return (
     <div className="space-y-6">
@@ -314,76 +324,7 @@ export function StaffDashboardPage() {
       />
 
       {/* Current Workload overview */}
-      <section aria-labelledby="workload-heading">
-        <div className="mb-2.5 flex items-center justify-between">
-          <h2 id="workload-heading" className="text-sm font-semibold text-ink-800">
-            {isAgent ? 'My Current Statistics' : 'Current Workload'}
-          </h2>
-          <Link
-            to={isAgent ? '/scp/tickets?queue=mine' : '/scp/tickets'}
-            className="text-xs font-semibold text-brand-600 hover:text-brand-700"
-          >
-            {isAgent ? 'View my tickets →' : 'View all tickets →'}
-          </Link>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Link to={isAgent ? '/scp/tickets?queue=mine' : '/scp/tickets?queue=open'} className="group">
-            <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-ink-600">
-                  {isAgent ? 'My open tickets' : 'Open tickets'}
-                </span>
-                <span className="rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">Live</span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-ink-800">{workload.open}</p>
-              <span className="mt-1 block text-xs text-ink-400 group-hover:text-brand-600">Open queue ↗</span>
-            </Card>
-          </Link>
-          <Link to="/scp/tickets?queue=pending" className="group">
-            <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-ink-600">Pending</span>
-                <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Live</span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-ink-800">{workload.pending}</p>
-              <span className="mt-1 block text-xs text-ink-400 group-hover:text-brand-600">Open queue ↗</span>
-            </Card>
-          </Link>
-          <Link to="/scp/tickets?queue=overdue" className="group">
-            <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-ink-600">Overdue</span>
-                <span className="rounded-lg bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">Live</span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-ink-800">{workload.overdue}</p>
-              <span className="mt-1 block text-xs text-ink-400 group-hover:text-brand-600">Open queue ↗</span>
-            </Card>
-          </Link>
-          {isAgent ? (
-            <Link to="/scp/tickets?queue=closed" className="group">
-              <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-ink-600">My closed tickets</span>
-                  <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Total</span>
-                </div>
-                <p className="mt-3 text-3xl font-bold tracking-tight text-ink-800">{workload.closed ?? 0}</p>
-                <span className="mt-1 block text-xs text-ink-400 group-hover:text-brand-600">Open queue ↗</span>
-              </Card>
-            </Link>
-          ) : (
-            <Link to="/scp/tickets?queue=unassigned" className="group">
-              <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-ink-600">Unassigned</span>
-                  <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">Live</span>
-                </div>
-                <p className="mt-3 text-3xl font-bold tracking-tight text-ink-800">{workload.unassigned}</p>
-                <span className="mt-1 block text-xs text-ink-400 group-hover:text-brand-600">Open queue ↗</span>
-              </Card>
-            </Link>
-          )}
-        </div>
-      </section>
+      <WorkloadOverview workload={workload} isAgent={isAgent} />
 
       {/* Timeframe Form */}
       <Card className="space-y-4">
@@ -442,36 +383,6 @@ export function StaffDashboardPage() {
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </Button>
           </form>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button variant="ghost"
-              type="button"
-              onClick={() => applyQuickPreset('today')}
-              className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
-                period === 'today' ? 'bg-brand-600 text-white' : 'border border-line bg-surface text-ink-700 hover:bg-paper'
-              }`}
-            >
-              Today
-            </Button>
-            <Button variant="ghost"
-              type="button"
-              onClick={() => applyQuickPreset('week')}
-              className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
-                period === '+7 days' ? 'bg-brand-600 text-white' : 'border border-line bg-surface text-ink-700 hover:bg-paper'
-              }`}
-            >
-              One Week
-            </Button>
-            <Button variant="ghost"
-              type="button"
-              onClick={() => applyQuickPreset('month')}
-              className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
-                period === '+1 month' ? 'bg-brand-600 text-white' : 'border border-line bg-surface text-ink-700 hover:bg-paper'
-              }`}
-            >
-              One Month
-            </Button>
-          </div>
         </div>
 
         <hr className="border-line" />
