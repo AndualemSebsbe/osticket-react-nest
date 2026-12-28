@@ -54,6 +54,9 @@ type Actor = {
   staff: any;
   isAdmin: boolean;
   isSuperAdmin: boolean;
+  usePrimaryRoleOnAssignment: boolean;
+  primaryDeptId: number;
+  primaryRoleId: number;
   name: string;
   deptIds: Set<number>;
   teamIds: Set<number>;
@@ -143,31 +146,40 @@ export class TasksService {
     ]);
     const isSuperAdmin = Boolean(Number(staff.issuperadmin));
     const isAdmin = isSuperAdmin || Boolean(Number(staff.isadmin));
+    const extra = parseJson(staff.extra);
+    const usePrimaryRoleOnAssignment = extra.def_assn_role === undefined ? true : Boolean(extra.def_assn_role);
+    const primaryDeptId = Number(staff.dept_id) || 0;
+    const primaryRoleId = Number(staff.role_id) || 0;
     const deptRoles = new Map<number, number>();
-    deptRoles.set(Number(staff.dept_id), Number(staff.role_id));
-    for (const access of deptAccess) deptRoles.set(Number(access.dept_id), Number(access.role_id));
+    if (primaryDeptId) deptRoles.set(primaryDeptId, primaryRoleId);
+    if (!isAdmin) {
+      for (const access of deptAccess) {
+        const deptId = Number(access.dept_id);
+        if (deptId && !deptRoles.has(deptId)) deptRoles.set(deptId, Number(access.role_id));
+      }
+    }
     const roleMap = new Map<number, Set<string>>();
     for (const role of roles) roleMap.set(Number(role.id), parsePermissions(role.permissions));
     const globalPermissions = new Set<string>();
-    if (isAdmin) TASK_PERMISSIONS.forEach(permission => globalPermissions.add(permission));
+    if (isSuperAdmin) TASK_PERMISSIONS.forEach(permission => globalPermissions.add(permission));
     else {
       for (const roleId of deptRoles.values()) {
         const permissions = roleMap.get(roleId);
         if (permissions) permissions.forEach(permission => globalPermissions.add(permission));
       }
     }
-    // Agents never get the ability to create tasks, even if a role/dept
-    // permission row grants task.create.
-    if (!isAdmin) globalPermissions.delete('task.create');
     // A regular administrator's jurisdiction is the single department assigned
     // by the super administrator; agents keep their configured department access.
     const deptIds = isSuperAdmin || isAdmin
-      ? new Set<number>([Number(staff.dept_id)].filter(Boolean))
-      : new Set<number>([Number(staff.dept_id), ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
+      ? new Set<number>([primaryDeptId].filter(Boolean))
+      : new Set<number>([primaryDeptId, ...deptAccess.map(access => Number(access.dept_id))].filter(Boolean));
     return {
       staff,
       isAdmin,
       isSuperAdmin,
+      usePrimaryRoleOnAssignment,
+      primaryDeptId,
+      primaryRoleId,
       name: staffName(staff),
       deptIds,
       teamIds: new Set(teamMembers.map(member => Number(member.team_id))),
@@ -177,25 +189,47 @@ export class TasksService {
     };
   }
 
+  private isTaskAssignedToActor(actor: Actor, task: any): boolean {
+    const staffId = Number(task.staff_id);
+    if (staffId && staffId === Number(actor.staff.staff_id)) return true;
+    const teamId = Number(task.team_id);
+    if (teamId && actor.teamIds.has(teamId)) return true;
+    return false;
+  }
+
   private permissionsForDept(actor: Actor, deptId: number): Set<string> {
-    if (actor.isAdmin) return ALL_TASK_PERMISSIONS;
+    if (actor.isSuperAdmin) return ALL_TASK_PERMISSIONS;
     const roleId = actor.deptRoles.get(deptId);
     return roleId ? actor.roles.get(roleId) || new Set() : new Set();
   }
 
+  private permissionsForTask(actor: Actor, task: any): Set<string> {
+    if (actor.isSuperAdmin) return ALL_TASK_PERMISSIONS;
+    const deptId = Number(task.dept_id);
+    const roleId = actor.deptRoles.get(deptId);
+    if (roleId !== undefined) return actor.roles.get(roleId) || new Set();
+    if (actor.usePrimaryRoleOnAssignment && this.isTaskAssignedToActor(actor, task)) {
+      return actor.roles.get(actor.primaryRoleId) || new Set();
+    }
+    return new Set();
+  }
+
   private hasDeptPermission(actor: Actor, deptId: number, permission: TaskPermission) {
-    return actor.isAdmin || this.permissionsForDept(actor, deptId).has(permission);
+    return actor.isSuperAdmin || this.permissionsForDept(actor, deptId).has(permission);
+  }
+
+  private hasTaskPermission(actor: Actor, task: any, permission: TaskPermission) {
+    return actor.isSuperAdmin || this.permissionsForTask(actor, task).has(permission);
   }
 
   private taskPermissions(actor: Actor, task: any) {
-    const deptId = Number(task.dept_id);
     return {
-      canEdit: this.hasDeptPermission(actor, deptId, 'task.edit'),
-      canAssign: this.hasDeptPermission(actor, deptId, 'task.assign'),
-      canTransfer: this.hasDeptPermission(actor, deptId, 'task.transfer'),
-      canReply: this.hasDeptPermission(actor, deptId, 'task.reply'),
-      canClose: this.hasDeptPermission(actor, deptId, 'task.close'),
-      canDelete: this.hasDeptPermission(actor, deptId, 'task.delete'),
+      canEdit: this.hasTaskPermission(actor, task, 'task.edit'),
+      canAssign: this.hasTaskPermission(actor, task, 'task.assign'),
+      canTransfer: this.hasTaskPermission(actor, task, 'task.transfer'),
+      canReply: this.hasTaskPermission(actor, task, 'task.reply'),
+      canClose: this.hasTaskPermission(actor, task, 'task.close'),
+      canDelete: this.hasTaskPermission(actor, task, 'task.delete'),
     };
   }
 
@@ -230,7 +264,7 @@ export class TasksService {
   }
 
   private assertPermission(actor: Actor, task: any, permission: TaskPermission, message: string) {
-    if (!this.hasDeptPermission(actor, Number(task.dept_id), permission)) throw new ForbiddenException(message);
+    if (!this.hasTaskPermission(actor, task, permission)) throw new ForbiddenException(message);
   }
 
   // ---------------------------------------------------------------------------
@@ -433,9 +467,15 @@ export class TasksService {
 
   private async visibleTasks(actor: Actor) {
     const lookups = await this.baseRows();
-    const visible: Array<ReturnType<TasksService['listView']>> = [];
+    const visible: Array<ReturnType<TasksService['listView']> & { permissions: ReturnType<TasksService['taskPermissions']> & { canCreate: boolean } }> = [];
+    const canCreate = actor.globalPermissions.has('task.create');
     for (const task of lookups.tasks) {
-      if (await this.canAccessTask(actor, task)) visible.push(this.listView(task, lookups));
+      if (await this.canAccessTask(actor, task)) {
+        visible.push({
+          ...this.listView(task, lookups),
+          permissions: { ...this.taskPermissions(actor, task), canCreate },
+        });
+      }
     }
     return visible;
   }
@@ -636,7 +676,9 @@ export class TasksService {
 
   async create(staffId: number, input: any, uploads: Upload[] = []) {
     const actor = await this.actor(staffId);
-    if (!actor.isAdmin) throw new ForbiddenException('Only administrators may create tasks.');
+    if (!actor.isSuperAdmin && !actor.globalPermissions.has('task.create')) {
+      throw new ForbiddenException('You do not have permission to create tasks.');
+    }
     const title = this.security.clean(input.title, 255);
     const description = this.security.clean(input.description ?? input.body, 20000);
     if (!title) throw new BadRequestException('Task title is required.');
@@ -663,8 +705,10 @@ export class TasksService {
       const team = await this.prisma.team.findUnique({ where: { team_id: teamId } });
       if (!team) throw new BadRequestException('Choose a valid team.');
     }
-    const dueAt = input.dueAt ? new Date(String(input.dueAt)) : null;
-    if (dueAt && Number.isNaN(dueAt.getTime())) throw new BadRequestException('Choose a valid due date.');
+    const dueAtRaw = String(input.dueAt ?? '').trim();
+    if (!dueAtRaw) throw new BadRequestException('Due date is required.');
+    const dueAt = new Date(dueAtRaw);
+    if (Number.isNaN(dueAt.getTime())) throw new BadRequestException('Choose a valid due date.');
     let ticketId = idOrZero(input.ticketId);
     if (ticketId) await this.assertTicketVisible(actor, ticketId);
     if (!ticketId) ticketId = 0n;

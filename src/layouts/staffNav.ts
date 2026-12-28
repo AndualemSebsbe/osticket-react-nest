@@ -111,16 +111,14 @@ const agentOnlyGroups: NavGroup[] = [
     items: [{ to: "/scp/admin/logs", label: "System Logs", icon: ScrollText }],
   },
   {
-    id: "tickets",
-    label: "Tickets",
+    id: "workspace",
+    label: "Workspace",
     icon: Ticket,
-    items: [{ to: "/scp/tickets", label: "Tickets", icon: Ticket }],
-  },
-  {
-    id: "canned",
-    label: "Canned Responses",
-    icon: MessageSquareText,
-    items: [{ to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText }],
+    items: [
+      { to: "/scp/tickets", label: "Tickets", icon: Ticket },
+      { to: "/scp/tasks", label: "Tasks", icon: ListChecks },
+      { to: "/scp/canned", label: "Canned Responses", icon: MessageSquareText },
+    ],
   },
 ];
 
@@ -138,6 +136,7 @@ export const agentTabs: { id: string; label: string; to: string }[] = [
 export const agentOnlyTabs: { id: string; label: string; to: string }[] = [
   { id: "dashboard", label: "Dashboard", to: "/scp" },
   { id: "system", label: "System Log", to: "/scp/admin/logs" },
+  { id: "tasks", label: "Tasks", to: "/scp/tasks" },
   { id: "tickets", label: "Tickets", to: "/scp/tickets" },
   { id: "canned", label: "Canned Responses", to: "/scp/canned" },
 ];
@@ -294,11 +293,12 @@ function matchesPath(pathname: string, item: NavItem) {
     : pathname === base || pathname.startsWith(`${base}/`);
 }
 
-export function agentGroupForPath(pathname: string) {
+export function agentGroupForPath(pathname: string, role?: UserRole | null) {
+  const list = role === 'agent' ? agentOnlyGroups : agentGroups;
   return (
-    agentGroups.find((g) =>
+    list.find((g) =>
       g.items.some((item) => matchesPath(pathname, item)),
-    ) ?? agentGroups[0]
+    ) ?? list[0]
   );
 }
 

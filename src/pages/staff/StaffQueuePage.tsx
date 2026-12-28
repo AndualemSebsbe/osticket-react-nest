@@ -842,8 +842,8 @@ export function StaffQueuePage() {
                   <TableCell className="px-4 py-3">
                     <div className="h-4 w-8 rounded-full bg-paper animate-pulse" />
                   </TableCell>
-                  {columns.map(() => (
-                    <TableCell key={index} className="px-4 py-3">
+                  {columns.map((column) => (
+                    <TableCell key={column.path} className="px-4 py-3">
                       {renderSkeletonCell()}
                     </TableCell>
                   ))}

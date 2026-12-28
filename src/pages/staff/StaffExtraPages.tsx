@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../../components/ui/button'
 
-import { Pencil, Trash2 } from 'lucide-react'
+import { Inbox, Pencil, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
@@ -129,6 +129,11 @@ export function StaffTasksPage() {
         const s = String(v || '')
         return s === '__none__' ? '' : s
       }
+      const dueRaw = String(form.get('dueAt') || '').trim()
+      if (!dueRaw) {
+        await alert('Due date is required.')
+        return
+      }
       await createApiTask({
         title: String(form.get('title') || ''),
         description: String(form.get('description') || ''),
@@ -136,7 +141,7 @@ export function StaffTasksPage() {
         assigneeId: norm(form.get('assigneeId')),
         teamId: norm(form.get('teamId')),
         ticketId: norm(form.get('ticketId')),
-        dueAt: String(form.get('dueAt') || '') ? new Date(String(form.get('dueAt'))).toISOString() : '',
+        dueAt: new Date(dueRaw).toISOString(),
       }, files)
       formElement.reset()
       setFiles([])
@@ -179,6 +184,17 @@ export function StaffTasksPage() {
   const counts = result?.counts
   const rows = result?.tasks || []
   const canCreateTask = (options?.permissions || []).includes('task.create')
+  const canFilterDepartments = user?.role === 'superadmin'
+  const effectiveDepartmentId = canFilterDepartments ? departmentId : ''
+  const hasActiveFilters = Boolean(q.trim() || effectiveDepartmentId || assigneeId)
+  const lockedDepartmentId = options?.departments?.[0]?.id || ''
+
+  function resetFilters() {
+    setQ('')
+    setDepartmentId('')
+    setAssigneeId('')
+    setPage(1)
+  }
   const queues: Array<{ id: NonNullable<ApiTaskQuery['queue']>; label: string; count?: number }> = [
     { id: 'open', label: 'Open', count: counts?.open },
     { id: 'overdue', label: 'Overdue', count: counts?.overdue },
@@ -285,7 +301,7 @@ export function StaffTasksPage() {
               </Select>
             </Field>
             <Field label="Due">
-              <input name="dueAt" type="datetime-local" className={inputClass} />
+              <input name="dueAt" type="datetime-local" required className={inputClass} />
             </Field>
             <Field label="Attachments">
               <input
@@ -305,12 +321,20 @@ export function StaffTasksPage() {
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Search tasks" className={inputClass} />
-        <Select value={departmentId || "__all__"} onValueChange={(value) => { setDepartmentId(value === "__all__" ? "" : value); setPage(1) }}>
-          <SelectTrigger className={inputClass}>
-            <SelectValue placeholder="All departments" />
+        <Select
+          value={canFilterDepartments ? (departmentId || '__all__') : lockedDepartmentId}
+          onValueChange={(value) => {
+            if (!canFilterDepartments) return
+            setDepartmentId(value === '__all__' ? '' : value)
+            setPage(1)
+          }}
+          disabled={!canFilterDepartments}
+        >
+          <SelectTrigger className={inputClass} aria-label="Filter by department">
+            <SelectValue placeholder={canFilterDepartments ? 'All departments' : 'Department'} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">All departments</SelectItem>
+            {canFilterDepartments ? <SelectItem value="__all__">All departments</SelectItem> : null}
             {(options?.departments || []).map((department) => (
               <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
             ))}
@@ -356,8 +380,41 @@ export function StaffTasksPage() {
 
       {loading ? <Card><p className="text-sm text-ink-600">Loading tasks...</p></Card> : null}
 
-      {!loading && rows.length === 0 ? <Card><p className="text-sm text-ink-600">No tasks in this view.</p></Card> : null}
+      {!loading && rows.length === 0 ? (
+        <Card className="mt-4 py-12 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-brand-100 text-brand-600">
+            <Inbox className="h-7 w-7" />
+          </div>
+          <h3 className="mt-4 text-sm font-semibold text-ink-800">
+            No tasks in this queue.
+          </h3>
+          <p className="mt-1 text-sm text-ink-500">
+            There are no tasks matching{' '}
+            {hasActiveFilters ? 'the current filters' : 'this queue'}.{' '}
+            {hasActiveFilters ? (
+              <Button
+                variant="ghost"
+                type="button"
+                className="font-medium text-brand-600 underline underline-offset-4 hover:text-brand-700"
+                onClick={resetFilters}
+              >
+                Reset filters
+              </Button>
+            ) : null}
+          </p>
+          {!hasActiveFilters && canCreateTask ? (
+            <div className="mt-6 flex items-center justify-center gap-2">
+              <Button variant="default" type="button" className={btnPrimary} onClick={() => setAdding(true)}>
+                New task
+              </Button>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
 
+      {!loading && rows.length > 0 ? (
+        <>
+      <div className="hidden lg:block">
       <Table className="w-full min-w-[56rem] text-left text-sm">
         <TableHeader className="bg-paper text-ink-600">
           <TableRow>
@@ -395,18 +452,21 @@ export function StaffTasksPage() {
               <TableCell className="px-4 py-3"><StatusBadge status={task.status === 'open' ? 'open' : 'closed'} /></TableCell>
               <TableCell className="px-4 py-3">
                 <div className="flex flex-wrap gap-2">
-                  {task.status === 'open' && !task.assigneeId && !task.teamId ? (
+                  {task.status === 'open' && task.permissions?.canAssign && !task.assigneeId && !task.teamId ? (
                     <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</Button>
                   ) : null}
-                  <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
-                    {task.status === 'open' ? 'Close' : 'Reopen'}
-                  </Button>
+                  {task.permissions?.canClose ? (
+                    <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
+                      {task.status === 'open' ? 'Close' : 'Reopen'}
+                    </Button>
+                  ) : null}
                 </div>
               </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      </div>
 
       <ul className="grid gap-3 lg:hidden">
         {rows.map((task) => (
@@ -430,18 +490,22 @@ export function StaffTasksPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <StatusBadge status={task.status === 'open' ? 'open' : 'closed'} />
-                  {task.status === 'open' && !task.assigneeId && !task.teamId ? (
+                  {task.status === 'open' && task.permissions?.canAssign && !task.assigneeId && !task.teamId ? (
                     <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</Button>
                   ) : null}
-                  <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
-                    {task.status === 'open' ? 'Close' : 'Reopen'}
-                  </Button>
+                  {task.permissions?.canClose ? (
+                    <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
+                      {task.status === 'open' ? 'Close' : 'Reopen'}
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </Card>
           </li>
         ))}
       </ul>
+        </>
+      ) : null}
 
       {result && result.pages > 1 ? (
         <div className="mt-4 flex items-center justify-between gap-3">

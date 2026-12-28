@@ -31,6 +31,16 @@ export interface StaffAuthorization {
   permissions: string[]
 }
 
+export type TaskPermission =
+  | 'task.create'
+  | 'task.edit'
+  | 'task.assign'
+  | 'task.transfer'
+  | 'task.reply'
+  | 'task.close'
+  | 'task.delete'
+
+export type StaffPermission = TicketPermission | TaskPermission
 export type TicketPermissionContext = {
   departmentId?: string
   /** Ticket records in the local store use `deptId`; API authorization uses departmentId. */
@@ -39,6 +49,16 @@ export type TicketPermissionContext = {
   assigneeId?: string
   teamId?: string
 }
+
+const ALL_TASK_PERMS: TaskPermission[] = [
+  'task.create',
+  'task.edit',
+  'task.assign',
+  'task.transfer',
+  'task.reply',
+  'task.close',
+  'task.delete',
+]
 
 const ALL_TICKET_PERMS: TicketPermission[] = [
   'ticket.create',
@@ -59,7 +79,7 @@ const ALL_TICKET_PERMS: TicketPermission[] = [
 
 export function canTicketPermission(
   auth: StaffAuthorization | null | undefined,
-  permission: TicketPermission,
+  permission: StaffPermission,
   ticket?: TicketPermissionContext | null,
   currentStaffId?: string,
 ): boolean {
@@ -85,8 +105,8 @@ export function canTicketPermission(
   return permission === 'ticket.create'
 }
 
-export function ticketPermissionLabel(permission: TicketPermission): string {
-  const labels: Record<TicketPermission, string> = {
+export function ticketPermissionLabel(permission: StaffPermission): string {
+  const labels: Record<StaffPermission, string> = {
     'ticket.create': 'create tickets',
     'ticket.edit': 'edit this ticket',
     'ticket.assign': 'assign this ticket',
@@ -101,12 +121,19 @@ export function ticketPermissionLabel(permission: TicketPermission): string {
     'ticket.close': 'change this ticket status',
     'ticket.delete': 'delete this ticket',
     'thread.edit': 'edit thread entries',
+    'task.create': 'create tasks',
+    'task.edit': 'edit this task',
+    'task.assign': 'assign this task',
+    'task.transfer': 'transfer this task',
+    'task.reply': 'post updates to this task',
+    'task.close': 'change this task status',
+    'task.delete': 'delete this task',
   }
   return labels[permission] || permission
 }
 
-export function hasAnyTicketPermission(auth: StaffAuthorization | null | undefined, permissions: TicketPermission[], ticket?: TicketPermissionContext | null, currentStaffId?: string) {
+export function hasAnyTicketPermission(auth: StaffAuthorization | null | undefined, permissions: StaffPermission[], ticket?: TicketPermissionContext | null, currentStaffId?: string) {
   return permissions.some((p) => canTicketPermission(auth, p, ticket, currentStaffId))
 }
 
-export { ALL_TICKET_PERMS }
+export { ALL_TICKET_PERMS, ALL_TASK_PERMS }
