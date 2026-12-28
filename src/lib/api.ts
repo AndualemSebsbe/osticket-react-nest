@@ -2671,6 +2671,8 @@ export function checkApiSystemLogsAuth() {
 
 export function getApiSystemLogs(params?: {
   type?: string
+  activity?: string
+  actor?: string
   startDate?: string
   endDate?: string
   search?: string
@@ -2681,6 +2683,8 @@ export function getApiSystemLogs(params?: {
 }) {
   const query = new URLSearchParams()
   if (params?.type && params.type !== 'all') query.set('type', params.type)
+  if (params?.activity && params.activity !== 'all') query.set('activity', params.activity)
+  if (params?.actor && params.actor !== 'all') query.set('actor', params.actor)
   if (params?.startDate) query.set('startDate', params.startDate)
   if (params?.endDate) query.set('endDate', params.endDate)
   if (params?.search) query.set('search', params.search)

@@ -190,6 +190,53 @@ function resolveAssignmentAudit(
   return null;
 }
 
+function formatUpdateChanges(
+  ticketRef: string,
+  body: any,
+  assignment?: AssignmentAuditInfo | null,
+): string {
+  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
+  const hasKey = (k: string) => Boolean(body && typeof body === 'object' && k in body);
+  const actions: string[] = [];
+
+  if (hasKey('overdue')) {
+    actions.push(body.overdue ? `marked ${ticketRef} as overdue` : `cleared overdue on ${ticketRef}`);
+  }
+  if (has('department') || has('deptId')) {
+    actions.push(`transferred ${ticketRef} to ${has('department') ? String(body.department) : 'another department'}`);
+  }
+  if (assignment?.assignmentAction === 'claimed') {
+    actions.push(`claimed ${ticketRef}`);
+  } else if (assignment?.assignmentAction === 'assigned') {
+    const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
+    actions.push(`assigned ${ticketRef} to ${toLabel}`);
+  } else if (assignment?.assignmentAction === 'released') {
+    actions.push(`released ${ticketRef}`);
+  }
+  if (has('status') || has('statusId')) {
+    actions.push(`updated status on ${ticketRef}`);
+  }
+  if (has('priority')) {
+    actions.push(`updated priority on ${ticketRef}`);
+  }
+  if (has('slaId')) {
+    actions.push(`updated SLA plan on ${ticketRef}`);
+  }
+  if (has('dueAt') || has('duedate')) {
+    actions.push(`updated due date on ${ticketRef}`);
+  }
+  if (has('topicId') || has('topic')) {
+    actions.push(`updated help topic on ${ticketRef}`);
+  }
+  if (has('subject')) {
+    actions.push(`updated subject on ${ticketRef}`);
+  }
+
+  if (actions.length === 1) return actions[0];
+  if (actions.length > 1) return actions.join(' & ');
+  return `updated ${ticketRef}`;
+}
+
 function formatActionLabel(
   method: string,
   path: string,
@@ -197,12 +244,12 @@ function formatActionLabel(
   body: any,
   result: any,
   assignment?: AssignmentAuditInfo | null,
+  referralTarget?: { targetType: string; targetId: string; targetName: string; targetEmail?: string } | null,
 ): string {
   const m = method.toUpperCase();
   const p = path.toLowerCase();
   const ticketNum = params?.number || result?.ticket?.number || result?.number || '';
   const ticketRef = ticketNum ? `ticket #${ticketNum}` : 'a ticket';
-  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
 
   if (isStaffTicketOpen(m, p)) return `viewed ${ticketRef}`;
   if (m === 'POST' && p === 'tickets') {
@@ -222,33 +269,44 @@ function formatActionLabel(
     const secondary = body?.secondaryNumber || body?.mergeNumber || result?.merged?.number || '';
     return secondary ? `merged ticket #${secondary} into ${ticketRef}` : `merged ${ticketRef}`;
   }
+  if (m === 'POST' && /^tickets\/[^/]+\/unmerge$/.test(p)) {
+    const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || '';
+    return secondary ? `unmerged ticket #${secondary} from ${ticketRef}` : `unmerged ${ticketRef}`;
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/link$/.test(p)) {
+    const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || result?.linked?.number || '';
+    return secondary ? `linked ticket #${secondary} to ${ticketRef}` : `linked ${ticketRef}`;
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/unlink$/.test(p)) {
+    const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || '';
+    return secondary ? `unlinked ticket #${secondary} from ${ticketRef}` : `unlinked ${ticketRef}`;
+  }
+  if (m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p)) {
+    const targetLabel = referralTarget?.targetName || referralTarget?.targetEmail || (referralTarget?.targetType ? `${referralTarget.targetType} #${referralTarget.targetId}` : '');
+    return targetLabel ? `referred ${ticketRef} to ${targetLabel}` : `referred ${ticketRef}`;
+  }
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p)) {
+    return `edited a message on ${ticketRef}`;
+  }
   if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `banned requester email on ${ticketRef}`;
   if (m === 'PUT' && /^tickets\/[^/]+\/collaborators$/.test(p)) return `updated collaborators on ${ticketRef}`;
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) return `updated branch on ${ticketRef}`;
   if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `locked ${ticketRef}`;
   if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `unlocked ${ticketRef}`;
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
-    if (has('status') || has('statusId')) return `updated status on ${ticketRef}`;
-    if (assignment?.assignmentAction === 'claimed') return `claimed ${ticketRef}`;
-    if (assignment?.assignmentAction === 'assigned') {
-      const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
-      return `assigned ${ticketRef} to ${toLabel}`;
-    }
-    if (has('department') || has('deptId')) {
-      return `transferred ${ticketRef} to ${has('department') ? String(body.department) : 'another department'}`;
-    }
-    if (assignment?.assignmentAction === 'released') return `released ${ticketRef}`;
-    if (has('priority')) return `updated priority on ${ticketRef}`;
-    if (has('slaId')) return `updated SLA plan on ${ticketRef}`;
-    if (has('dueAt') || has('duedate')) return `updated due date on ${ticketRef}`;
-    if (has('topicId')) return `updated help topic on ${ticketRef}`;
-    return `updated ${ticketRef}`;
+    return formatUpdateChanges(ticketRef, body, assignment);
   }
   if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return `deleted ${ticketRef}`;
   if (m === 'POST' && p === 'tickets/search/saved') return 'saved a ticket search';
   if (m === 'PUT' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'updated a saved ticket search';
   if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'deleted a saved ticket search';
   if (m === 'PUT' && p === 'tickets/search/settings') return 'updated ticket search settings';
+
+  if (m === 'POST' && /^admin\/agents$/.test(p)) return `created staff/agent${body?.email ? ` (${String(body.email).slice(0, 80)})` : ''}`;
+  if ((m === 'PUT' || m === 'PATCH') && /^admin\/agents\/[^/]+$/.test(p)) return `updated staff/agent${params?.id ? ` #${params.id}` : ''}`;
+  if (m === 'DELETE' && /^admin\/agents\/[^/]+$/.test(p)) return `deleted staff/agent${params?.id ? ` #${params.id}` : ''}`;
+  if (m === 'POST' && /^admin\/agents\/[^/]+\/set-password$/.test(p)) return `reset password for staff/agent${params?.id ? ` #${params.id}` : ''}`;
+  if (m === 'POST' && /^admin\/agents\/mass-action$/.test(p)) return 'ran bulk action on staff/agents';
 
   if (m === 'POST' && /^admin\/sla-plans$/.test(p)) return `created SLA plan${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
   if ((m === 'PUT' || m === 'PATCH') && /^admin\/sla-plans\/[^/]+$/.test(p)) return `updated SLA plan${params?.id ? ` #${params.id}` : ''}${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
@@ -288,6 +346,32 @@ export class AdminAuditInterceptor implements NestInterceptor {
     if (prev && now - prev < TICKET_OPEN_DEDUP_MS) return false;
     this.recentTicketOpens.set(dedupKey, now);
     return true;
+  }
+
+  private async resolveReferralTarget(path: string, body: any) {
+    if (!/^tickets\/[^/]+\/refer$/i.test(path) || !body || typeof body !== 'object') return null;
+    const rawType = String(body.targetType || '').toLowerCase();
+    const targetType = rawType === 'dept' ? 'department' : rawType;
+    const targetId = String(body.targetId || '').trim();
+    if (!targetType || !targetId || !/^\d+$/.test(targetId)) return null;
+    try {
+      if (targetType === 'staff') {
+        const staff = await this.prisma.staff.findUnique({ where: { staff_id: Number(targetId) } });
+        if (staff) {
+          const targetName = [staff.firstname, staff.lastname].filter(Boolean).join(' ') || staff.username || `Staff #${staff.staff_id}`;
+          return { targetType, targetId, targetName, targetEmail: staff.email || undefined };
+        }
+      } else if (targetType === 'team') {
+        const team = await this.prisma.team.findUnique({ where: { team_id: BigInt(targetId) } });
+        if (team) return { targetType, targetId, targetName: team.name || `Team #${targetId}` };
+      } else if (targetType === 'department') {
+        const dept = await this.prisma.department.findUnique({ where: { id: BigInt(targetId) } });
+        if (dept) return { targetType, targetId, targetName: dept.name || `Department #${targetId}` };
+      }
+    } catch {
+      // Fallback to raw targetType/targetId below.
+    }
+    return { targetType, targetId, targetName: `${targetType} #${targetId}` };
   }
 
   /** Ticket and task controllers are not behind AdminGuard, so resolve the actor here. */
@@ -365,6 +449,7 @@ export class AdminAuditInterceptor implements NestInterceptor {
           };
 
           const assignment = isTicketOpen ? null : resolveAssignmentAudit(method, path, parsedBody, body, auditActor);
+          const referralTarget = isTicketOpen ? null : await this.resolveReferralTarget(path, parsedBody);
 
           const details = isTicketOpen
             ? json({
@@ -383,10 +468,11 @@ export class AdminAuditInterceptor implements NestInterceptor {
                 ...(ticketNumber && /^tickets(\/|$)/i.test(path) ? { ticketNumber } : {}),
                 ...(ticketSubject && /^tickets(\/|$)/i.test(path) ? { ticketSubject } : {}),
                 ...(assignment ? assignment : {}),
+                ...(referralTarget ? { referralTarget } : {}),
               });
 
           const kind = isStaffActionRoute && !actor ? 'Staff action' : 'Admin action';
-          const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body, assignment);
+          const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body, assignment, referralTarget);
           const title = `${kind}: ${auditActor.name || auditActor.email || 'Unknown staff'} ${actionText}`;
           await this.prisma.syslog.create({
             data: {
