@@ -14,6 +14,15 @@ export interface CannedActor {
   staffId: number;
   role: StaffRole;
   email?: string;
+  deptId?: string;
+}
+
+export interface StoredCannedAttachment {
+  id: string;
+  fileId: string;
+  name: string;
+  mimeType: string;
+  size: number;
 }
 
 export interface StoredCannedResponse {
@@ -25,6 +34,7 @@ export interface StoredCannedResponse {
   createdByRole?: StaffRole | string;
   /** Superadmin-only toggle. Defaults to true for superadmin/legacy responses. */
   sharedWithAll?: boolean;
+  attachments?: StoredCannedAttachment[];
 }
 
 const NAMESPACE = 'react_app_state';
@@ -78,6 +88,9 @@ export function isGlobalCanned(item: StoredCannedResponse): boolean {
 export function isVisibleToActor(item: StoredCannedResponse, actor: CannedActor): boolean {
   if (isGlobalCanned(item)) return true;
   if (isSuperAdminOwned(item) && actor.role === 'superadmin') return true;
+  if (actor.role === 'admin' && item.createdByRole === 'admin' && item.deptId && actor.deptId && String(item.deptId) === String(actor.deptId)) {
+    return true;
+  }
   return Boolean(item.createdByStaffId) && String(item.createdByStaffId) === String(actor.staffId);
 }
 
@@ -124,8 +137,97 @@ export class CannedService {
       }),
     ]);
     const configItems = all.filter((item) => isVisibleToActor(item, actor));
-    const kbItems = kbRows.map(mapKbCannedRow).filter((item) => isVisibleToActor(item, actor));
+
+    const attachmentsByCanned = new Map<string, StoredCannedAttachment[]>();
+    if (kbRows.length > 0) {
+      const cannedIds = kbRows.map((r) => r.canned_id);
+      const attachments = await this.prisma.attachment.findMany({
+        where: {
+          type: ATTACHMENT_TYPE_CANNED,
+          object_id: { in: cannedIds },
+        },
+        orderBy: { id: 'asc' },
+      });
+      if (attachments.length > 0) {
+        const fileIds = [...new Set(attachments.map((a) => a.file_id))];
+        const files = await this.prisma.file.findMany({
+          where: { id: { in: fileIds } },
+        });
+        const fileMap = new Map<string, (typeof files)[number]>(
+          files.map((f) => [String(f.id), f] as const),
+        );
+        for (const att of attachments) {
+          const file = fileMap.get(String(att.file_id));
+          const key = String(att.object_id);
+          const list = attachmentsByCanned.get(key) || [];
+          list.push({
+            id: String(att.id),
+            fileId: String(att.file_id),
+            name: att.name || file?.name || 'attachment',
+            mimeType: file?.type || 'application/octet-stream',
+            size: Number(file?.size ?? 0n),
+          });
+          attachmentsByCanned.set(key, list);
+        }
+      }
+    }
+
+    const kbItems = kbRows
+      .map((row) => ({
+        ...mapKbCannedRow(row),
+        attachments: attachmentsByCanned.get(String(row.canned_id)) || [],
+      }))
+      .filter((item) => isVisibleToActor(item, actor));
     return [...kbItems, ...configItems];
+  }
+
+  async downloadKbAttachment(cannedIdRaw: string, attachmentIdRaw: string) {
+    const raw = String(cannedIdRaw || '').trim();
+    const cannedId =
+      parseKbCannedId(raw) ?? (/^\d+$/.test(raw) ? BigInt(raw) : null);
+    let attachmentId: bigint | null = null;
+    if (/^\d+$/.test(String(attachmentIdRaw || '').trim())) {
+      attachmentId = BigInt(String(attachmentIdRaw).trim());
+    }
+    if (!cannedId || cannedId <= 0n || !attachmentId || attachmentId <= 0n) {
+      throw new NotFoundException('Attachment not found.');
+    }
+
+    const canned = await this.prisma.cannedResponse.findFirst({
+      where: { canned_id: cannedId, isenabled: 1 },
+    });
+    if (!canned) {
+      throw new NotFoundException('Canned response not found.');
+    }
+
+    const attachment = await this.prisma.attachment.findFirst({
+      where: {
+        id: attachmentId,
+        object_id: cannedId,
+        type: ATTACHMENT_TYPE_CANNED,
+      },
+    });
+    if (!attachment) {
+      throw new NotFoundException('Attachment not found.');
+    }
+
+    const file = await this.prisma.file.findUnique({ where: { id: attachment.file_id } });
+    if (!file) {
+      throw new NotFoundException('Attachment file not found.');
+    }
+
+    const chunks = await this.prisma.fileChunk.findMany({
+      where: { file_id: file.id },
+      orderBy: { chunk_id: 'asc' },
+    });
+    const buffer = Buffer.concat(chunks.map((c) => Buffer.from(c.filedata)));
+
+    return {
+      filename: attachment.name || file.name || 'attachment',
+      mimeType: file.type || 'application/octet-stream',
+      size: buffer.length,
+      buffer,
+    };
   }
 
   async create(
@@ -134,11 +236,28 @@ export class CannedService {
   ): Promise<StoredCannedResponse> {
     const title = String(input?.title || '').trim();
     const body = String(input?.body || '').trim();
-    const deptId = input?.deptId ? String(input.deptId).trim() : undefined;
+    const requestedDeptId = input?.deptId ? String(input.deptId).trim() : undefined;
     const sharedWithAll = actor.role === 'superadmin' ? input?.sharedWithAll !== false : false;
 
     if (!title) throw new BadRequestException('Title is required.');
     if (!body) throw new BadRequestException('Response body is required.');
+
+    let deptId: string | undefined;
+    if (actor.role === 'agent') {
+      // Agents can only create private canned responses for themselves.
+      deptId = undefined;
+    } else if (actor.role === 'admin') {
+      // Admins can only create canned responses for their own department.
+      if (!actor.deptId || actor.deptId === '0') {
+        throw new ForbiddenException('You must be assigned to a department to create canned responses.');
+      }
+      if (requestedDeptId && requestedDeptId !== '0' && requestedDeptId !== String(actor.deptId)) {
+        throw new ForbiddenException('Admins can only create canned responses for their own department.');
+      }
+      deptId = String(actor.deptId);
+    } else {
+      deptId = requestedDeptId && requestedDeptId !== '0' ? requestedDeptId : undefined;
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const all = await this.readAll(tx);
@@ -164,10 +283,25 @@ export class CannedService {
   ): Promise<StoredCannedResponse> {
     const title = String(input?.title || '').trim();
     const body = String(input?.body || '').trim();
-    const deptId = input?.deptId ? String(input.deptId).trim() : undefined;
+    const requestedDeptId = input?.deptId ? String(input.deptId).trim() : undefined;
 
     if (!title) throw new BadRequestException('Title is required.');
     if (!body) throw new BadRequestException('Response body is required.');
+
+    let deptId: string | undefined;
+    if (actor.role === 'agent') {
+      deptId = undefined;
+    } else if (actor.role === 'admin') {
+      if (!actor.deptId || actor.deptId === '0') {
+        throw new ForbiddenException('You must be assigned to a department to edit canned responses.');
+      }
+      if (requestedDeptId && requestedDeptId !== '0' && requestedDeptId !== String(actor.deptId)) {
+        throw new ForbiddenException('Admins can only assign canned responses to their own department.');
+      }
+      deptId = String(actor.deptId);
+    } else {
+      deptId = requestedDeptId && requestedDeptId !== '0' ? requestedDeptId : undefined;
+    }
 
     const kbId = parseKbCannedId(id);
     if (kbId !== null) {

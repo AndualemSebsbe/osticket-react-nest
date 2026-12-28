@@ -8,6 +8,7 @@ import {
   Param,
   Headers,
   Inject,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import { CannedService, type CannedActor, type StaffRole } from './canned.service';
@@ -32,6 +33,7 @@ export class CannedController {
       staffId: account.staffId,
       role: account.role as StaffRole,
       email: account.user.email,
+      deptId: account.user.deptId ? String(account.user.deptId) : undefined,
     };
   }
 
@@ -39,6 +41,23 @@ export class CannedController {
   async list(@Headers('x-user-session') token: string) {
     const actor = await this.assertStaff(token);
     return { canned: await this.canned.list(actor) };
+  }
+
+  @Get('kb/:id/attachments/:attachmentId')
+  async downloadKbAttachment(
+    @Headers('x-user-session') token: string,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @Res() res: any,
+  ) {
+    await this.assertStaff(token);
+    const file = await this.canned.downloadKbAttachment(id, attachmentId);
+    const safeName = file.filename.replace(/["\r\n]/g, '_');
+    res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Length', String(file.size));
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(file.buffer);
   }
 
   @Post()

@@ -13,7 +13,6 @@ import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
 import { Button } from "../../components/ui/button";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
-import { Button } from "../../components/ui/button";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
@@ -23,6 +22,7 @@ import { useDb } from "../../hooks/useDb";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import type { RelatedTicket } from "../../types";
 import {
+  fetchApiCannedAttachmentFile,
   listApiBranches,
   listApiCannedResponses,
   updateApiTicket,
@@ -30,6 +30,7 @@ import {
 } from "../../lib/api";
 import { formatDate } from "../../lib/format";
 import { isAdminRole } from "../../lib/roles";
+import { resolveCannedPlainText } from "../../lib/cannedVariables";
 import { printTicket } from "../../lib/printTicket";
 import {
   acquireTicketLock,
@@ -277,6 +278,7 @@ export function StaffTicketPage() {
   const ticket = id ? getTicket(id) : undefined;
   const [body, setBody] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
+  const [loadingCannedAttachmentsId, setLoadingCannedAttachmentsId] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1747,10 +1749,93 @@ export function StaffTicketPage() {
                   <button
                     key={c.id}
                     type="button"
-                    className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line"
-                    onClick={() => setBody(c.body)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line transition-colors hover:bg-brand-50 hover:ring-brand-300 disabled:opacity-50"
+                    disabled={loadingCannedAttachmentsId === c.id}
+                    onClick={() => {
+                      const deptName =
+                        db.departments.find((d) => d.id === current.deptId)?.name ||
+                        departments.find((d) => d.id === current.deptId)?.name ||
+                        "";
+                      const topicName =
+                        ticketOptions.topics.find((t) => t.id === current.topicId)?.name ||
+                        db.topics.find((t) => t.id === current.topicId)?.name ||
+                        "";
+                      const assignedAgent = current.assigneeId
+                        ? agents.find((a) => a.id === current.assigneeId)?.name ||
+                          db.users.find((u) => u.id === current.assigneeId)?.name ||
+                          ""
+                        : "";
+                      setBody(
+                        resolveCannedPlainText(c.body, {
+                          ticket: {
+                            number: current.number,
+                            subject: current.subject,
+                            status: current.statusName || current.status,
+                            priority: current.priority,
+                            deptName,
+                            topicName,
+                            assigned: assignedAgent,
+                            staff: assignedAgent || user?.name || "",
+                            createDate: current.createdAt,
+                            dueDate: current.duedate || "",
+                            ownerName: owner?.name || "",
+                            ownerEmail: owner?.email || current.fromEmail || "",
+                          },
+                          recipient: {
+                            name: owner?.name || "",
+                            email: owner?.email || current.fromEmail || "",
+                          },
+                          signature: user?.name || "",
+                          companyName: db.settings.companyName || "",
+                        }),
+                      );
+
+                      const cannedAtts = c.attachments || [];
+                      if (cannedAtts.length > 0) {
+                        setAttachmentError("");
+                        setLoadingCannedAttachmentsId(c.id);
+                        void Promise.all(
+                          cannedAtts.map((att) => fetchApiCannedAttachmentFile(c.id, att)),
+                        )
+                          .then((loadedFiles) => {
+                            setAttachments((prev) => {
+                              const next = [...prev];
+                              for (const file of loadedFiles) {
+                                const alreadyAdded = next.some(
+                                  (f) => f.name === file.name && f.size === file.size,
+                                );
+                                if (alreadyAdded) continue;
+                                if (next.length >= MAX_FILES) {
+                                  setAttachmentError(
+                                    `Some canned attachments were skipped because you can attach up to ${MAX_FILES} files in total.`,
+                                  );
+                                  break;
+                                }
+                                next.push(file);
+                              }
+                              return next;
+                            });
+                          })
+                          .catch((err) => {
+                            setAttachmentError(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not load canned response attachments.",
+                            );
+                          })
+                          .finally(() => {
+                            setLoadingCannedAttachmentsId((cur) => (cur === c.id ? null : cur));
+                          });
+                      }
+                    }}
                   >
-                    {c.title}
+                    <span>{c.title}</span>
+                    {c.attachments && c.attachments.length > 0 ? (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-ink-500">
+                        <Paperclip className="h-3 w-3" />
+                        {c.attachments.length}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
             </div>

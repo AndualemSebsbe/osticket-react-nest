@@ -266,7 +266,13 @@ export function adminGroupsForRole(role?: UserRole | null): NavGroup[] {
   return adminGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => role === "superadmin" || !isSuperAdminOnlyPath(item.to)),
+      items: group.items.filter((item) => {
+        if (role === "superadmin") {
+          // Superadmin manages canned responses under Knowledgebase -> Canned Responses.
+          return !(group.id === "workspace" && item.to === "/scp/canned");
+        }
+        return !isSuperAdminOnlyPath(item.to);
+      }),
     }))
     .filter((group) => group.items.length > 0);
 }

@@ -1,7 +1,14 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../../components/ui/button'
 
-import { Inbox, Pencil, Trash2 } from 'lucide-react'
+import { Download, Inbox, MessageSquareText, Paperclip, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { RichTextEditor } from '../../components/RichTextEditor'
+import {
+  CANNED_VARIABLE_GROUPS,
+  buildSampleCannedContext,
+  htmlToPlainText,
+  resolveCannedVariables,
+} from '../../lib/cannedVariables'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
 import { CollaboratorModal } from '../../components/CollaboratorModal'
@@ -20,6 +27,7 @@ import {
   closeApiTask,
   createApiCannedResponse,
   deleteApiCannedResponse,
+  fetchApiCannedAttachmentFile,
   listApiCannedResponses,
   updateApiCannedResponse,
   createApiFaqArticle,
@@ -1213,15 +1221,38 @@ export function StaffKbManagePage() {
   )
 }
 
+function isCannedHtmlEmpty(html: string): boolean {
+  return htmlToPlainText(html).length === 0 && !/<img|<iframe|<video|<audio/i.test(html || '')
+}
+
+function formatCannedBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 export function StaffCannedPage() {
   const db = useDb()
   const { user } = useAuth()
   const { confirm } = useDialogs()
-  const [adding, setAdding] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<CannedResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const [query, setQuery] = useState('')
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+
+  const [deptIdValue, setDeptIdValue] = useState('0')
+  const [responseHtml, setResponseHtml] = useState('')
+  const [sharedWithAllValue, setSharedWithAllValue] = useState(true)
+  const [activeTokenGroup, setActiveTokenGroup] = useState('Ticket')
+  const [showTokenPicker, setShowTokenPicker] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -1252,30 +1283,119 @@ export function StaffCannedPage() {
     return user?.role === 'superadmin' && isSuperAdminOwned(canned)
   }
 
-  const visible = (db.canned as CannedResponse[]).filter((canned) => isCannedVisibleToUser(canned, user))
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return (db.canned as CannedResponse[])
+      .filter((canned) => isCannedVisibleToUser(canned, user))
+      .filter((canned) => {
+        if (deptFilter === '0') return !canned.deptId || canned.deptId === '0'
+        if (deptFilter !== 'all') return String(canned.deptId || '') === deptFilter
+        return true
+      })
+      .filter((canned) => {
+        if (!q) return true
+        return (
+          canned.title.toLowerCase().includes(q) ||
+          htmlToPlainText(canned.body).toLowerCase().includes(q)
+        )
+      })
+  }, [db.canned, user, deptFilter, query])
+
+  const manageableVisible = visible.filter((c) => canManage(c))
+  const allSelected =
+    manageableVisible.length > 0 &&
+    manageableVisible.every((c) => selectedIds.includes(c.id))
+
+  function toggleAll() {
+    if (allSelected) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(manageableVisible.map((c) => c.id))
+    }
+  }
+
+  function toggleOne(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  function openCreate() {
+    setEditing(null)
+    setError('')
+    setNotice('')
+    setDeptIdValue(user?.role === 'admin' && user?.deptId ? String(user.deptId) : '0')
+    setResponseHtml('')
+    setSharedWithAllValue(user?.role === 'superadmin')
+    setShowTokenPicker(false)
+    setShowPreview(false)
+    setModalOpen(true)
+  }
+
+  function openEdit(canned: CannedResponse) {
+    setEditing(canned)
+    setError('')
+    setNotice('')
+    setDeptIdValue(
+      user?.role === 'admin' && user?.deptId
+        ? String(user.deptId)
+        : canned.deptId || '0',
+    )
+    setResponseHtml(canned.body || '')
+    setSharedWithAllValue(canned.sharedWithAll !== false)
+    setShowTokenPicker(false)
+    setShowPreview(false)
+    setModalOpen(true)
+  }
+
+  function insertVariableToken(token: string) {
+    setResponseHtml((prev) => {
+      const current = prev || ''
+      if (!current || isCannedHtmlEmpty(current)) {
+        return `<p>${token} </p>`
+      }
+      if (/<\/p>\s*$/i.test(current)) {
+        return current.replace(/<\/p>\s*$/i, ` ${token} </p>`)
+      }
+      return `${current} ${token} `
+    })
+  }
 
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (isCannedHtmlEmpty(responseHtml)) {
+      setError('Response body is required.')
+      return
+    }
     const form = new FormData(e.currentTarget)
-    const deptIdRaw = String(form.get('deptId') || '')
+    const effectiveDeptId =
+      user?.role === 'agent'
+        ? undefined
+        : user?.role === 'admin'
+          ? (user?.deptId ? String(user.deptId) : undefined)
+          : (deptIdValue === '0' ? undefined : deptIdValue)
+
     const payload = {
       title: String(form.get('title') || '').trim(),
-      body: String(form.get('body') || '').trim(),
-      deptId: (deptIdRaw === '__none__' ? '' : deptIdRaw) || undefined,
-      ...(user?.role === 'superadmin' ? { sharedWithAll: form.get('sharedWithAll') === 'on' } : {}),
+      body: responseHtml.trim(),
+      deptId: effectiveDeptId,
+      ...(user?.role === 'superadmin' ? { sharedWithAll: sharedWithAllValue } : {}),
     }
     setSaving(true)
     setError('')
+    setNotice('')
     try {
       if (editing) {
         const res = await updateApiCannedResponse(editing.id, payload)
         const updated = res.canned
         replaceCanned((db.canned as CannedResponse[]).map((item) => (item.id === updated.id ? updated : item)))
+        setNotice('Canned response updated.')
       } else {
         const res = await createApiCannedResponse(payload)
         replaceCanned([...(db.canned as CannedResponse[]), res.canned])
+        setNotice('Canned response created.')
       }
-      setAdding(false)
+      setModalOpen(false)
       setEditing(null)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not save canned response.')
@@ -1293,11 +1413,40 @@ export function StaffCannedPage() {
     if (!ok) return
     setSaving(true)
     setError('')
+    setNotice('')
     try {
       await deleteApiCannedResponse(canned.id)
       replaceCanned((db.canned as CannedResponse[]).filter((item) => item.id !== canned.id))
+      setSelectedIds((prev) => prev.filter((id) => id !== canned.id))
+      setNotice('Canned response deleted.')
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not delete canned response.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function onMassDelete() {
+    if (selectedIds.length === 0) return
+    const ok = await confirm({
+      title: 'Delete selected canned responses',
+      description: `Delete ${selectedIds.length} selected canned response(s)?`,
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      for (const id of selectedIds) {
+        await deleteApiCannedResponse(id)
+      }
+      const deletedSet = new Set(selectedIds)
+      replaceCanned((db.canned as CannedResponse[]).filter((item) => !deletedSet.has(item.id)))
+      setSelectedIds([])
+      setNotice('Selected canned responses deleted.')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not delete selected responses.')
     } finally {
       setSaving(false)
     }
@@ -1312,6 +1461,10 @@ export function StaffCannedPage() {
       <span className="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
         Superadmin only
       </span>
+    ) : canned.createdByRole === 'admin' && canned.deptId ? (
+      <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200">
+        Department only
+      </span>
     ) : (
       <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-700/60 dark:text-slate-200">
         Only me
@@ -1319,188 +1472,411 @@ export function StaffCannedPage() {
     )
 
   return (
-    <div>
+    <div className="space-y-4">
       <PageHeader
-        title="Canned responses"
+        title="Canned Responses"
         subtitle={
           user?.role === 'superadmin'
-            ? 'Choose whether each response is shared with all admins and agents or kept superadmin-only.'
-            : 'Use shared responses from superadmins and create private responses available only to you.'
+            ? 'Manage reusable reply templates, department restrictions, and variable tokens.'
+            : user?.role === 'admin'
+              ? 'Use shared responses from Knowledgebase and create canned responses for your own department.'
+              : 'Use shared responses from Knowledgebase and create private responses available only to you.'
         }
         actions={
-          <Button variant="default" type="button" className={btnPrimary} onClick={() => { setEditing(null); setError(''); setAdding((v) => !v) }}>
-            New response
+          <Button type="button" variant="default" className={btnPrimary} onClick={openCreate}>
+            <Plus className="mr-1.5 h-4 w-4" /> Add New Response
           </Button>
         }
       />
+
       {error ? (
-        <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
           {error}
         </p>
       ) : null}
+      {notice ? (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+          {notice}
+        </p>
+      ) : null}
+
+      <Card className="p-4">
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search title, response…"
+              className={`${inputClass} pl-9`}
+            />
+          </div>
+          <Select value={deptFilter} onValueChange={setDeptFilter}>
+            <SelectTrigger className={inputClass}>
+              <SelectValue placeholder="All departments" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All departments (filter off)</SelectItem>
+              <SelectItem value="0">Global (all departments)</SelectItem>
+              {db.departments.map((d) => (
+                <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {selectedIds.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-sm">
+            <span className="font-medium text-ink-700 dark:text-slate-200">{selectedIds.length} selected</span>
+            <Button
+              type="button"
+              variant="outline"
+              className={`${btnGhost} text-rose-600 hover:bg-rose-50`}
+              disabled={saving}
+              onClick={() => void onMassDelete()}
+            >
+              Delete
+            </Button>
+          </div>
+        ) : null}
+      </Card>
+
+      <Card className="overflow-hidden p-0">
+        {loading && visible.length === 0 ? (
+          <p className="p-6 text-sm text-ink-500">Loading canned responses…</p>
+        ) : visible.length === 0 ? (
+          <div className="p-8 text-center">
+            <MessageSquareText className="mx-auto h-8 w-8 text-ink-300" />
+            <p className="mt-2 text-sm font-medium text-ink-700 dark:text-slate-200">No canned responses found</p>
+            <p className="mt-1 text-xs text-ink-500">Add a reusable response template to speed up ticket replies.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableCell className="w-10">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      disabled={manageableVisible.length === 0}
+                      onChange={toggleAll}
+                      aria-label="Select all manageable canned responses"
+                    />
+                  </TableCell>
+                  <TableCell>Title</TableCell>
+                  <TableCell>Visibility</TableCell>
+                  <TableCell>Department</TableCell>
+                  <TableCell>Files</TableCell>
+                  <TableCell className="text-right">Actions</TableCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((canned) => {
+                  const manageable = canManage(canned)
+                  const deptName =
+                    db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'
+                  const attCount = canned.attachments?.length || 0
+                  return (
+                    <TableRow key={canned.id}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          disabled={!manageable}
+                          checked={selectedIds.includes(canned.id)}
+                          onChange={() => toggleOne(canned.id)}
+                          aria-label={`Select ${canned.title}`}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {manageable ? (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(canned)}
+                            className="text-left font-medium text-ink-900 hover:text-brand-700 dark:text-slate-100"
+                          >
+                            {canned.title}
+                          </button>
+                        ) : (
+                          <span className="font-medium text-ink-900 dark:text-slate-100">{canned.title}</span>
+                        )}
+                        <p className="mt-0.5 line-clamp-1 text-xs text-ink-500">
+                          {htmlToPlainText(canned.body) || '—'}
+                        </p>
+                      </TableCell>
+                      <TableCell>{scopeBadge(canned)}</TableCell>
+                      <TableCell className="text-sm text-ink-600 dark:text-slate-300">{deptName}</TableCell>
+                      <TableCell className="text-sm text-ink-600">
+                        {attCount > 0 ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Paperclip className="h-3.5 w-3.5" /> {attCount}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {manageable ? (
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              disabled={saving}
+                              title="Edit canned response"
+                              aria-label={`Edit canned response ${canned.title}`}
+                              className="h-8 w-8 text-ink-500 hover:bg-paper hover:text-brand-700 disabled:opacity-50"
+                              onClick={() => openEdit(canned)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              type="button"
+                              disabled={saving}
+                              title="Delete canned response"
+                              aria-label={`Delete canned response ${canned.title}`}
+                              className="h-8 w-8 text-ink-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                              onClick={() => void onDelete(canned)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-ink-400">Read-only</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+
       <FormModal
-        open={Boolean(adding || editing)}
-        onOpenChange={(open) => { if (!open && !saving) { setAdding(false); setEditing(null) } }}
-        title={editing ? 'Edit canned response' : 'New canned response'}
+        open={modalOpen}
+        onOpenChange={(open) => { if (!open && !saving) setModalOpen(false) }}
+        title={editing ? 'Edit Canned Response' : 'Add New Canned Response'}
         size="lg"
       >
-        {adding || editing ? (
-          <form key={editing?.id || 'new'} onSubmit={(e) => void onSave(e)} className="grid gap-4">
+        <form key={editing?.id || 'new-staff-canned'} onSubmit={(e) => void onSave(e)} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Title">
-              <input name="title" required defaultValue={editing?.title} className={inputClass} />
+              <input name="title" required maxLength={255} defaultValue={editing?.title || ''} className={inputClass} />
             </Field>
             <Field label="Department">
-              <Select name="deptId" defaultValue={editing?.deptId || '__none__'}>
-                <SelectTrigger className={inputClass}>
-                  <SelectValue placeholder="All departments" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">All departments</SelectItem>
-                  {db.departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Body">
-              <textarea name="body" required rows={5} defaultValue={editing?.body} className={inputClass} />
-            </Field>
-            {user?.role === 'superadmin' ? (
-              <label className="flex items-start gap-2.5 rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-sm text-ink-800 dark:bg-slate-900/40 dark:text-slate-200">
-                <input
-                  name="sharedWithAll"
-                  type="checkbox"
-                  defaultChecked={editing ? editing.sharedWithAll !== false : true}
-                  className="mt-0.5 h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                />
-                <span>
-                  <span className="block font-medium">Share with all admins and agents</span>
-                  <span className="block text-xs text-ink-500">
-                    If unchecked, this canned response will only be available to superadmins.
-                  </span>
-                </span>
-              </label>
-            ) : (
-              <p className="text-xs text-ink-500">
-                Visibility: private — available only to you.
-              </p>
-            )}
-            <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
-                Cancel
-              </Button>
-              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
-                {saving ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-      </FormModal>
-      {loading && visible.length === 0 ? (
-        <p className="text-sm text-ink-500">Loading canned responses…</p>
-      ) : (
-        <DataTable
-          rows={visible as unknown as Record<string, unknown>[]}
-          rowKey={(row) => String((row as unknown as CannedResponse).id)}
-          empty="No canned responses available."
-          columns={[
-            {
-              key: 'title',
-              label: 'Title',
-              render: (row) => <span className="font-medium">{(row as unknown as CannedResponse).title}</span>,
-            },
-            {
-              key: 'visibility',
-              label: 'Visibility',
-              render: (row) => scopeBadge(row as unknown as CannedResponse),
-            },
-            {
-              key: 'department',
-              label: 'Department',
-              render: (row) => {
-                const canned = row as unknown as CannedResponse
-                return <span className="text-sm text-ink-600">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</span>
-              },
-            },
-            {
-              key: 'body',
-              label: 'Body',
-              render: (row) => <p className="line-clamp-2 text-sm text-ink-600">{(row as unknown as CannedResponse).body}</p>,
-            },
-            {
-              key: 'actions',
-              label: 'Actions',
-              render: (row) => {
-                const canned = row as unknown as CannedResponse
-                if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
-                return (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button variant="ghost" size="icon"
-                      type="button"
-                      disabled={saving}
-                      title="Edit canned response"
-                      aria-label={`Edit canned response ${canned.title}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
-                      onClick={() => { setEditing(canned); setAdding(false); setError('') }}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon"
-                      type="button"
-                      disabled={saving}
-                      title="Delete canned response"
-                      aria-label={`Delete canned response ${canned.title}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                      onClick={() => void onDelete(canned)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                )
-              },
-            },
-          ]}
-          renderCard={(row) => {
-            const canned = row as unknown as CannedResponse
-            return (
-              <Card>
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium">{canned.title}</p>
-                  {scopeBadge(canned)}
+              {user?.role === 'agent' ? (
+                <div className={`${inputClass} flex items-center text-ink-500 bg-paper/60`}>
+                  Personal (Only me)
                 </div>
-                <p className="mt-1 text-xs text-ink-400">{db.departments.find((d) => d.id === canned.deptId)?.name || 'All departments'}</p>
-                <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
-                {canManage(canned) ? (
-                  <div className="mt-2 flex items-center gap-1">
-                    <Button variant="ghost" size="icon"
-                      type="button"
-                      disabled={saving}
-                      title="Edit canned response"
-                      aria-label={`Edit canned response ${canned.title}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700 disabled:opacity-50"
-                      onClick={() => { setEditing(canned); setAdding(false); setError('') }}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon"
-                      type="button"
-                      disabled={saving}
-                      title="Delete canned response"
-                      aria-label={`Delete canned response ${canned.title}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                      onClick={() => void onDelete(canned)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+              ) : user?.role === 'admin' ? (
+                <div className={`${inputClass} flex items-center text-ink-700 bg-paper/60 dark:text-slate-200`}>
+                  {db.departments.find((d) => String(d.id) === String(user?.deptId || ''))?.name || 'Your department'}
+                </div>
+              ) : (
+                <Select value={deptIdValue} onValueChange={setDeptIdValue}>
+                  <SelectTrigger className={inputClass}>
+                    <SelectValue placeholder="All departments" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">All departments</SelectItem>
+                    {db.departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-ink-800 dark:text-slate-200">Response</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-7 rounded-lg px-2.5 text-xs"
+                  onClick={() => setShowPreview((v) => !v)}
+                >
+                  {showPreview ? 'Back to editor' : 'Preview variables'}
+                </Button>
+                {!showPreview ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-7 rounded-lg px-2.5 text-xs"
+                    onClick={() => setShowTokenPicker((v) => !v)}
+                  >
+                    {showTokenPicker ? 'Hide variables' : 'Insert variable'}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+
+            {showPreview ? (
+              <div className="space-y-2 rounded-xl border border-line bg-paper/50 p-4 dark:bg-slate-900/40">
+                <p className="text-xs text-ink-500">
+                  Preview with sample ticket data (empty fields such as <code>{'%{ticket.due_date}'}</code> are left blank).
+                </p>
+                <div
+                  className="prose prose-sm max-w-none rounded-lg border border-line bg-surface p-3 text-ink-900 dark:prose-invert dark:text-slate-100"
+                  dangerouslySetInnerHTML={{
+                    __html:
+                      resolveCannedVariables(responseHtml, buildSampleCannedContext()) ||
+                      '<p class="text-ink-400">Nothing to preview yet.</p>',
+                  }}
+                />
+              </div>
+            ) : (
+              <>
+                {showTokenPicker ? (
+                  <div className="rounded-xl border border-line bg-paper/60 p-3 dark:bg-slate-900/40">
+                    <p className="mb-2 text-xs text-ink-500">
+                      Click a token to insert it into the response body. Correlating fields are populated automatically when applied to a ticket; empty fields are left blank.
+                    </p>
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {CANNED_VARIABLE_GROUPS.map((group) => (
+                        <button
+                          key={group.label}
+                          type="button"
+                          onClick={() => setActiveTokenGroup(group.label)}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                            activeTokenGroup === group.label
+                              ? 'bg-brand-600 text-white'
+                              : 'bg-surface text-ink-700 hover:bg-paper dark:text-slate-200'
+                          }`}
+                        >
+                          {group.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(CANNED_VARIABLE_GROUPS.find((g) => g.label === activeTokenGroup) || CANNED_VARIABLE_GROUPS[0]).tokens.map(
+                        (item) => (
+                          <button
+                            key={item.token}
+                            type="button"
+                            title={`${item.desc} (e.g. ${item.sample})`}
+                            onClick={() => insertVariableToken(item.token)}
+                            className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs transition-colors hover:border-brand-400 hover:bg-brand-50 dark:hover:bg-brand-500/15"
+                          >
+                            <code className="font-mono font-semibold text-brand-700 dark:text-brand-300">{item.token}</code>
+                            <span className="text-ink-500">{item.desc}</span>
+                          </button>
+                        ),
+                      )}
+                    </div>
                   </div>
                 ) : null}
-              </Card>
-            )
-          }}
-        />
-      )}
+
+                <RichTextEditor
+                  value={responseHtml}
+                  onChange={setResponseHtml}
+                  placeholder="Write the reusable reply. Click Insert variable to add dynamic tokens like %{ticket.number} or %{ticket.name}."
+                  minHeight="min-h-[200px]"
+                />
+              </>
+            )}
+          </div>
+
+          {editing?.attachments && editing.attachments.length > 0 ? (
+            <div className="rounded-xl border border-line bg-paper/50 p-3 dark:bg-slate-900/30">
+              <div className="flex items-center gap-2 text-sm font-medium text-ink-800 dark:text-slate-200">
+                <Paperclip className="h-4 w-4 text-ink-500" />
+                Attachments ({editing.attachments.length})
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {editing.attachments.map((att) => (
+                  <li
+                    key={att.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm"
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className="font-medium text-ink-800 dark:text-slate-200">{att.name}</span>
+                      <span className="ml-2 text-xs text-ink-500">{formatCannedBytes(att.size)}</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      title="Download attachment"
+                      aria-label={`Download ${att.name}`}
+                      className="h-7 w-7 text-ink-500 hover:text-brand-700"
+                      onClick={() => {
+                        void fetchApiCannedAttachmentFile(editing.id, att)
+                          .then((file) => {
+                            const url = URL.createObjectURL(file)
+                            const a = document.createElement('a')
+                            a.href = url
+                            a.download = file.name
+                            document.body.appendChild(a)
+                            a.click()
+                            a.remove()
+                            URL.revokeObjectURL(url)
+                          })
+                          .catch((err) => {
+                            setError(err instanceof Error ? err.message : 'Could not download attachment.')
+                          })
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {user?.role === 'superadmin' ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sharedWithAllValue}
+              onClick={() => setSharedWithAllValue((v) => !v)}
+              className="flex w-full items-center justify-between rounded-xl border border-line bg-paper/60 px-3 py-2.5 text-left text-sm text-ink-800 dark:bg-slate-900/40 dark:text-slate-200"
+            >
+              <span>
+                <span className="block font-medium">Share with all admins and agents</span>
+                <span className="block text-xs text-ink-500">
+                  If disabled, this canned response will only be available to superadmins.
+                </span>
+              </span>
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+                  sharedWithAllValue ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
+                }`}
+              >
+                <span
+                  className={`mt-0.5 inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    sharedWithAllValue ? 'translate-x-4.5' : 'translate-x-0.5'
+                  }`}
+                />
+              </span>
+            </button>
+          ) : user?.role === 'admin' ? (
+            <p className="text-xs text-ink-500">
+              Visibility: department only — admins can only create canned responses for their own department.
+            </p>
+          ) : (
+            <p className="text-xs text-ink-500">
+              Visibility: private — agents can only create canned responses for themselves.
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
+              {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Response'}
+            </Button>
+          </div>
+        </form>
+      </FormModal>
     </div>
   )
 }
