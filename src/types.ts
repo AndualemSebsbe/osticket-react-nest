@@ -342,6 +342,23 @@ export interface SystemSettings {
   helpdeskName: string
   /** When true, the client portal shows the active offline page. */
   helpdeskOffline?: boolean
+  offlinePageId?: string
+  landingPageId?: string
+  thankYouPageId?: string
+  helpdeskUrl?: string
+  maxPageSize?: number
+  showAvatars?: boolean
+  enableRichText?: boolean
+  embeddedDomainWhitelist?: string
+  defaultLocale?: string
+  dateFormats?: '' | '24' | 'custom'
+  timeFormat?: string
+  dateFormat?: string
+  datetimeFormat?: string
+  daydatetimeFormat?: string
+  secondaryLanguages?: string[]
+  maxFileSize?: number
+  filesRequireAuth?: boolean
   defaultDeptId: string
   timezone: string
   language: string

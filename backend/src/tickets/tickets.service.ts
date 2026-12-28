@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import {
@@ -2162,7 +2163,11 @@ export class TicketsService {
           ".",
       );
     }
-    const expire = new Date(now.getTime() + 10 * 60 * 1000);
+    const autolockMinutes = await this.security.getCoreInt("autolock_minutes", 3, true);
+    if (autolockMinutes <= 0) {
+      return { acquired: false, disabled: true, ticket: await this.view(row) };
+    }
+    const expire = new Date(now.getTime() + autolockMinutes * 60 * 1000);
     const code = randomBytes(8).toString("hex");
     const lock = await this.prisma.$transaction(async (tx) => {
       const saved = existing
@@ -2425,6 +2430,14 @@ export class TicketsService {
           })
         : null;
     let effectiveDept = dept || topicDept;
+    if (!effectiveDept) {
+      const defaultDeptId = (await this.security.getCoreString("default_dept_id", "")).trim();
+      if (/^\d+$/.test(defaultDeptId) && defaultDeptId !== "0") {
+        effectiveDept = await this.prisma.department.findUnique({
+          where: { id: BigInt(defaultDeptId) },
+        });
+      }
+    }
     const topicPriority =
       helpTopic && Number(helpTopic.priority_id) > 0
         ? await this.prisma.ticketPriority.findUnique({
@@ -3101,13 +3114,18 @@ export class TicketsService {
     }>,
     timestamp: Date,
   ) {
+    const maxFileSize = await this.security.getCoreInt("max_file_size", 1048576);
     if (
       uploads.length > 5 ||
-      uploads.some((file) => file.size > 8 * 1024 * 1024)
-    )
+      uploads.some((file) => file.size > maxFileSize)
+    ) {
+      const sizeLabel = maxFileSize >= 1024 * 1024
+        ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+        : `${Math.round(maxFileSize / 1024)} KB`;
       throw new BadRequestException(
-        "You can attach up to five files of 8 MB each.",
+        `You can attach up to five files of ${sizeLabel} each.`,
       );
+    }
     let total = 0;
     for (const upload of uploads) {
       const filename = String(upload.originalname || "attachment")
@@ -3161,7 +3179,7 @@ export class TicketsService {
         },
       });
     }
-    if (total > 15 * 1024 * 1024)
+    if (total > Math.max(15 * 1024 * 1024, maxFileSize * 5))
       throw new BadRequestException("Combined attachments are too large.");
   }
 
@@ -3207,6 +3225,11 @@ export class TicketsService {
         staffRow &&
         Number(staffExtra.authVersion || 0) === session?.sessionVersion,
       );
+    if (!staff && !(await this.security.isHelpdeskOnline())) {
+      throw new ServiceUnavailableException(
+        "The helpdesk is currently offline for maintenance.",
+      );
+    }
     let staffActor: TicketActor | null = null;
     if (staff && staffRow) {
       const access = await this.assertStaffTicketPermission(

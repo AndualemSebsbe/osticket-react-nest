@@ -1,5 +1,6 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useDb } from '../hooks/useDb'
+import { stripHtml } from '../lib/format'
 
 export function ThanksPage() {
   const db = useDb()
@@ -13,7 +14,7 @@ export function ThanksPage() {
   return (
     <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6 text-center sm:p-10">
       <h1 className="text-2xl font-semibold">Ticket created</h1>
-      <p className="mt-3 text-ink-600">{page?.body ?? 'Your ticket has been created. We will reply by email.'}</p>
+      <p className="mt-3 text-ink-600">{stripHtml(page?.body) || 'Your ticket has been created. We will reply by email.'}</p>
       {number ? (
         <p className="mt-4 rounded-xl bg-paper px-3 py-2 text-sm">
           Ticket <strong>#{number}</strong>

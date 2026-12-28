@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu'
 import { Button } from '../components/ui/button'
+import { stripHtml } from '../lib/format'
 import { ticketsForUser } from '../lib/store'
 import { useDb } from '../hooks/useDb'
 import { useLogo } from '../hooks/useLogo'
@@ -35,6 +36,31 @@ export function ClientLayout({ children }: { children: ReactNode }) {
     setOpen(false)
   }, [location.pathname])
 
+  useEffect(() => {
+    if (db.settings.helpdeskName) {
+      document.title = db.settings.helpdeskName
+    }
+    const lang = (db.settings.defaultLocale || db.settings.language || '').split('_')[0]
+    if (lang) {
+      document.documentElement.lang = lang
+    }
+  }, [db.settings.helpdeskName, db.settings.defaultLocale, db.settings.language])
+
+  const isOffline = Boolean(db.settings.helpdeskOffline)
+  const offlinePage = useMemo(() => {
+    if (!isOffline) return undefined
+    const targetId = db.settings.offlinePageId && db.settings.offlinePageId !== '0' ? db.settings.offlinePageId : ''
+    return (
+      (targetId ? db.pages.find((p) => p.id === targetId && p.active) : undefined) ||
+      db.pages.find((p) => p.type === 'offline' && p.active)
+    )
+  }, [isOffline, db.settings.offlinePageId, db.pages])
+
+  const offlineBodyText = useMemo(() => {
+    const raw = offlinePage?.body || 'Our support center is temporarily offline for maintenance. Please check back shortly.'
+    return stripHtml(raw)
+  }, [offlinePage])
+
   return (
     <div className="flex min-h-dvh flex-col bg-paper text-ink-800">
       <header className="fixed inset-x-0 top-0 z-40 bg-brand-700 pt-[env(safe-area-inset-top)] text-white">
@@ -57,28 +83,32 @@ export function ClientLayout({ children }: { children: ReactNode }) {
             </NavLink>
           </div>
           <nav className="hidden items-center gap-1 md:flex">
-            <NavLink to="/" className={linkClass} end>
-              Home
-            </NavLink>
-            {isClient ? (
+            {!isOffline ? (
               <>
-                <NavLink to="/open" className={linkClass}>
-                  New ticket
+                <NavLink to="/" className={linkClass} end>
+                  Home
                 </NavLink>
-                <NavLink to="/status" className={linkClass}>
-                  Check status
-                </NavLink>
+                {isClient ? (
+                  <>
+                    <NavLink to="/open" className={linkClass}>
+                      New ticket
+                    </NavLink>
+                    <NavLink to="/status" className={linkClass}>
+                      Check status
+                    </NavLink>
+                  </>
+                ) : null}
+                {db.settings.kbEnabled ? (
+                  <NavLink to="/kb" className={linkClass}>
+                    Knowledge base
+                  </NavLink>
+                ) : null}
+                {isClient ? (
+                  <NavLink to="/tickets" className={linkClass}>
+                    Tickets ({count})
+                  </NavLink>
+                ) : null}
               </>
-            ) : null}
-            {db.settings.kbEnabled ? (
-              <NavLink to="/kb" className={linkClass}>
-                Knowledge base
-              </NavLink>
-            ) : null}
-            {isClient ? (
-              <NavLink to="/tickets" className={linkClass}>
-                Tickets ({count})
-              </NavLink>
             ) : null}
           </nav>
           <div className="flex items-center gap-1 text-sm md:gap-3">
@@ -203,7 +233,27 @@ export function ClientLayout({ children }: { children: ReactNode }) {
         ) : null}
       </header>
       <div className="h-[calc(env(safe-area-inset-top)+4rem)] shrink-0" aria-hidden="true" />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">
+        {isOffline ? (
+          <div className="mx-auto max-w-2xl rounded-3xl border border-line bg-surface p-6 shadow-sm sm:p-10">
+            <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
+              <svg className="h-8 w-8 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              <h1 className="text-2xl font-bold text-ink-900">
+                {db.settings.helpdeskName || 'Support Center'} is currently offline
+              </h1>
+            </div>
+            <p className="mt-4 leading-relaxed text-ink-600">{offlineBodyText}</p>
+            <div className="mt-6 border-t border-line pt-4 text-xs text-ink-500">
+              Are you an agent?{' '}
+              <NavLink to="/scp/login" className="font-medium text-brand-600 hover:underline">
+                Sign in to the Staff Panel
+              </NavLink>
+            </div>
+          </div>
+        ) : children}
+      </main>
       <footer className="border-t border-line bg-surface px-4 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-sm text-ink-600">
         Powered by Ethiopian Customs Commission · Develpoed by Customs Technology Development Directorate · Ctrl/⌘ K to search 
       </footer>

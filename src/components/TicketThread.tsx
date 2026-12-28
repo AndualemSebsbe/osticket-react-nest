@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { formatDate } from "../lib/format";
 import { downloadApiTicketAttachment } from "../lib/api";
+import { useDb } from "../hooks/useDb";
+import { UserAvatar } from "./UserAvatar";
 import type { Message, MessageKind } from "../types";
 import { Button } from "./ui/button";
 
@@ -39,6 +41,8 @@ export function TicketThread({
   canEditMessage?: (message: Message) => boolean;
   onEditMessage?: (message: Message, body: string) => Promise<void> | void;
 }) {
+  const db = useDb();
+  const showAvatars = db.settings.showAvatars !== false;
   const [recipientMessage, setRecipientMessage] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState("");
   const [downloading, setDownloading] = useState("");
@@ -63,8 +67,12 @@ export function TicketThread({
               className={`flex flex-col rounded-2xl border border-slate-300 dark:border-slate-600 p-4 shadow-sm ${bubble(m.kind, m.internal)}`}
             >
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                <p className="flex flex-col font-semibold">
-                  {m.authorName}
+                <div className="flex items-center gap-2.5">
+                  {showAvatars ? (
+                    <UserAvatar name={m.authorName} size="sm" />
+                  ) : null}
+                  <p className="flex flex-col font-semibold">
+                    {m.authorName}
                   {m.internal ? (
                     <span className=" text-xs font-medium uppercase tracking-wide text-amber-700">
                       Internal note
@@ -80,7 +88,8 @@ export function TicketThread({
                       Collaborator
                     </span>
                   ) : null}
-                </p>
+                  </p>
+                </div>
                 <div className="flex items-center gap-2">
                   <time className="text-xs text-ink-400" dateTime={m.createdAt}>
                     {formatDate(m.createdAt)}

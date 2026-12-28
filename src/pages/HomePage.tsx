@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, type FormEvent, type ChangeEvent } from "
 import { Pencil } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { stripHtml } from "../lib/format";
 import { useDb } from "../hooks/useDb";
 import {
   getApiWizardMeta,
@@ -276,7 +277,7 @@ export function HomePage() {
             updatedAt: hydrated.updatedAt,
             lastActivity: hydrated.updatedAt,
             messageCount: legacy.messages?.length || 1,
-            lastMessageSnippet: legacy.messages?.[legacy.messages.length - 1]?.body?.slice(0, 100) || "",
+            lastMessageSnippet: stripHtml(legacy.messages?.[legacy.messages.length - 1]?.body).slice(0, 100),
             isClosed: hydrated.status === "closed",
           });
         } else {
@@ -379,7 +380,7 @@ export function HomePage() {
           </svg>
           <h1 className="text-2xl font-bold">{dbSettings.helpdeskName} is currently offline</h1>
         </div>
-        <p className="mt-4 text-ink-600 leading-relaxed">{offlinePage.body}</p>
+        <p className="mt-4 text-ink-600 leading-relaxed">{stripHtml(offlinePage.body)}</p>
       </div>
     );
   }
@@ -1588,7 +1589,7 @@ export function HomePage() {
                     <div className="rounded-2xl bg-paper/60 p-4 border border-line">
                       <span className="text-xs font-bold text-ink-400 uppercase">Latest Thread Message Preview:</span>
                       <p className="mt-1 text-sm text-ink-700 italic">
-                        &ldquo;{statusResult.lastMessageSnippet}...&rdquo;
+                        &ldquo;{stripHtml(statusResult.lastMessageSnippet)}...&rdquo;
                       </p>
                     </div>
                   )}

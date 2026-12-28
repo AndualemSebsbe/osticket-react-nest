@@ -314,7 +314,13 @@ export class TasksService {
   }
 
   private async saveAttachments(tx: any, entryId: bigint, uploads: Upload[], timestamp: Date) {
-    if (uploads.length > 5 || uploads.some(file => file.size > 8 * 1024 * 1024)) throw new BadRequestException('You can attach up to five files of 8 MB each.');
+    const maxFileSize = await this.security.getCoreInt('max_file_size', 1048576);
+    if (uploads.length > 5 || uploads.some(file => file.size > maxFileSize)) {
+      const sizeLabel = maxFileSize >= 1024 * 1024
+        ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+        : `${Math.round(maxFileSize / 1024)} KB`;
+      throw new BadRequestException(`You can attach up to five files of ${sizeLabel} each.`);
+    }
     let total = 0;
     for (const upload of uploads) {
       const filename = String(upload.originalname || 'attachment').replace(/[\\/\x00-\x1f\x7f]/g, '_').slice(0, 255);
@@ -325,7 +331,7 @@ export class TasksService {
       await tx.fileChunk.create({ data: { file_id: file.id, chunk_id: 0, filedata: Uint8Array.from(upload.buffer) } });
       await tx.attachment.create({ data: { object_id: entryId, type: 'H', file_id: file.id, name: filename } });
     }
-    if (total > 15 * 1024 * 1024) throw new BadRequestException('Combined attachments are too large.');
+    if (total > Math.max(15 * 1024 * 1024, maxFileSize * 5)) throw new BadRequestException('Combined attachments are too large.');
   }
 
   private async ensureUser(name: string, email: string) {

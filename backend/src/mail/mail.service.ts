@@ -66,17 +66,27 @@ export class MailService {
     } finally { socket.end(); }
   }
 
+  private async shouldLog(requiredLevel: number) {
+    const row = await this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'log_level' } } }).catch(() => null);
+    const level = row?.value !== undefined && row?.value !== '' && Number.isFinite(Number(row.value)) ? Number(row.value) : 2;
+    return level >= requiredLevel;
+  }
+
   async sendNotice(to: string | string[], subject: string, text: string, ticketNumber?: string, attachments: Attachment[] = [], from?: string, collaborators: Array<{ name: string; email: string; active: boolean }> = []) {
     const recipients = Array.isArray(to) ? to : [to];
     const rendered = text.replace(/%\{ticket\.recipients\}/g, collaborators.filter(p => p.active).map(p => p.name + ' <' + p.email + '>').join(', '));
     const message = { id: randomUUID(), at: new Date().toISOString(), to: recipients, from: from || process.env.SMTP_FROM || process.env.SMTP_USER || '', subject, ticketNumber };
     try {
       await this.send({ to: recipients, subject, text: rendered, attachments, from });
-      await this.prisma.syslog.create({ data: { log_type: SyslogLogTypeEnum.DEBUG, title: 'Outgoing email: ' + subject, log: JSON.stringify({ ...message, status: 'sent' }), logger: 'osticket-react-mail', ip_address: '127.0.0.1', created: new Date(), updated: new Date() } });
+      if (await this.shouldLog(3)) {
+        await this.prisma.syslog.create({ data: { log_type: SyslogLogTypeEnum.DEBUG, title: 'Outgoing email: ' + subject, log: JSON.stringify({ ...message, status: 'sent' }), logger: 'osticket-react-mail', ip_address: '127.0.0.1', created: new Date(), updated: new Date() } });
+      }
       return { ...message, status: 'sent' };
     } catch (error) {
       const failed = { ...message, status: 'failed', error: error instanceof Error ? error.message : String(error) };
-      await this.prisma.syslog.create({ data: { log_type: SyslogLogTypeEnum.ERROR, title: 'Outgoing email: ' + subject, log: JSON.stringify(failed), logger: 'osticket-react-mail', ip_address: '127.0.0.1', created: new Date(), updated: new Date() } });
+      if (await this.shouldLog(1)) {
+        await this.prisma.syslog.create({ data: { log_type: SyslogLogTypeEnum.ERROR, title: 'Outgoing email: ' + subject, log: JSON.stringify(failed), logger: 'osticket-react-mail', ip_address: '127.0.0.1', created: new Date(), updated: new Date() } });
+      }
       return failed;
     }
   }
