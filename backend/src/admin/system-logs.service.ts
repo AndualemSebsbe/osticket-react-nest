@@ -23,6 +23,8 @@ const CORE = 'core';
 
 export interface SystemLogsFilterParams {
   type?: string;
+  activity?: string;
+  actor?: string;
   startDate?: string;
   endDate?: string;
   search?: string;
@@ -30,6 +32,124 @@ export interface SystemLogsFilterParams {
   order?: 'asc' | 'desc';
   page?: number | string;
   limit?: number | string;
+}
+
+function parseSyslogDetails(raw?: string | null): Record<string, any> | null {
+  if (!raw) return null;
+  const text = raw.trim();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // not pure JSON
+  }
+  const jsonStart = text.indexOf('\n{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(text.slice(jsonStart + 1).trim());
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  return null;
+}
+
+function matchesActivityFilter(row: any, activity?: string): boolean {
+  const filter = String(activity || 'all').trim().toLowerCase();
+  if (!filter || filter === 'all') return true;
+
+  const details = parseSyslogDetails(row.log) || {};
+  const m = String(details.method || '').toUpperCase();
+  const p = String(details.path || '').toLowerCase().replace(/^\/+/, '').replace(/\/+$/, '');
+  const body = details.body && typeof details.body === 'object' ? details.body : {};
+  const has = (k: string) => body[k] != null && body[k] !== '';
+  const hasKey = (k: string) => k in body;
+  const title = String(row.title || '');
+  const logger = String(row.logger || '');
+
+  const isViewed =
+    (m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) ||
+    (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) ||
+    (m === 'GET' && logger === 'audit.admin.action');
+
+  if (filter === 'recently_viewed') {
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const createdMs = row.created instanceof Date ? row.created.getTime() : new Date(row.created).getTime();
+    return isViewed && !isNaN(createdMs) && createdMs >= sevenDaysAgo;
+  }
+  if (filter === 'viewed') return isViewed;
+  if (filter === 'edited') {
+    return (
+      ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+(\/(branch|collaborators|assign|messages\/[^/]+))?$/.test(p)) ||
+      (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?|merge|unmerge|link|unlink|refer|ban-email)$/.test(p)) ||
+      (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) ||
+      m === 'PUT' ||
+      m === 'PATCH'
+    );
+  }
+  if (filter === 'transfer') {
+    return (m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p) && (has('department') || has('deptId'));
+  }
+  if (filter === 'refer') {
+    return m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p);
+  }
+  if (filter === 'link') {
+    return m === 'POST' && /^tickets\/[^/]+\/(link|unlink)$/.test(p);
+  }
+  if (filter === 'merge') {
+    return m === 'POST' && /^tickets\/[^/]+\/(merge|unmerge)$/.test(p);
+  }
+  if (filter === 'overdue') {
+    return (
+      ((m === 'PATCH' || m === 'PUT') &&
+        /^tickets\/[^/]+$/.test(p) &&
+        (hasKey('overdue') || has('dueAt') || has('duedate') || has('slaId'))) ||
+      /overdue/i.test(title)
+    );
+  }
+  if (filter === 'staff') {
+    return (
+      Boolean(details.assignmentAction) ||
+      ((m === 'PATCH' || m === 'PUT') &&
+        /^tickets\/[^/]+$/.test(p) &&
+        (hasKey('assigneeEmail') || hasKey('assignee') || hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))) ||
+      /^tickets\/[^/]+\/assign$/.test(p) ||
+      p.startsWith('admin/agents')
+    );
+  }
+  if (filter === 'reply') {
+    return (
+      (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?)$/.test(p)) ||
+      ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p))
+    );
+  }
+  if (filter === 'status') {
+    return (m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p) && (has('status') || has('statusId'));
+  }
+  if (filter === 'created') {
+    return (
+      m === 'POST' &&
+      (p === 'tickets' || p === 'tasks' || (p.startsWith('admin/') && !p.includes('mass-action') && !p.includes('mail-test')))
+    );
+  }
+  if (filter === 'deleted') {
+    return logger === 'audit.ticket.delete' || m === 'DELETE';
+  }
+  if (filter === 'auth') {
+    return (
+      logger === 'api.auth.login' ||
+      logger === 'api.security.rate_limit' ||
+      p.includes('/login') ||
+      p.includes('/logout') ||
+      p.includes('/password')
+    );
+  }
+  if (filter === 'admin') {
+    return p.startsWith('admin/') || p.startsWith('app-state');
+  }
+  return true;
 }
 
 export interface SerializedSyslog {
@@ -183,7 +303,42 @@ export class SystemLogsService {
 
     const rows = await this.prisma.syslog.findMany({ where, orderBy });
     const scope = await this.resolveLogScope(token);
-    const scopedRows = (await this.filterLogsByScope(rows, scope)).filter((row) => !isHiddenQueueViewLog(row));
+    let scopedRows = (await this.filterLogsByScope(rows, scope)).filter((row) => !isHiddenQueueViewLog(row));
+
+    if (params.activity && params.activity.toLowerCase() !== 'all') {
+      scopedRows = scopedRows.filter((row) => matchesActivityFilter(row, params.activity));
+    }
+
+    const actorFilter = String(params.actor || 'all').trim().toLowerCase();
+    if (actorFilter === 'me' || actorFilter === 'admin' || actorFilter === 'agent') {
+      const auth = await this.checkAdminAuthorization(token);
+      const currentEmail = String(auth.email || '').trim().toLowerCase();
+      const allStaff = await this.prisma.staff.findMany();
+      const staffByEmailOrUsername = new Map<string, any>();
+      const staffById = new Map<number, any>();
+      for (const staff of allStaff) {
+        staffByEmailOrUsername.set(String(staff.email || '').toLowerCase(), staff);
+        staffByEmailOrUsername.set(String(staff.username || '').toLowerCase(), staff);
+        staffById.set(Number(staff.staff_id), staff);
+      }
+      const currentStaff = staffByEmailOrUsername.get(currentEmail);
+      const currentStaffId = currentStaff ? Number(currentStaff.staff_id) : null;
+
+      scopedRows = scopedRows.filter((row) => {
+        const rowStaffId = this.resolveLogStaffId(row, staffByEmailOrUsername);
+        if (actorFilter === 'me') {
+          return (
+            (currentStaffId !== null && rowStaffId === currentStaffId) ||
+            (Boolean(currentEmail) && String(row.log || '').toLowerCase().includes(currentEmail))
+          );
+        }
+        const rowStaff = rowStaffId !== null ? staffById.get(rowStaffId) : null;
+        if (!rowStaff) return false;
+        const isAgent = this.isAgentStaff(rowStaff);
+        return actorFilter === 'agent' ? isAgent : !isAgent;
+      });
+    }
+
     const total = scopedRows.length;
     const configRows = await this.prisma.config.findMany({
       where: {
@@ -267,6 +422,14 @@ export class SystemLogsService {
     if (emailMatch) {
       const staff = staffByEmailOrUsername.get(emailMatch[1].trim().toLowerCase());
       if (staff) return Number(staff.staff_id);
+    }
+    const details = parseSyslogDetails(row.log);
+    if (details) {
+      const candidate = String(details.email || details.username || '').trim().toLowerCase();
+      if (candidate) {
+        const staff = staffByEmailOrUsername.get(candidate);
+        if (staff) return Number(staff.staff_id);
+      }
     }
     return null;
   }

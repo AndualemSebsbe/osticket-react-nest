@@ -15,6 +15,61 @@ import { isStaffRole, isSuperAdminRole, roleLabel } from '../../lib/roles'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Button } from '../../components/ui/button'
 
+type ActivityFilter =
+  | 'all'
+  | 'recently_viewed'
+  | 'viewed'
+  | 'edited'
+  | 'transfer'
+  | 'refer'
+  | 'link'
+  | 'merge'
+  | 'overdue'
+  | 'staff'
+  | 'reply'
+  | 'status'
+  | 'created'
+  | 'deleted'
+  | 'auth'
+  | 'admin'
+
+type ActorFilter = 'all' | 'me' | 'admin' | 'agent'
+
+const ACTIVITY_FILTER_OPTIONS: Array<{ value: ActivityFilter; label: string }> = [
+  { value: 'all', label: 'All activities' },
+  { value: 'recently_viewed', label: 'Recently viewed (7d)' },
+  { value: 'viewed', label: 'Viewed' },
+  { value: 'edited', label: 'Edited' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'refer', label: 'Refer' },
+  { value: 'link', label: 'Link / Unlink' },
+  { value: 'merge', label: 'Merge / Unmerge' },
+  { value: 'overdue', label: 'Overdue / Due Date / SLA' },
+  { value: 'staff', label: 'Staff / Assignment' },
+  { value: 'reply', label: 'Replies & Notes' },
+  { value: 'status', label: 'Status Changes' },
+  { value: 'created', label: 'Created' },
+  { value: 'deleted', label: 'Deleted' },
+  { value: 'auth', label: 'Sign-in & Security' },
+  { value: 'admin', label: 'Admin & Settings' },
+]
+
+const QUICK_ACTIVITY_CHIPS: Array<{ value: ActivityFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'recently_viewed', label: 'Recently Viewed' },
+  { value: 'viewed', label: 'Viewed' },
+  { value: 'edited', label: 'Edited' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'refer', label: 'Refer' },
+  { value: 'link', label: 'Link' },
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'staff', label: 'Staff' },
+  { value: 'reply', label: 'Replies & Notes' },
+  { value: 'status', label: 'Status' },
+  { value: 'deleted', label: 'Deleted' },
+  { value: 'auth', label: 'Sign-in & Security' },
+]
+
 type SortColumn = 'id' | 'title' | 'type' | 'date' | 'ip' | 'logger'
 type SortOrder = 'asc' | 'desc'
 
@@ -173,6 +228,16 @@ function formatDetailValue(
     const email = parsed.email || (typeof details.assignedToEmail === 'string' ? details.assignedToEmail.trim() : '')
     return formatPersonDisplay(parsed.name, email, currentUserEmail, { capitalize: true }) || humanValue(value)
   }
+  if (key === 'referralTarget' && value && typeof value === 'object') {
+    const ref = value as Record<string, unknown>
+    const tType = String(ref.targetType || '').toLowerCase()
+    const tName = String(ref.targetName || '')
+    const tEmail = String(ref.targetEmail || '')
+    if (tType === 'staff') {
+      return formatPersonDisplay(tName, tEmail, currentUserEmail, { capitalize: true }) || humanValue(value)
+    }
+    return tName ? `${tName}${tType ? ` (${tType})` : ''}` : humanValue(value)
+  }
   return humanValue(value)
 }
 
@@ -248,21 +313,32 @@ function actionFromMethodPath(method: string, path: string, body: any, assignmen
   }
   if (m === 'POST' && /^tickets\/[^/]+\/notes?$/.test(p)) return { what: 'Added an internal note', reason: 'A staff member added an internal note to a ticket.' }
   if (m === 'POST' && /^tickets\/[^/]+\/merge$/.test(p)) return { what: 'Merged a ticket', reason: 'A staff member merged another ticket into this ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/unmerge$/.test(p)) return { what: 'Unmerged a ticket', reason: 'A staff member unmerged a previously merged ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/link$/.test(p)) return { what: 'Linked tickets', reason: 'A staff member linked another ticket to this ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/unlink$/.test(p)) return { what: 'Unlinked tickets', reason: 'A staff member unlinked a ticket from this ticket.' }
+  if (m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p)) return { what: 'Referred a ticket', reason: 'A staff member referred this ticket to another staff member, team, or department.' }
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p)) return { what: 'Edited a ticket message', reason: 'A staff member edited a thread message on a ticket.' }
   if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return { what: 'Banned requester email', reason: 'A staff member banned the email address on a ticket.' }
   if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return { what: 'Updated ticket collaborators', reason: 'A staff member changed the collaborators on a ticket.' }
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) return { what: 'Updated ticket branch', reason: 'A staff member changed the branch assigned to a ticket.' }
   if ((m === 'PATCH' || m === 'PUT') && /tickets\//.test(p) && p.includes('/assign')) return { what: 'Assigned a ticket', reason: 'A staff member assigned the ticket to an agent/team.' }
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
-    if (has('status') || has('statusId')) return { what: 'Updated ticket status', reason: 'A staff member changed the ticket status.' }
+    const hasOverdue = b && typeof b === 'object' && 'overdue' in b
+    if (hasOverdue) {
+      return b.overdue
+        ? { what: 'Marked ticket as overdue', reason: 'A staff member manually marked this ticket as overdue.' }
+        : { what: 'Cleared ticket overdue status', reason: 'A staff member cleared the overdue flag on this ticket.' }
+    }
+    if (has('department') || has('deptId')) return { what: 'Transferred a ticket', reason: 'A staff member transferred the ticket to another department.' }
     if (assignment?.action === 'claimed') return { what: 'Claimed a ticket', reason: 'A staff member claimed (self-assigned) this ticket.' }
     if (assignment?.action === 'assigned') return { what: 'Assigned a ticket', reason: 'A staff member assigned this ticket to an agent.' }
     if (has('assigneeEmail') || has('assigneeId') || has('staffId') || has('teamId')) return { what: 'Assigned/updated a ticket', reason: 'A staff member changed who the ticket is assigned to.' }
-    if (has('department') || has('deptId')) return { what: 'Transferred a ticket', reason: 'A staff member transferred the ticket to another department.' }
     if (assignment?.action === 'released') return { what: 'Released (unassigned) a ticket', reason: 'A staff member removed the assignee from this ticket.' }
+    if (has('status') || has('statusId')) return { what: 'Updated ticket status', reason: 'A staff member changed the ticket status.' }
     if (has('priority')) return { what: 'Updated ticket priority', reason: 'A staff member changed the ticket priority.' }
     if (has('slaId')) return { what: 'Updated ticket SLA plan', reason: 'A staff member changed the SLA plan on a ticket.' }
     if (has('dueAt') || has('duedate')) return { what: 'Updated ticket due date', reason: 'A staff member changed the due date on a ticket.' }
-    if (has('topicId')) return { what: 'Updated ticket help topic', reason: 'A staff member changed the help topic on a ticket.' }
+    if (has('topicId') || has('topic')) return { what: 'Updated ticket help topic', reason: 'A staff member changed the help topic on a ticket.' }
     return { what: 'Updated a ticket', reason: 'A staff member edited ticket details.' }
   }
   if (m === 'DELETE' && /^tickets\/[^/]+$/.test(p)) return { what: 'Deleted a ticket', reason: 'A staff member deleted a ticket.' }
@@ -404,13 +480,30 @@ function friendlyTitle(log: ApiSystemLog, currentUserEmail = '') {
     const ticketNum = (details.ticketNumber as string) || (params.number as string) || ''
     const isQueuePath = /^tickets\/queues\//.test(p)
     const isTaskPath = /^tasks(\/|$)/.test(p)
-    const secondary = body?.secondaryNumber || body?.mergeNumber || ''
+    const secondary = body?.secondaryNumber || body?.mergeNumber || body?.ticketNumber || body?.otherNumber || ''
+    const referralTarget = details.referralTarget && typeof details.referralTarget === 'object'
+      ? (details.referralTarget as Record<string, unknown>)
+      : null
     // Add a useful target hint
     let target = ''
     if (isQueuePath && params.id) {
       target = `queue "${params.id}"`
     } else if (/^tickets\/[^/]+\/merge$/.test(p) && ticketNum && secondary) {
       target = `ticket #${secondary} → ticket #${ticketNum}`
+    } else if (/^tickets\/[^/]+\/unmerge$/.test(p) && ticketNum && secondary) {
+      target = `ticket #${secondary} from ticket #${ticketNum}`
+    } else if (/^tickets\/[^/]+\/link$/.test(p) && ticketNum && secondary) {
+      target = `ticket #${secondary} → ticket #${ticketNum}`
+    } else if (/^tickets\/[^/]+\/unlink$/.test(p) && ticketNum && secondary) {
+      target = `ticket #${secondary} from ticket #${ticketNum}`
+    } else if (/^tickets\/[^/]+\/refer$/.test(p) && ticketNum) {
+      const refName = String(referralTarget?.targetName || '')
+      const refEmail = String(referralTarget?.targetEmail || '')
+      const refType = String(referralTarget?.targetType || '').toLowerCase()
+      const refLabel = refType === 'staff'
+        ? formatPersonDisplay(refName, refEmail, currentUserEmail, { capitalize: false })
+        : refName || (body?.targetType ? `${body.targetType} #${body.targetId || ''}` : '')
+      target = refLabel ? `ticket #${ticketNum} → ${refLabel}` : `ticket #${ticketNum}`
     } else if (ticketNum && assignment?.action === 'assigned' && (assignment.assignedTo || assignment.assignedToEmail)) {
       const assigneeDisplay = formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false })
       target = `ticket #${ticketNum} → ${assigneeDisplay}`
@@ -461,16 +554,31 @@ function summarizeTicketChanges(body: any): string {
   return changes.length ? `Changes: ${changes.join(', ')}.` : ''
 }
 
-function ticketActivityKind(log: ApiSystemLog): 'view' | 'edit' | null {
+function ticketActivityKind(log: ApiSystemLog): 'view' | 'transfer' | 'refer' | 'link' | 'overdue' | 'staff' | 'auth' | 'edit' | null {
   const details = parseLogDetails(log.log) || {}
   const m = String(details.method || '').toUpperCase()
   const p = String(details.path || '').toLowerCase().replace(/^\/+/, '').replace(/\/+$/, '')
+  const body = (details.body && typeof details.body === 'object') ? (details.body as Record<string, unknown>) : {}
+
+  if (log.logger === 'api.auth.login' || log.logger === 'api.security.rate_limit' || p.includes('/login') || p.includes('/logout') || p.includes('/password')) {
+    return 'auth'
+  }
   if ((m === 'GET' && /^tickets\/[^/]+(\/staff)?$/.test(p)) || (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p))) {
     return 'view'
   }
+  if (m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p)) return 'refer'
+  if (m === 'POST' && /^tickets\/[^/]+\/(link|unlink)$/.test(p)) return 'link'
+  if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
+    if ('overdue' in body) return 'overdue'
+    if (body.department || body.deptId) return 'transfer'
+    if (details.assignmentAction || 'assigneeEmail' in body || 'assignee' in body || 'assigneeId' in body || 'staffId' in body || 'teamId' in body) {
+      return 'staff'
+    }
+  }
+  if (p.startsWith('admin/agents')) return 'staff'
   if (
-    ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+(\/(branch|collaborators|assign))?$/.test(p)) ||
-    (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?|merge|ban-email)$/.test(p)) ||
+    ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+(\/(branch|collaborators|assign|messages\/[^/]+))?$/.test(p)) ||
+    (m === 'POST' && /^tickets\/[^/]+\/(replies?|notes?|merge|unmerge|ban-email)$/.test(p)) ||
     (m === 'DELETE' && /^tickets\/[^/]+$/.test(p))
   ) {
     return 'edit'
@@ -499,11 +607,15 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = '') {
   }
 
   if (/excessive login attempts|exceeded .*login attempts/i.test(title) || /excessive login attempts|exceeded .*login attempts/i.test(msg)) {
-    return 'A user exceeded the allowed number of failed sign-in attempts with incorrect credentials and was temporarily locked out.'
+    const email = String(details.email || (String(details.username || '').includes('@') ? details.username : '') || '')
+    const who = formatPersonDisplay(String(details.name || details.username || ''), email, currentUserEmail, { capitalize: true }) || 'A user'
+    return `${who} exceeded the allowed number of failed sign-in attempts with incorrect credentials and was temporarily locked out.`
   }
   if (/invalid login|failed login|incorrect credentials|incorrect password|password mismatch|wrong password/i.test(msg + ' ' + title)) {
+    const email = String(details.email || (String(details.username || '').includes('@') ? details.username : '') || '')
+    const who = formatPersonDisplay(String(details.name || details.username || ''), email, currentUserEmail, { capitalize: true }) || 'A user'
     const detailReason = typeof details.reason === 'string' && details.reason ? ` (${details.reason})` : ''
-    return `A user tried to log in with incorrect credentials${detailReason}.`
+    return `${who} tried to log in with incorrect credentials${detailReason}.`
   }
   if (/unknown .*user|no .*account|not found/i.test(msg) && /login|sign/i.test(title + ' ' + String(details.path || ''))) {
     return 'Someone tried to sign in, but the email/username does not match an account.'
@@ -531,6 +643,37 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = '') {
         ? `${actorSubject} merged ticket #${secondary} into ${ticketLabel}.`
         : `${actorSubject} merged another ticket into ${ticketLabel}.`
     }
+    if (m === 'POST' && /^tickets\/[^/]+\/unmerge$/.test(p)) {
+      const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || ''
+      return secondary
+        ? `${actorSubject} unmerged ticket #${secondary} from ${ticketLabel}.`
+        : `${actorSubject} unmerged a ticket from ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/[^/]+\/link$/.test(p)) {
+      const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || ''
+      return secondary
+        ? `${actorSubject} linked ticket #${secondary} to ${ticketLabel}.`
+        : `${actorSubject} linked another ticket to ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/[^/]+\/unlink$/.test(p)) {
+      const secondary = body?.secondaryNumber || body?.ticketNumber || body?.otherNumber || ''
+      return secondary
+        ? `${actorSubject} unlinked ticket #${secondary} from ${ticketLabel}.`
+        : `${actorSubject} unlinked a ticket from ${ticketLabel}.`
+    }
+    if (m === 'POST' && /^tickets\/[^/]+\/refer$/.test(p)) {
+      const ref = (details.referralTarget && typeof details.referralTarget === 'object') ? (details.referralTarget as Record<string, unknown>) : null
+      const refType = String(ref?.targetType || body?.targetType || '').toLowerCase()
+      const refName = String(ref?.targetName || '')
+      const refEmail = String(ref?.targetEmail || '')
+      const refDisplay = refType === 'staff'
+        ? formatPersonDisplay(refName, refEmail, currentUserEmail, { capitalize: false }) || 'a staff member'
+        : refName || (refType ? `${refType} #${ref?.targetId || body?.targetId || ''}` : 'another target')
+      return `${actorSubject} referred ${ticketLabel} to ${refDisplay}.`
+    }
+    if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/messages\/[^/]+$/.test(p)) {
+      return `${actorSubject} edited a message on ${ticketLabel}.`
+    }
     if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `${actorSubject} banned the requester email address on ${ticketLabel}.`
     if ((m === 'PUT' || m === 'PATCH') && /^tickets\/[^/]+\/collaborators$/.test(p)) return `${actorSubject} edited collaborators on ${ticketLabel}.`
     if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) {
@@ -539,14 +682,28 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = '') {
     }
     if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+$/.test(p)) {
       const changeText = summarizeTicketChanges(body)
-      if (body?.status || body?.statusId) return changeText ? `${actorSubject} changed the status of ${ticketLabel}. ${changeText}` : `${actorSubject} changed the status of ${ticketLabel}.`
+      if (body && typeof body === 'object' && 'overdue' in body) {
+        return body.overdue
+          ? `${actorSubject} marked ${ticketLabel} as overdue.${changeText ? ` ${changeText}` : ''}`
+          : `${actorSubject} cleared the overdue status on ${ticketLabel}.${changeText ? ` ${changeText}` : ''}`
+      }
+      if (body?.department || body?.deptId) {
+        const assigneePart = assignment?.action === 'assigned'
+          ? ` and assigned it to ${formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false }) || 'an agent'}`
+          : assignment?.action === 'claimed'
+            ? ' and claimed it'
+            : ''
+        return changeText
+          ? `${actorSubject} transferred ${ticketLabel} to another department${assigneePart}. ${changeText}`
+          : `${actorSubject} transferred ${ticketLabel} to another department${assigneePart}.`
+      }
       if (assignment?.action === 'claimed') return `${actorSubject} claimed (self-assigned) ${ticketLabel}.`
       if (assignment?.action === 'assigned') {
         const assigneeDisplay = formatPersonDisplay(assignment.assignedTo, assignment.assignedToEmail, currentUserEmail, { capitalize: false }) || 'an agent'
         return `${actorSubject} assigned ${ticketLabel} to ${assigneeDisplay}.`
       }
-      if (body?.department || body?.deptId) return changeText ? `${actorSubject} transferred ${ticketLabel} to another department. ${changeText}` : `${actorSubject} transferred ${ticketLabel} to another department.`
       if (assignment?.action === 'released') return `${actorSubject} released (unassigned) ${ticketLabel}.`
+      if (body?.status || body?.statusId) return changeText ? `${actorSubject} changed the status of ${ticketLabel}. ${changeText}` : `${actorSubject} changed the status of ${ticketLabel}.`
       if (body?.assigneeEmail || body?.assigneeId || body?.staffId || body?.teamId) return changeText ? `${actorSubject} assigned or reassigned ${ticketLabel}. ${changeText}` : `${actorSubject} assigned or reassigned ${ticketLabel}.`
       return changeText ? `${actorSubject} edited details of ${ticketLabel}. ${changeText}` : `${actorSubject} edited details of ${ticketLabel}.`
     }
@@ -568,7 +725,7 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = '') {
 
 function describeDetails(details: Record<string, unknown>) {
   const skip = new Set(['summary'])
-  const preferred = ['staff', 'staff_id', 'role', 'assignmentAction', 'claimed', 'assignedBy', 'assignedTo', 'assignedToEmail', 'ticketNumber', 'ticketSubject', 'reason', 'message', 'scope', 'attempts', 'maxAttempts', 'locked', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'userAgent', 'result']
+  const preferred = ['staff', 'staff_id', 'role', 'assignmentAction', 'claimed', 'assignedBy', 'assignedTo', 'assignedToEmail', 'referralTarget', 'ticketNumber', 'ticketSubject', 'reason', 'message', 'scope', 'attempts', 'maxAttempts', 'locked', 'method', 'path', 'params', 'query', 'body', 'ip_address', 'username', 'email', 'status', 'ip', 'target', 'userAgent', 'result']
   const entries = Object.entries(details).filter(([k, v]) => !skip.has(k) && v != null && v !== '')
   entries.sort((a, b) => {
     const ai = preferred.indexOf(a[0]); const bi = preferred.indexOf(b[0])
@@ -581,6 +738,7 @@ function labelForKey(key: string) {
   const map: Record<string, string> = {
     actor: 'Who', staff: 'Who', staff_id: 'Staff ID', username: 'Username/email entered', email: 'Email', role: 'Role',
     assignmentAction: 'Assignment action', claimed: 'Claimed', assignedBy: 'Assigned by', assignedTo: 'Assigned to', assignedToEmail: 'Assignee email',
+    referralTarget: 'Referred to',
     ticketNumber: 'Ticket number', ticketSubject: 'Ticket subject', scope: 'Account type', locked: 'Temporarily locked',
     maxAttempts: 'Max attempts allowed',
     method: 'Action type', path: 'Page / action', params: 'Which item', query: 'Filters', body: 'Details submitted',
@@ -601,6 +759,8 @@ export function AdminSystemLogsPage() {
   const [error, setError] = useState('')
 
   const [typeFilter, setTypeFilter] = useState<'all' | 'Error' | 'Warning' | 'Debug'>('all')
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all')
+  const [actorFilter, setActorFilter] = useState<ActorFilter>('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -662,6 +822,8 @@ export function AdminSystemLogsPage() {
       setError('')
       const res = await getApiSystemLogs({
         type: typeFilter !== 'all' ? typeFilter : undefined,
+        activity: activityFilter !== 'all' ? activityFilter : undefined,
+        actor: actorFilter !== 'all' ? actorFilter : undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         search: appliedSearch || undefined,
@@ -680,7 +842,7 @@ export function AdminSystemLogsPage() {
 
   useEffect(() => {
     if (authData?.authorized) void fetchLogs()
-  }, [authData?.authorized, typeFilter, startDate, endDate, appliedSearch, sortColumn, sortOrder, page, pageSize])
+  }, [authData?.authorized, typeFilter, activityFilter, actorFilter, startDate, endDate, appliedSearch, sortColumn, sortOrder, page, pageSize])
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault()
@@ -690,6 +852,8 @@ export function AdminSystemLogsPage() {
 
   function handleResetFilters() {
     setTypeFilter('all')
+    setActivityFilter('all')
+    setActorFilter('all')
     setStartDate('')
     setEndDate('')
     setSearchQuery('')
@@ -709,7 +873,7 @@ export function AdminSystemLogsPage() {
   function copyLogToClipboard(log: ApiSystemLog) {
     const details = parseLogDetails(log.log)
     const lines = [
-      `What happened: ${friendlyTitle(log)}`,
+      `What happened: ${friendlyTitle(log, currentUserEmail)}`,
       `Type: ${log.type}`,
       `When: ${formatDate(log.createdAt)}`,
       `Source: ${friendlyLogger(log.logger)}${log.logger ? ` (${log.logger})` : ''}`,
@@ -945,6 +1109,41 @@ export function AdminSystemLogsPage() {
               </Select>
             </div>
 
+            <div className="flex items-center gap-2">
+              <label htmlFor="activity-filter-select" className="text-xs font-medium text-ink-600">Activity:</label>
+              <Select
+                value={activityFilter}
+                onValueChange={(value) => { setActivityFilter(value as ActivityFilter); setPage(1) }}
+              >
+                <SelectTrigger id="activity-filter-select" className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACTIVITY_FILTER_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="actor-filter-select" className="text-xs font-medium text-ink-600">Who:</label>
+              <Select
+                value={actorFilter}
+                onValueChange={(value) => { setActorFilter(value as ActorFilter); setPage(1) }}
+              >
+                <SelectTrigger id="actor-filter-select" className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All staff</SelectItem>
+                  <SelectItem value="me">My actions (You)</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value="agent">Agent</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="relative min-w-[14rem] flex-1">
               <input
                 type="text"
@@ -962,11 +1161,32 @@ export function AdminSystemLogsPage() {
               Go!
             </Button>
 
-            {(typeFilter !== 'all' || startDate || endDate || appliedSearch) ? (
+            {(typeFilter !== 'all' || activityFilter !== 'all' || actorFilter !== 'all' || startDate || endDate || appliedSearch) ? (
               <Button variant="ghost" type="button" onClick={handleResetFilters} className="inline-flex items-center justify-center rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-900">
                 Clear Filters
               </Button>
             ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3">
+            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink-400">Quick filters:</span>
+            {QUICK_ACTIVITY_CHIPS.map((chip) => {
+              const active = activityFilter === chip.value
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => { setActivityFilter(chip.value); setPage(1) }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'border-brand-500 bg-brand-600 text-white shadow-xs'
+                      : 'border-line bg-paper text-ink-600 hover:border-brand-400 hover:text-ink-900'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              )
+            })}
           </div>
         </form>
       </Card>
@@ -1036,21 +1256,23 @@ export function AdminSystemLogsPage() {
                     </p>
                     {(() => {
                       const kind = ticketActivityKind(log)
-                      if (kind === 'view') {
-                        return (
-                          <span className="mt-1 mr-1 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
-                            View only
-                          </span>
-                        )
+                      const badges: Record<NonNullable<typeof kind>, { label: string; cls: string }> = {
+                        view: { label: 'View only', cls: 'bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300' },
+                        transfer: { label: 'Transfer', cls: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300' },
+                        refer: { label: 'Referred', cls: 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300' },
+                        link: { label: 'Linked', cls: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300' },
+                        overdue: { label: 'Overdue', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300' },
+                        staff: { label: 'Staff', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300' },
+                        auth: { label: 'Sign-in & Security', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
+                        edit: { label: 'Edited', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
                       }
-                      if (kind === 'edit') {
-                        return (
-                          <span className="mt-1 mr-1 inline-flex items-center rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            Edited
-                          </span>
-                        )
-                      }
-                      return null
+                      if (!kind) return null
+                      const badge = badges[kind]
+                      return (
+                        <span className={`mt-1 mr-1 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                      )
                     })()}
                     {log.immutable ? (
                       <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700 dark:bg-zinc-800 dark:text-zinc-300" title="Protected audit record">
