@@ -77,9 +77,6 @@ export class TicketsController {
       throw new UnauthorizedException('Only registered clients in ost_user_account or staff in ost_staff can open tickets. Please sign in.');
     }
     if (isStaff) {
-      if (staff!.role === 'agent' && ((data.dueAt !== undefined && data.dueAt !== null && data.dueAt !== '') || (data.duedate !== undefined && data.duedate !== null && data.duedate !== ''))) {
-        throw new ForbiddenException('Agents cannot override the SLA deadline.');
-      }
       data.requesterEmail = data.requesterEmail || data.email || staff!.user.email;
       data.email = data.email || data.requesterEmail;
       data.name = data.name || data.requesterName || staff!.user.name;
@@ -133,7 +130,12 @@ export class TicketsController {
   @Post('tickets/:number/ban-email') async banEmail(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.banEmail(number,account.staffId); }
   @Put('tickets/:number/collaborators') async collaborators(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.setCollaborators(number,body.collaborators,account.staffId); }
   @Get('tickets/:number/staff') async staffDetail(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.getForStaff(number,account.staffId); }
-  @Post('tickets/:number/merge') async merge(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.merge(number,String(body.secondaryNumber||body.mergeNumber||''),account.staffId,account.user.name); }
+  @Post('tickets/:number/merge') async merge(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); const secondary = body?.secondaryNumbers ?? body?.secondaryNumber ?? body?.mergeNumber ?? ''; return this.tickets.merge(number, secondary, account.staffId, account.user.name, { participants: body?.participants, mergeType: body?.mergeType, deleteChild: body?.deleteChild, moveTasks: body?.moveTasks, childStatusId: body?.childStatusId, parentStatusId: body?.parentStatusId }); }
+  @Post('tickets/:number/unmerge') async unmerge(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.unmerge(number, String(body.secondaryNumber||body.ticketNumber||body.otherNumber||''), account.staffId, account.user.name); }
+  @Post('tickets/:number/link') async link(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.link(number,String(body.secondaryNumber||body.ticketNumber||body.otherNumber||''),account.staffId,account.user.name); }
+  @Post('tickets/:number/unlink') async unlink(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.unlink(number,account.staffId,account.user.name,String(body.secondaryNumber||body.ticketNumber||body.otherNumber||'')); }
+  @Post('tickets/:number/refer') async refer(@Param('number') number:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.refer(number,account.staffId,body); }
+  @Patch('tickets/:number/messages/:messageId') async editMessage(@Param('number') number:string,@Param('messageId') messageId:string,@Body() body:any,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.updateThreadEntry(number,messageId,account.staffId,String(body.body||'')); }
   @Post('tickets/:number/lock') async lock(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.acquireLock(number,account.staffId); }
   @Delete('tickets/:number/lock') async unlock(@Param('number') number:string,@Headers('x-user-session') token:string) { const account=await this.staffAccount(token); return this.tickets.releaseLock(number,account.staffId,account.role==='admin'||account.role==='superadmin'); }
 }

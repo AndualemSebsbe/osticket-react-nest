@@ -187,6 +187,8 @@ export class AuthService {
     };
     const isSuperAdmin = Boolean(Number(staff.issuperadmin));
     const isAdmin = isSuperAdmin || Boolean(Number(staff.isadmin));
+    const extra = parseExtra(staff.extra);
+    const usePrimaryRoleOnAssignment = extra.def_assn_role === undefined ? true : Boolean(extra.def_assn_role);
     const accessEntries: Array<{ id: string; name: string; roleId: string; roleName: string; permissions: string[]; primary: boolean }> = [];
     const seenDepts = new Set<number>();
     const addEntry = (deptId: number, roleId: number, primary: boolean) => {
@@ -211,6 +213,7 @@ export class AuthService {
       isSuperAdmin,
       primaryDeptId: String(staff.dept_id || 0),
       primaryRoleId: String(staff.role_id || 0),
+      usePrimaryRoleOnAssignment,
       departments: accessEntries,
       permissions,
     };

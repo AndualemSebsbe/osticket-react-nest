@@ -52,6 +52,19 @@ export interface HelpTopic {
   active: boolean
 }
 
+export interface RelatedTicket {
+  id: string
+  number: string
+  subject: string
+  status: TicketStatus
+  statusName?: string
+  priority?: Priority
+  department?: string
+  assignee?: string
+  createdAt?: string
+  relation?: 'linked' | 'merged'
+}
+
 export interface Ticket {
   id: string
   number: string
@@ -75,14 +88,22 @@ export interface Ticket {
   fromEmail?: string
   collaboratorNotice?: 'all' | 'user' | 'none'
   parentTicketId?: string
+  parentTicket?: RelatedTicket
   mergedTicketIds?: string[]
+  mergedTickets?: RelatedTicket[]
+  linkedTicketIds?: string[]
+  linkedTickets?: RelatedTicket[]
+  referrals?: Array<{ id: string; targetType: string; targetId: string; targetName: string; by: string; at: string }>
+  answered?: boolean
   dueAt?: string
   duedate?: string
   estDueAt?: string
+  slaStartedAt?: string
   lockedBy?: string
   createdAt: string
   updatedAt: string
   overdue?: boolean
+  overdueAt?: string
 }
 
 export interface Audit {
@@ -108,6 +129,13 @@ export interface Message {
   attachmentFiles?: Array<{ id: string; name: string }>
   recipients?: string[]
   createdAt: string
+  updatedAt?: string
+  editorId?: string
+  editorType?: string
+  edited?: boolean
+  mergedTicketNumber?: string
+  mergedTicketId?: string
+  mergedFromChild?: boolean
 }
 
 export interface FaqCategory {
