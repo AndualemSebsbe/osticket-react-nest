@@ -1,5 +1,5 @@
 import { CallHandler, ExecutionContext, Inject, Injectable, NestInterceptor } from '@nestjs/common';
-import { Observable, mergeMap } from 'rxjs';
+import { Observable, from, mergeMap, switchMap } from 'rxjs';
 import { SyslogLogTypeEnum } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from '../auth/auth.service';
@@ -81,6 +81,18 @@ function normalizeAuditBody(path: string, body: any): any {
     const parsed = parseMaybeJson(body.ticket);
     if (parsed && typeof parsed === 'object') return parsed;
   }
+  if ((p === 'tasks' || /^tasks\/[^/]+$/.test(p)) && typeof body.task === 'string') {
+    const parsed = parseMaybeJson(body.task);
+    if (parsed && typeof parsed === 'object') return parsed;
+  }
+  if (/^tasks\/[^/]+\/messages$/.test(p) && typeof body.message === 'string') {
+    const parsed = parseMaybeJson(body.message);
+    if (parsed && typeof parsed === 'object') return parsed;
+  }
+  if (/^tasks\/[^/]+\/collaborators$/.test(p) && typeof body.collaborators === 'string') {
+    const parsed = parseMaybeJson(body.collaborators);
+    if (parsed && typeof parsed === 'object') return { collaborators: parsed };
+  }
   return body;
 }
 
@@ -101,6 +113,11 @@ function isAutoTicketLockAction(method: string, path: string) {
 
 function isStaffTicketOpen(method: string, path: string) {
   return method === 'GET' && /^tickets\/[^/]+\/staff$/.test(path.toLowerCase());
+}
+
+function isStaffTaskOpen(method: string, path: string) {
+  const p = path.toLowerCase();
+  return method === 'GET' && /^tasks\/[^/]+$/.test(p) && p !== 'tasks/options';
 }
 
 type AssignmentAuditInfo = {
@@ -187,6 +204,51 @@ function resolveAssignmentAudit(
       };
     }
   }
+  if (m === 'POST' && p === 'tasks') {
+    const task = result?.task && typeof result.task === 'object' ? result.task : null;
+    const assignedTo = String(task?.assigneeName || task?.teamName || '').trim();
+    const assignedStaffId = String(task?.assigneeId || '').trim();
+    const assignedTeamId = String(task?.teamId || '').trim();
+    if (!assignedTo && (!assignedStaffId || assignedStaffId === '0') && (!assignedTeamId || assignedTeamId === '0')) {
+      return null;
+    }
+    const claimed = isSameAsActor('', assignedStaffId);
+    return {
+      assignmentAction: claimed ? 'claimed' : 'assigned',
+      claimed,
+      assignedTo: assignedTo || (claimed ? actorName : assignedTeamId ? `Team #${assignedTeamId}` : `Staff #${assignedStaffId}`),
+      assignedBy: actorName || undefined,
+    };
+  }
+
+  if ((m === 'PATCH' || m === 'PUT') && /^tasks\/[^/]+$/.test(p)) {
+    const hasAssigneeField = hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId');
+    if (!hasAssigneeField) return null;
+    const task = result?.task && typeof result.task === 'object' ? result.task : null;
+    const assignedTo = String(task?.assigneeName || task?.teamName || '').trim();
+    const assignedStaffId = String(task?.assigneeId || '').trim();
+    const assignedTeamId = String(task?.teamId || '').trim();
+    const isNonZero = (v: unknown) => v !== undefined && v !== null && v !== '' && String(v) !== '0';
+    const hasAssigneeValue = isNonZero(body?.assigneeId) || isNonZero(body?.staffId) || isNonZero(body?.teamId);
+    const hasDeptTransfer = has('deptId') || has('departmentId');
+    if (hasAssigneeValue || assignedTo || isNonZero(assignedStaffId) || isNonZero(assignedTeamId)) {
+      const targetId = assignedStaffId || String(body?.staffId || body?.assigneeId || '').trim();
+      const claimed = isSameAsActor('', targetId);
+      return {
+        assignmentAction: claimed ? 'claimed' : 'assigned',
+        claimed,
+        assignedTo: assignedTo || (claimed ? actorName : String(body?.teamId ? `Team #${body.teamId}` : `Staff #${targetId}`)),
+        assignedBy: actorName || undefined,
+      };
+    }
+    if (!hasDeptTransfer) {
+      return {
+        assignmentAction: 'released',
+        claimed: false,
+        assignedBy: actorName || undefined,
+      };
+    }
+  }
   return null;
 }
 
@@ -237,6 +299,47 @@ function formatUpdateChanges(
   return `updated ${ticketRef}`;
 }
 
+function formatTaskUpdateChanges(
+  taskRef: string,
+  body: any,
+  assignment?: AssignmentAuditInfo | null,
+): string {
+  const has = (k: string) => body && typeof body === 'object' && body[k] != null && body[k] !== '';
+  const actions: string[] = [];
+
+  if (has('deptId') || has('departmentId')) {
+    actions.push(`transferred ${taskRef} to another department`);
+  }
+  if (assignment?.assignmentAction === 'claimed') {
+    actions.push(`claimed ${taskRef}`);
+  } else if (assignment?.assignmentAction === 'assigned') {
+    const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
+    actions.push(`assigned ${taskRef} to ${toLabel}`);
+  } else if (assignment?.assignmentAction === 'released') {
+    actions.push(`released ${taskRef}`);
+  }
+  if (has('status')) {
+    const st = String(body.status).toLowerCase();
+    actions.push(st === 'closed' ? `closed ${taskRef}` : st === 'open' ? `reopened ${taskRef}` : `updated status on ${taskRef}`);
+  }
+  if (has('dueAt') || has('duedate')) {
+    actions.push(`updated due date on ${taskRef}`);
+  }
+  if (has('title')) {
+    actions.push(`updated title on ${taskRef}`);
+  }
+  if (has('description')) {
+    actions.push(`updated description on ${taskRef}`);
+  }
+  if (has('ticketId')) {
+    actions.push(`updated linked ticket on ${taskRef}`);
+  }
+
+  if (actions.length === 1) return actions[0];
+  if (actions.length > 1) return actions.join(' & ');
+  return `updated ${taskRef}`;
+}
+
 function formatActionLabel(
   method: string,
   path: string,
@@ -250,6 +353,9 @@ function formatActionLabel(
   const p = path.toLowerCase();
   const ticketNum = params?.number || result?.ticket?.number || result?.number || '';
   const ticketRef = ticketNum ? `ticket #${ticketNum}` : 'a ticket';
+  const taskTitle = String(result?.task?.title || body?.title || '').trim();
+  const taskNum = result?.task?.number || result?.number || params?.id || '';
+  const taskRef = taskTitle ? `task "${taskTitle}"` : taskNum ? `task #${taskNum}` : 'a task';
 
   if (isStaffTicketOpen(m, p)) return `viewed ${ticketRef}`;
   if (m === 'POST' && p === 'tickets') {
@@ -312,6 +418,41 @@ function formatActionLabel(
   if ((m === 'PUT' || m === 'PATCH') && /^admin\/sla-plans\/[^/]+$/.test(p)) return `updated SLA plan${params?.id ? ` #${params.id}` : ''}${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
   if (m === 'DELETE' && /^admin\/sla-plans\/[^/]+$/.test(p)) return `deleted SLA plan${params?.id ? ` #${params.id}` : ''}`;
 
+  if (isStaffTaskOpen(m, p)) return `viewed ${taskRef}`;
+  if (m === 'POST' && p === 'tasks') {
+    if (assignment?.assignmentAction === 'claimed') return `created and claimed ${taskRef}`;
+    if (assignment?.assignmentAction === 'assigned') {
+      const toLabel = assignment.assignedTo || assignment.assignedToEmail || 'an agent';
+      return `created ${taskRef} and assigned it to ${toLabel}`;
+    }
+    return `created ${taskRef}`;
+  }
+  if (m === 'POST' && /^tasks\/[^/]+\/close$/.test(p)) return `closed ${taskRef}`;
+  if (m === 'POST' && /^tasks\/[^/]+\/reopen$/.test(p)) return `reopened ${taskRef}`;
+  if (m === 'POST' && /^tasks\/[^/]+\/messages$/.test(p)) {
+    const isNote = body?.internal === true || body?.kind === 'note' || body?.type === 'note' || body?.isNote === true;
+    return isNote ? `added an internal note to ${taskRef}` : `posted an update on ${taskRef}`;
+  }
+  if (m === 'PUT' && /^tasks\/[^/]+\/collaborators$/.test(p)) return `updated collaborators on ${taskRef}`;
+  if ((m === 'PATCH' || m === 'PUT') && /^tasks\/[^/]+$/.test(p)) {
+    return formatTaskUpdateChanges(taskRef, body, assignment);
+  }
+  if (m === 'DELETE' && /^tasks\/[^/]+$/.test(p)) return `deleted ${taskRef}`;
+
+  if (m === 'POST' && p === 'canned-responses') {
+    return `created canned response${body?.title ? ` "${String(body.title).slice(0, 80)}"` : ''}`;
+  }
+  if ((m === 'PUT' || m === 'PATCH') && /^canned-responses\/[^/]+$/.test(p)) {
+    return `updated canned response${params?.id ? ` #${params.id}` : ''}${body?.title ? ` "${String(body.title).slice(0, 80)}"` : ''}`;
+  }
+  if (m === 'DELETE' && /^canned-responses\/[^/]+$/.test(p)) {
+    return `deleted canned response${params?.id ? ` #${params.id}` : ''}`;
+  }
+
+  if (m === 'DELETE' && /^auth\/sessions\/[^/]+$/.test(p)) return `revoked session${params?.id ? ` #${params.id}` : ''}`;
+  if (m === 'PATCH' && p === 'staff/profile') return 'updated their profile';
+  if (m === 'PATCH' && p === 'staff/password') return 'changed their password';
+
   const label = path
     .split('/')
     .filter(Boolean)
@@ -326,6 +467,35 @@ function formatActionLabel(
   return `${ACTION_VERBS[m] || m} ${label}`;
 }
 
+type BeforeSnapshot =
+  | { kind: 'role'; id?: string; name?: string; notes?: string; enabled?: string; permissions: string[] }
+  | { kind: 'config'; entries: Record<string, string> }
+  | { kind: 'entity'; fields: Record<string, string> };
+
+function parseRolePermissions(raw?: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean).sort();
+    if (parsed && typeof parsed === 'object') {
+      return Object.entries(parsed)
+        .filter(([, enabled]) => Boolean(enabled))
+        .map(([key]) => key)
+        .sort();
+    }
+  } catch {
+    // ignore malformed permissions JSON
+  }
+  return [];
+}
+
+function normalizeDiffValue(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'boolean') return val ? 'Enabled' : 'Disabled';
+  return String(val).trim();
+}
+
 @Injectable()
 export class AdminAuditInterceptor implements NestInterceptor {
   private readonly recentTicketOpens = new Map<string, number>();
@@ -336,16 +506,328 @@ export class AdminAuditInterceptor implements NestInterceptor {
     @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
   ) {}
 
-  private shouldRecordTicketOpen(staffId: string, ticketNumber: string): boolean {
+  private shouldRecordEntityOpen(kind: 'ticket' | 'task', staffId: string, entityId: string): boolean {
     const now = Date.now();
     for (const [key, ts] of this.recentTicketOpens) {
       if (now - ts > TICKET_OPEN_DEDUP_MS) this.recentTicketOpens.delete(key);
     }
-    const dedupKey = `${staffId}:${ticketNumber}`;
+    const dedupKey = `${kind}:${staffId}:${entityId}`;
     const prev = this.recentTicketOpens.get(dedupKey);
     if (prev && now - prev < TICKET_OPEN_DEDUP_MS) return false;
     this.recentTicketOpens.set(dedupKey, now);
     return true;
+  }
+
+  private async captureBeforeSnapshot(
+    method: string,
+    path: string,
+    params: any,
+    rawBody: any,
+  ): Promise<BeforeSnapshot | null> {
+    const m = method.toUpperCase();
+    if (!['POST', 'PUT', 'PATCH'].includes(m)) return null;
+    const p = path.toLowerCase();
+    const body = normalizeAuditBody(path, rawBody) || {};
+
+    try {
+      if (p === 'admin/roles' || /^admin\/roles\/[^/]+$/.test(p)) {
+        const roleId = params?.id || body?.id;
+        let role: any = null;
+        if (roleId && /^\d+$/.test(String(roleId))) {
+          role = await this.prisma.role.findUnique({ where: { id: Number(roleId) } });
+        } else if (body?.name) {
+          role = await this.prisma.role.findFirst({ where: { name: String(body.name).trim() } });
+        }
+        if (!role) return null;
+        return {
+          kind: 'role',
+          id: String(role.id),
+          name: String(role.name || ''),
+          notes: String(role.notes || ''),
+          enabled: Number(role.flags) & 1 ? 'Enabled' : 'Disabled',
+          permissions: parseRolePermissions(role.permissions),
+        };
+      }
+
+      if (
+        p.includes('admin/system-settings') ||
+        p.includes('admin/ticket-settings') ||
+        p.includes('admin/company') ||
+        p === 'app-state'
+      ) {
+        const rows = await this.prisma.config.findMany();
+        const entries: Record<string, string> = {};
+        for (const row of rows) {
+          entries[`${row.namespace}:${row.key}`] = String(row.value ?? '');
+        }
+        return { kind: 'config', entries };
+      }
+
+      if ((m === 'PUT' || m === 'PATCH') && params?.id && /^\d+$/.test(String(params.id))) {
+        const idNum = Number(params.id);
+        const idBig = BigInt(String(params.id));
+        if (/^admin\/departments\/[^/]+$/.test(p)) {
+          const row = await this.prisma.department.findUnique({ where: { id: idBig } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                name: normalizeDiffValue(row.name),
+                ispublic: Number(row.ispublic) ? 'Public' : 'Private',
+                slaId: normalizeDiffValue(row.sla_id),
+                scheduleId: normalizeDiffValue(row.schedule_id),
+                managerId: normalizeDiffValue(row.manager_id),
+                signature: normalizeDiffValue(row.signature),
+              },
+            };
+          }
+        } else if (/^admin\/teams\/[^/]+$/.test(p)) {
+          const row = await this.prisma.team.findUnique({ where: { team_id: idBig } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                name: normalizeDiffValue(row.name),
+                leadId: normalizeDiffValue(row.lead_id),
+                isenabled: Number(row.flags) & 1 ? 'Enabled' : 'Disabled',
+                notes: normalizeDiffValue(row.notes),
+              },
+            };
+          }
+        } else if (/^admin\/sla-plans\/[^/]+$/.test(p)) {
+          const row = await this.prisma.sla.findUnique({ where: { id: idNum } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                name: normalizeDiffValue(row.name),
+                gracePeriod: normalizeDiffValue(row.grace_period),
+                scheduleId: normalizeDiffValue(row.schedule_id),
+                notes: normalizeDiffValue(row.notes),
+              },
+            };
+          }
+        } else if (/^admin\/ticket-statuses\/[^/]+$/.test(p)) {
+          const row = await this.prisma.ticketStatus.findUnique({ where: { id: idNum } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                name: normalizeDiffValue(row.name),
+                state: normalizeDiffValue(row.state),
+              },
+            };
+          }
+        } else if (/^admin\/agents\/[^/]+$/.test(p)) {
+          const row = await this.prisma.staff.findUnique({ where: { staff_id: idNum } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                firstname: normalizeDiffValue(row.firstname),
+                lastname: normalizeDiffValue(row.lastname),
+                email: normalizeDiffValue(row.email),
+                username: normalizeDiffValue(row.username),
+                deptId: normalizeDiffValue(row.dept_id),
+                roleId: normalizeDiffValue(row.role_id),
+                isactive: Number(row.isactive) ? 'Active' : 'Inactive',
+                isadmin: Number(row.isadmin) ? 'Yes' : 'No',
+              },
+            };
+          }
+        } else if (/^canned-responses\/[^/]+$/.test(p)) {
+          const row = await this.prisma.cannedResponse.findUnique({ where: { canned_id: idBig } });
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                title: normalizeDiffValue(row.title),
+                response: normalizeDiffValue(row.response),
+                deptId: normalizeDiffValue(row.dept_id),
+                isenabled: Number(row.isenabled) ? 'Enabled' : 'Disabled',
+                notes: normalizeDiffValue(row.notes),
+              },
+            };
+          }
+        } else if (/^tasks\/[^/]+$/.test(p)) {
+          const [row, cdata] = await Promise.all([
+            this.prisma.task.findUnique({ where: { id: idBig } }),
+            this.prisma.taskCdata.findUnique({ where: { task_id: idBig } }),
+          ]);
+          if (row) {
+            return {
+              kind: 'entity',
+              fields: {
+                title: normalizeDiffValue(cdata?.title),
+                deptId: normalizeDiffValue(row.dept_id),
+                staffId: normalizeDiffValue(row.staff_id),
+                teamId: normalizeDiffValue(row.team_id),
+                dueAt: row.duedate ? row.duedate.toISOString() : '',
+                status: Number(row.flags) & 1 ? 'open' : 'closed',
+              },
+            };
+          }
+        }
+      }
+    } catch {
+      // Ignore snapshot failures; audit logging continues without diff
+    }
+    return null;
+  }
+
+  private async computeAuditDiff(
+    before: BeforeSnapshot | null,
+    path: string,
+    params: any,
+    parsedBody: any,
+    result: any,
+  ): Promise<Record<string, any> | null> {
+    if (!before) return null;
+    const p = path.toLowerCase();
+    try {
+      if (before.kind === 'role') {
+        const roleId = before.id || params?.id || result?.role?.id || parsedBody?.id;
+        let after: any = null;
+        if (roleId && /^\d+$/.test(String(roleId))) {
+          after = await this.prisma.role.findUnique({ where: { id: Number(roleId) } });
+        } else if (before.name) {
+          after = await this.prisma.role.findFirst({ where: { name: before.name } });
+        }
+        if (!after) return null;
+        const afterPerms = parseRolePermissions(after.permissions);
+        const beforeSet = new Set(before.permissions);
+        const afterSet = new Set(afterPerms);
+        const permissionsAdded = afterPerms.filter((perm) => !beforeSet.has(perm));
+        const permissionsRemoved = before.permissions.filter((perm) => !afterSet.has(perm));
+        const fieldsChanged: Record<string, { from: string; to: string }> = {};
+        const afterName = String(after.name || '');
+        const afterNotes = String(after.notes || '');
+        const afterEnabled = Number(after.flags) & 1 ? 'Enabled' : 'Disabled';
+        if (before.name !== afterName) fieldsChanged.name = { from: before.name || '', to: afterName };
+        if ((before.notes || '') !== afterNotes) fieldsChanged.notes = { from: before.notes || '', to: afterNotes };
+        if ((before.enabled || '') !== afterEnabled) fieldsChanged.enabled = { from: before.enabled || '', to: afterEnabled };
+        return { permissionsAdded, permissionsRemoved, fieldsChanged };
+      }
+
+      if (before.kind === 'config') {
+        const rows = await this.prisma.config.findMany();
+        const fieldsChanged: Record<string, { from: string; to: string }> = {};
+        const afterEntries: Record<string, string> = {};
+        for (const row of rows) {
+          afterEntries[`${row.namespace}:${row.key}`] = String(row.value ?? '');
+        }
+        const allKeys = new Set([...Object.keys(before.entries), ...Object.keys(afterEntries)]);
+        for (const fullKey of allKeys) {
+          const prev = before.entries[fullKey] ?? '';
+          const next = afterEntries[fullKey] ?? '';
+          if (prev !== next) {
+            const shortKey = fullKey.includes(':') ? fullKey.split(':').slice(1).join(':') : fullKey;
+            const displayKey = fieldsChanged[shortKey] ? fullKey : shortKey;
+            fieldsChanged[displayKey] = { from: prev, to: next };
+          }
+        }
+        return { fieldsChanged };
+      }
+
+      if (before.kind === 'entity' && params?.id && /^\d+$/.test(String(params.id))) {
+        const idNum = Number(params.id);
+        const idBig = BigInt(String(params.id));
+        let afterFields: Record<string, string> | null = null;
+        if (/^admin\/departments\/[^/]+$/.test(p)) {
+          const row = await this.prisma.department.findUnique({ where: { id: idBig } });
+          if (row) {
+            afterFields = {
+              name: normalizeDiffValue(row.name),
+              ispublic: Number(row.ispublic) ? 'Public' : 'Private',
+              slaId: normalizeDiffValue(row.sla_id),
+              scheduleId: normalizeDiffValue(row.schedule_id),
+              managerId: normalizeDiffValue(row.manager_id),
+              signature: normalizeDiffValue(row.signature),
+            };
+          }
+        } else if (/^admin\/teams\/[^/]+$/.test(p)) {
+          const row = await this.prisma.team.findUnique({ where: { team_id: idBig } });
+          if (row) {
+            afterFields = {
+              name: normalizeDiffValue(row.name),
+              leadId: normalizeDiffValue(row.lead_id),
+              isenabled: Number(row.flags) & 1 ? 'Enabled' : 'Disabled',
+              notes: normalizeDiffValue(row.notes),
+            };
+          }
+        } else if (/^admin\/sla-plans\/[^/]+$/.test(p)) {
+          const row = await this.prisma.sla.findUnique({ where: { id: idNum } });
+          if (row) {
+            afterFields = {
+              name: normalizeDiffValue(row.name),
+              gracePeriod: normalizeDiffValue(row.grace_period),
+              scheduleId: normalizeDiffValue(row.schedule_id),
+              notes: normalizeDiffValue(row.notes),
+            };
+          }
+        } else if (/^admin\/ticket-statuses\/[^/]+$/.test(p)) {
+          const row = await this.prisma.ticketStatus.findUnique({ where: { id: idNum } });
+          if (row) {
+            afterFields = {
+              name: normalizeDiffValue(row.name),
+              state: normalizeDiffValue(row.state),
+            };
+          }
+        } else if (/^admin\/agents\/[^/]+$/.test(p)) {
+          const row = await this.prisma.staff.findUnique({ where: { staff_id: idNum } });
+          if (row) {
+            afterFields = {
+              firstname: normalizeDiffValue(row.firstname),
+              lastname: normalizeDiffValue(row.lastname),
+              email: normalizeDiffValue(row.email),
+              username: normalizeDiffValue(row.username),
+              deptId: normalizeDiffValue(row.dept_id),
+              roleId: normalizeDiffValue(row.role_id),
+              isactive: Number(row.isactive) ? 'Active' : 'Inactive',
+              isadmin: Number(row.isadmin) ? 'Yes' : 'No',
+            };
+          }
+        } else if (/^canned-responses\/[^/]+$/.test(p)) {
+          const row = await this.prisma.cannedResponse.findUnique({ where: { canned_id: idBig } });
+          if (row) {
+            afterFields = {
+              title: normalizeDiffValue(row.title),
+              response: normalizeDiffValue(row.response),
+              deptId: normalizeDiffValue(row.dept_id),
+              isenabled: Number(row.isenabled) ? 'Enabled' : 'Disabled',
+              notes: normalizeDiffValue(row.notes),
+            };
+          }
+        } else if (/^tasks\/[^/]+$/.test(p)) {
+          const [row, cdata] = await Promise.all([
+            this.prisma.task.findUnique({ where: { id: idBig } }),
+            this.prisma.taskCdata.findUnique({ where: { task_id: idBig } }),
+          ]);
+          if (row) {
+            afterFields = {
+              title: normalizeDiffValue(cdata?.title),
+              deptId: normalizeDiffValue(row.dept_id),
+              staffId: normalizeDiffValue(row.staff_id),
+              teamId: normalizeDiffValue(row.team_id),
+              dueAt: row.duedate ? row.duedate.toISOString() : '',
+              status: Number(row.flags) & 1 ? 'open' : 'closed',
+            };
+          }
+        }
+        if (!afterFields) return null;
+        const fieldsChanged: Record<string, { from: string; to: string }> = {};
+        for (const [k, afterVal] of Object.entries(afterFields)) {
+          const prevVal = before.fields[k] ?? '';
+          if (prevVal !== afterVal) {
+            fieldsChanged[k] = { from: prevVal, to: afterVal };
+          }
+        }
+        return { fieldsChanged };
+      }
+    } catch {
+      // Ignore diff errors
+    }
+    return null;
   }
 
   private async resolveReferralTarget(path: string, body: any) {
@@ -407,15 +889,24 @@ export class AdminAuditInterceptor implements NestInterceptor {
       .replace(/\/+$/, '');
 
     const isTicketOpen = isStaffTicketOpen(method, path);
-    const isRefresh = req.headers?.['x-ticket-refresh'] === '1' || String(req.query?.refresh || '') === '1';
-    if (isTicketOpen && isRefresh) return next.handle();
+    const isTaskOpen = isStaffTaskOpen(method, path);
+    const isEntityOpen = isTicketOpen || isTaskOpen;
+    const isRefresh =
+      req.headers?.['x-ticket-refresh'] === '1' ||
+      req.headers?.['x-task-refresh'] === '1' ||
+      String(req.query?.refresh || '') === '1';
+    if (isEntityOpen && isRefresh) return next.handle();
 
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     const isAdminRoute = path.startsWith('admin/') || path.startsWith('app-state');
-    const isStaffActionRoute = matchesPath(path, 'tickets', 'tasks');
+    const isStaffActionRoute = matchesPath(path, 'tickets', 'tasks', 'canned-responses', 'staff', 'auth');
     const actor = req[AUDIT_ACTOR_KEY] as AuditActor | undefined;
 
+    const isLoginOrLogoutRoute =
+      method === 'POST' &&
+      (path === 'staff/login' || path === 'staff/logout' || path === 'auth/logout' || path === 'auth/logout-all');
     if (
+      isLoginOrLogoutRoute ||
       isTicketQueueOrSearchRead(method, path) ||
       isTicketQueueOrSearchRead(method, rawPath) ||
       isAutoTicketLockAction(method, path) ||
@@ -423,22 +914,40 @@ export class AdminAuditInterceptor implements NestInterceptor {
     ) {
       return next.handle();
     }
-    if ((!isMutation && !isTicketOpen) || (!isAdminRoute && !isStaffActionRoute) || path.startsWith('admin/logs')) {
+    if ((!isMutation && !isEntityOpen) || (!isAdminRoute && !isStaffActionRoute) || path.startsWith('admin/logs')) {
       return next.handle();
     }
 
-    return next.handle().pipe(
-      mergeMap(async (body) => {
-        const auditActor = actor || (isStaffActionRoute ? await this.staffActor(req) : undefined);
-        if (!auditActor) return body;
+    const beforeSnapshotPromise = isEntityOpen
+      ? Promise.resolve(null)
+      : this.captureBeforeSnapshot(method, path, req.params, req.body);
+
+    return from(beforeSnapshotPromise).pipe(
+      switchMap((beforeSnapshot) =>
+        next.handle().pipe(
+          mergeMap(async (body) => {
+            const auditActor = actor || (isStaffActionRoute ? await this.staffActor(req) : undefined);
+            if (!auditActor) return body;
         try {
-          const parsedBody = isTicketOpen ? undefined : normalizeAuditBody(path, req.body);
+          const parsedBody = isEntityOpen ? undefined : normalizeAuditBody(path, req.body);
           const ticketNumber = String(body?.ticket?.number || req.params?.number || body?.number || '').trim();
           const ticketSubject = typeof body?.ticket?.subject === 'string' ? body.ticket.subject.trim() : '';
+          const isTaskRoute = /^tasks(\/|$)/i.test(path);
+          const taskId = isTaskRoute ? String(body?.task?.id || body?.id || req.params?.id || '').trim() : '';
+          const taskNumber = isTaskRoute ? String(body?.task?.number || body?.number || '').trim() : '';
+          const taskTitle = isTaskRoute && typeof (body?.task?.title ?? body?.title) === 'string'
+            ? String(body?.task?.title ?? body?.title).trim()
+            : '';
 
           if (isTicketOpen) {
             const dedupId = ticketNumber || String(req.params?.number || '');
-            if (!dedupId || !this.shouldRecordTicketOpen(auditActor.id || auditActor.email, dedupId)) {
+            if (!dedupId || !this.shouldRecordEntityOpen('ticket', auditActor.id || auditActor.email, dedupId)) {
+              return body;
+            }
+          }
+          if (isTaskOpen) {
+            const dedupId = taskId || taskNumber || String(req.params?.id || '');
+            if (!dedupId || !this.shouldRecordEntityOpen('task', auditActor.id || auditActor.email, dedupId)) {
               return body;
             }
           }
@@ -446,30 +955,52 @@ export class AdminAuditInterceptor implements NestInterceptor {
           const resolvedParams = {
             ...(req.params && typeof req.params === 'object' ? req.params : {}),
             ...(ticketNumber && /^tickets(\/|$)/i.test(path) && !isTicketQueueOrSearchRead(method, path) ? { number: ticketNumber } : {}),
+            ...(taskId && isTaskRoute ? { id: taskId } : {}),
           };
 
-          const assignment = isTicketOpen ? null : resolveAssignmentAudit(method, path, parsedBody, body, auditActor);
-          const referralTarget = isTicketOpen ? null : await this.resolveReferralTarget(path, parsedBody);
+          const assignment = isEntityOpen ? null : resolveAssignmentAudit(method, path, parsedBody, body, auditActor);
+          const referralTarget = isEntityOpen ? null : await this.resolveReferralTarget(path, parsedBody);
+          const diff = isEntityOpen ? null : await this.computeAuditDiff(beforeSnapshot, path, resolvedParams, parsedBody, body);
 
-          const details = isTicketOpen
+          let details = isEntityOpen
             ? json({
                 method,
                 path,
                 params: resolvedParams,
-                ticketNumber: ticketNumber || undefined,
-                ticketSubject: ticketSubject || undefined,
+                ...(isTicketOpen ? { ticketNumber: ticketNumber || undefined, ticketSubject: ticketSubject || undefined } : {}),
+                ...(isTaskOpen ? { taskId: taskId || undefined, taskNumber: taskNumber || undefined, taskTitle: taskTitle || undefined } : {}),
               })
             : json({
                 method,
                 path,
                 params: resolvedParams,
-                query: req.query,
-                body: parsedBody,
+                ...(diff ? { diff } : {}),
                 ...(ticketNumber && /^tickets(\/|$)/i.test(path) ? { ticketNumber } : {}),
                 ...(ticketSubject && /^tickets(\/|$)/i.test(path) ? { ticketSubject } : {}),
+                ...(isTaskRoute && taskId ? { taskId } : {}),
+                ...(isTaskRoute && taskNumber ? { taskNumber } : {}),
+                ...(isTaskRoute && taskTitle ? { taskTitle } : {}),
                 ...(assignment ? assignment : {}),
                 ...(referralTarget ? { referralTarget } : {}),
+                query: req.query,
+                body: parsedBody,
               });
+          if (!isEntityOpen && diff && details.endsWith('…')) {
+            // Keep valid JSON with intact diff if body made the payload exceed 8000 chars.
+            details = json({
+              method,
+              path,
+              params: resolvedParams,
+              diff,
+              ...(ticketNumber && /^tickets(\/|$)/i.test(path) ? { ticketNumber } : {}),
+              ...(ticketSubject && /^tickets(\/|$)/i.test(path) ? { ticketSubject } : {}),
+              ...(isTaskRoute && taskId ? { taskId } : {}),
+              ...(isTaskRoute && taskNumber ? { taskNumber } : {}),
+              ...(isTaskRoute && taskTitle ? { taskTitle } : {}),
+              ...(assignment ? assignment : {}),
+              ...(referralTarget ? { referralTarget } : {}),
+            });
+          }
 
           const kind = isStaffActionRoute && !actor ? 'Staff action' : 'Admin action';
           const actionText = formatActionLabel(method, path, resolvedParams, parsedBody, body, assignment, referralTarget);
@@ -489,7 +1020,9 @@ export class AdminAuditInterceptor implements NestInterceptor {
           console.warn('[admin-audit] failed to record staff action', error instanceof Error ? error.message : error);
         }
         return body;
-      }),
+          }),
+        ),
+      ),
     );
   }
 }

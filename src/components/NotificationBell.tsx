@@ -138,7 +138,12 @@ export function NotificationBell({ variant }: NotificationBellProps) {
         void refresh()
       }
     }
-    if (item.link) navigate(item.link)
+    if (item.link) {
+      const target = item.link.startsWith('/staff/tasks/')
+        ? item.link.replace(/^\/staff\/tasks\//, '/scp/tasks/')
+        : item.link
+      navigate(target)
+    }
   }
 
   const openStatusFilter = (status: 'pending' | 'open' | 'closed') => {

@@ -1,8 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { SyslogLogTypeEnum } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { TASK_DELETION_LOGGER } from '../common/audit-log.constants';
 
 const bi = (value: unknown) => BigInt(String(value ?? 0));
 const idOrZero = (value: unknown) => (/^\d+$/.test(String(value ?? '')) ? BigInt(String(value)) : 0n);
@@ -130,6 +133,7 @@ export class TasksService {
     @Inject(PrismaService) private prisma: PrismaService,
     @Inject(ApiSecurityService) private security: ApiSecurityService,
     @Inject(MailService) private mail: MailService,
+    @Inject(NotificationsService) private notifications: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -763,7 +767,17 @@ export class TasksService {
       if (collaborators.length) await this.logEvent(tx, thread.id, row, EVENT_COLLABORATOR, actor, { count: collaborators.length });
       return row;
     });
-    return { task: await this.detail(actor, task) };
+    const detail = await this.detail(actor, task);
+    await this.notifications.notifyTaskCreated(detail, staffId);
+    if (Number(task.staff_id) > 0 || Number(task.team_id) > 0) {
+      await this.notifications.notifyTaskAssigned(detail, {
+        staffId: Number(task.staff_id) || undefined,
+        teamId: Number(task.team_id) || undefined,
+        teamName: detail.teamName,
+        actorStaffId: staffId,
+      });
+    }
+    return { task: detail };
   }
 
   private parseCollaborators(value: unknown) {
@@ -878,7 +892,41 @@ export class TasksService {
       if (statusChanged) await this.logEvent(tx, thread.id, row, requestedStatus === 'open' ? EVENT_REOPENED : EVENT_CLOSED, actor, {});
       return row;
     });
-    return { task: await this.detail(actor, updated) };
+    const updatedDetail = await this.detail(actor, updated);
+    if (deptChanged) {
+      const prevDept = Number(task.dept_id)
+        ? await this.prisma.department.findUnique({ where: { id: task.dept_id } })
+        : null;
+      await this.notifications.notifyTaskTransferred(updatedDetail, {
+        fromDepartment: prevDept?.name || undefined,
+        toDepartment: updatedDetail.departmentName || 'another department',
+        toDeptId: updatedDetail.deptId,
+        actorStaffId: staffId,
+      });
+    }
+    if (assignedChanged) {
+      await this.notifications.notifyTaskAssigned(updatedDetail, {
+        staffId: Number(updated.staff_id) || undefined,
+        teamId: Number(updated.team_id) || undefined,
+        teamName: updatedDetail.teamName,
+        actorStaffId: staffId,
+      });
+    }
+    if (statusChanged) {
+      await this.notifications.notifyTaskStatusChanged(updatedDetail, {
+        from: isOpen(task) ? 'open' : 'closed',
+        to: requestedStatus === 'open' ? 'reopened' : 'closed',
+        actorStaffId: staffId,
+        actorName: actor.name,
+      });
+    }
+    if (input.dueAt !== undefined) {
+      await this.notifications.notifyTaskDeadlineChanged(updatedDetail, {
+        dueAt: updatedDetail.dueAt || null,
+        actorStaffId: staffId,
+      });
+    }
+    return { task: updatedDetail };
   }
 
   async setStatus(staffId: number, id: string, status: 'open' | 'closed') {
@@ -890,7 +938,17 @@ export class TasksService {
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);
     this.assertPermission(actor, task, 'task.delete', 'You do not have permission to delete this task.');
-    const thread = await this.prisma.thread.findUnique({ where: { object_id_object_type: { object_id: task.id, object_type: THREAD_TYPE } } });
+    const [thread, cdata, department] = await Promise.all([
+      this.prisma.thread.findUnique({ where: { object_id_object_type: { object_id: task.id, object_type: THREAD_TYPE } } }),
+      this.prisma.taskCdata.findUnique({ where: { task_id: task.id } }),
+      Number(task.dept_id) ? this.prisma.department.findUnique({ where: { id: task.dept_id } }) : null,
+    ]);
+    const taskNumber = task.number || String(task.id);
+    const taskTitle = cdata?.title || '(untitled task)';
+    const actorName = actor.name || actor.staff.email || actor.staff.username || `Staff #${actor.staff.staff_id}`;
+    const actorEmail = actor.staff.email || '';
+    const actorRole = actor.isSuperAdmin ? 'superadmin' : actor.isAdmin ? 'admin' : 'agent';
+    const deletedAt = new Date();
     await this.prisma.$transaction(async tx => {
       if (thread) {
         await this.logEvent(tx, thread.id, task, EVENT_DELETED, actor, { number: task.number });
@@ -911,8 +969,35 @@ export class TasksService {
       await tx.formEntry.deleteMany({ where: { object_id: task.id, object_type: THREAD_TYPE } });
       await tx.taskCdata.deleteMany({ where: { task_id: task.id } });
       await tx.task.delete({ where: { id: task.id } });
+      await tx.syslog.create({
+        data: {
+          log_type: SyslogLogTypeEnum.WARNING,
+          title: `Task #${taskNumber} deleted by ${actorName}`.slice(0, 255),
+          log: [
+            'Task deletion audit record (immutable)',
+            `Deleted by: ${actorName} <${actorEmail}>`,
+            `Staff ID: ${String(actor.staff.staff_id)}`,
+            `Role: ${actorRole}`,
+            `Deleted at: ${deletedAt.toISOString()}`,
+            '',
+            `Task ID: ${String(task.id)}`,
+            `Task number: #${taskNumber}`,
+            `Title: ${taskTitle}`,
+            `Department: ${department?.name || 'Unassigned'}`,
+            `Status: ${isOpen(task) ? 'Open' : 'Closed'}`,
+            `Assigned staff ID: ${String(task.staff_id || 0)}`,
+            `Assigned team ID: ${String(task.team_id || 0)}`,
+            `Linked ticket ID: ${task.object_type === 'T' && Number(task.object_id) ? String(task.object_id) : 'None'}`,
+            `Task created: ${task.created instanceof Date ? task.created.toISOString() : String(task.created)}`,
+          ].join('\n'),
+          logger: TASK_DELETION_LOGGER,
+          ip_address: '',
+          created: deletedAt,
+          updated: deletedAt,
+        },
+      });
     });
-    return { deleted: true, id: String(task.id) };
+    return { deleted: true, id: String(task.id), number: task.number || '', title: taskTitle };
   }
 
   async postMessage(staffId: number, id: string, input: any, uploads: Upload[] = []) {
@@ -974,7 +1059,23 @@ export class TasksService {
         }
       }
     }
-    return { task: await this.detail(actor, await this.taskRow(String(task.id))), messageId: String(entry.id) };
+    const updatedDetail = await this.detail(actor, await this.taskRow(String(task.id)));
+    await this.notifications.notifyTaskMessage(updatedDetail, {
+      entryId: entry.id,
+      actorStaffId: staffId,
+      actorName: actor.name,
+      message,
+      internal,
+    });
+    if (requestedStatus) {
+      await this.notifications.notifyTaskStatusChanged(updatedDetail, {
+        from: isOpen(task) ? 'open' : 'closed',
+        to: requestedStatus === 'open' ? 'reopened' : 'closed',
+        actorStaffId: staffId,
+        actorName: actor.name,
+      });
+    }
+    return { task: updatedDetail, messageId: String(entry.id) };
   }
 
   async setCollaborators(staffId: number, id: string, value: unknown) {
