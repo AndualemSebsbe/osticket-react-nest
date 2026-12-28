@@ -17,6 +17,7 @@ import {
   type ApiHelpTopicInput,
   type ApiHelpTopicOptions,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'information' | 'new-ticket' | 'forms'
 type TopicStatus = ApiHelpTopic['status']
@@ -364,7 +365,7 @@ export function AdminHelpTopicsPage() {
       <PageHeader
         title="Help topics"
         subtitle="Configure ticket routing, auto-assignment, custom numbers, and the forms shown when a ticket is opened."
-        actions={<button type="button" className={btnPrimary} onClick={() => open('new')}>Add help topic</button>}
+        actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add help topic</Button>}
       />
 
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
@@ -383,7 +384,7 @@ export function AdminHelpTopicsPage() {
               ['new-ticket', 'New Ticket Options'],
               ['forms', 'Forms'],
             ] as Array<[Tab, string]>).map(([value, label]) => (
-              <button
+              <Button variant="ghost"
                 type="button"
                 role="tab"
                 aria-selected={tab === value}
@@ -392,7 +393,7 @@ export function AdminHelpTopicsPage() {
                 className={`rounded-full px-3 py-1.5 text-sm ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
               >
                 {label}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -582,7 +583,7 @@ export function AdminHelpTopicsPage() {
                       {availableForms.map(form => <SelectItem key={form.id} value={form.id}>{form.title || form.name || `Form #${form.id}`} ({form.type})</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <button type="button" className={btnGhost} onClick={addForm} disabled={!addFormId}>Add form</button>
+                  <Button variant="outline" type="button" className={btnGhost} onClick={addForm} disabled={!addFormId}>Add form</Button>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -599,12 +600,12 @@ export function AdminHelpTopicsPage() {
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
-                              <button type="button" className="text-sm text-ink-600 disabled:opacity-40" disabled={index === 0} onClick={() => moveForm(index, -1)}>Move up</button>
-                              <button type="button" className="text-sm text-ink-600 disabled:opacity-40" disabled={index === formsDraft.length - 1} onClick={() => moveForm(index, 1)}>Move down</button>
+                              <Button variant="ghost" type="button" className="text-sm text-ink-600 disabled:opacity-40" disabled={index === 0} onClick={() => moveForm(index, -1)}>Move up</Button>
+                              <Button variant="ghost" type="button" className="text-sm text-ink-600 disabled:opacity-40" disabled={index === formsDraft.length - 1} onClick={() => moveForm(index, 1)}>Move down</Button>
                               {link.type === 'T' ? (
                                 <span className="text-xs text-ink-400">Required</span>
                               ) : (
-                                <button type="button" className="text-sm text-rose-600" onClick={() => setFormsDraft(current => current.filter(item => item.formId !== link.formId))}>Remove</button>
+                                <Button variant="ghost" type="button" className="text-sm text-rose-600" onClick={() => setFormsDraft(current => current.filter(item => item.formId !== link.formId))}>Remove</Button>
                               )}
                             </div>
                           </div>
@@ -638,10 +639,10 @@ export function AdminHelpTopicsPage() {
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
             <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-              <button type="button" disabled={saving} className={btnGhost} onClick={() => { setEditing(null); setFormsDraft([]); setError('') }}>Cancel</button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={() => { setEditing(null); setFormsDraft([]); setError('') }}>Cancel</Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create help topic' : 'Save changes'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -678,10 +679,10 @@ export function AdminHelpTopicsPage() {
           </Field>
           <Field label="Selected">
             <div className="flex flex-wrap gap-2 pt-1">
-              <button type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('enable')}>Enable</button>
-              <button type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('disable')}>Disable</button>
-              <button type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('archive')}>Archive</button>
-              <button
+              <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('enable')}>Enable</Button>
+              <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('disable')}>Disable</Button>
+              <Button variant="outline" type="button" disabled={saving || !selected.size} className={btnGhost} onClick={() => void runMassAction('archive')}>Archive</Button>
+              <Button variant="ghost"
                 type="button"
                 disabled={saving || !selected.size}
                 title="Delete selected help topics"
@@ -690,7 +691,7 @@ export function AdminHelpTopicsPage() {
                 onClick={() => void runMassAction('delete')}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
           </Field>
         </div>
@@ -726,9 +727,9 @@ export function AdminHelpTopicsPage() {
                 </TableCell>
                 <TableCell className="px-3 py-3">
                   <div style={{ paddingLeft: depth ? `${depth * 1.25}rem` : undefined }} className={depth ? 'border-l-2 border-line pl-3' : ''}>
-                    <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => open(topic)}>
+                    <Button variant="ghost" type="button" className="font-medium text-brand-700 hover:underline" onClick={() => open(topic)}>
                       {topic.name}
-                    </button>
+                    </Button>
                     {topic.notes ? <p className="mt-0.5 line-clamp-2 text-xs text-ink-500">{topic.notes}</p> : null}
                   </div>
                 </TableCell>
@@ -739,7 +740,7 @@ export function AdminHelpTopicsPage() {
                 <TableCell className="px-3 py-3 text-ink-600">{topic.forms.length}</TableCell>
                 <TableCell className="whitespace-nowrap px-3 py-3 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Edit help topic"
@@ -748,8 +749,8 @@ export function AdminHelpTopicsPage() {
                       onClick={() => open(topic)}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Delete help topic"
@@ -758,7 +759,7 @@ export function AdminHelpTopicsPage() {
                       onClick={() => void remove(topic)}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 </TableCell>
               </TableRow>

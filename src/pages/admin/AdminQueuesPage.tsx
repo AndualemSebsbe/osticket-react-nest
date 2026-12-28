@@ -7,6 +7,7 @@ import { useDialogs } from '../../context/DialogContext'
 import { useDb } from '../../hooks/useDb'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
 import type { QueueCriterion, TicketQueue } from '../../types'
+import { Button } from '../../components/ui/button'
 
 const choices = {
   status: [{value:'open',label:'Open'},{value:'pending',label:'Pending'},{value:'closed',label:'Closed'}],
@@ -126,7 +127,7 @@ function QueueEditorForm({
       </Field>
       <Field label="Notes"><input name="notes" defaultValue={editing.notes} className={inputClass} /></Field>
       <Field label="Enabled"><input name="enabled" type="checkbox" defaultChecked={editing.enabled} className="h-4 w-4" /></Field>
-      <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><button type="button" className={btnGhost} onClick={onCancel}>Cancel</button><button className={btnPrimary}>Save queue</button></div>
+      <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2"><Button variant="outline" type="button" className={btnGhost} onClick={onCancel}>Cancel</Button><Button variant="default" className={btnPrimary}>Save queue</Button></div>
     </form>
   )
 }
@@ -169,7 +170,7 @@ export function AdminQueuesPage() {
   function queueActions(q: TicketQueue) {
     return (
       <div className="flex items-center gap-1">
-        <button
+        <Button variant="ghost"
           type="button"
           title="Edit queue"
           aria-label={`Edit queue ${q.title}`}
@@ -177,8 +178,8 @@ export function AdminQueuesPage() {
           onClick={() => setEditing(q)}
         >
           <Pencil className="h-4 w-4" />
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost"
           type="button"
           title="Delete queue"
           aria-label={`Delete queue ${q.title}`}
@@ -186,12 +187,12 @@ export function AdminQueuesPage() {
           onClick={() => void removeQueue(q.id)}
         >
           <Trash2 className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
     )
   }
   return <div>
-    <PageHeader title="Custom ticket queues" subtitle="Save AND filters for agents and choose how matching tickets are sorted." actions={<button className={btnPrimary} onClick={()=>setEditing({id:'',title:'',sort:db.queues.length+1,enabled:true,criteria:[],sortBy:'updatedDesc'})}>Create queue</button>} />
+    <PageHeader title="Custom ticket queues" subtitle="Save AND filters for agents and choose how matching tickets are sorted." actions={<Button variant="default" className={btnPrimary} onClick={()=>setEditing({id:'',title:'',sort:db.queues.length+1,enabled:true,criteria:[],sortBy:'updatedDesc'})}>Create queue</Button>} />
     <FormModal
       open={Boolean(editing)}
       onOpenChange={(open) => { if (!open) setEditing(null) }}

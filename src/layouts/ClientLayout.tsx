@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu'
+import { Button } from '../components/ui/button'
 import { ticketsForUser } from '../lib/store'
 import { useDb } from '../hooks/useDb'
 import { useLogo } from '../hooks/useLogo'
@@ -85,9 +86,11 @@ export function ClientLayout({ children }: { children: ReactNode }) {
               <ThemeToggle variant="header" />
             </div>
             {isClient ? <NotificationBell variant="client" /> : null}
-            <button
+            <Button
               type="button"
-              className="min-h-11 rounded-lg p-2 md:hidden"
+              variant="ghost"
+              size="icon"
+              className="min-h-11 rounded-lg p-2 text-white hover:bg-white/10 hover:text-white md:hidden"
               aria-expanded={open}
               aria-label="Toggle navigation"
               onClick={() => setOpen((v) => !v)}
@@ -95,18 +98,20 @@ export function ClientLayout({ children }: { children: ReactNode }) {
               <span className="block h-0.5 w-5 bg-white" />
               <span className="mt-1 block h-0.5 w-5 bg-white" />
               <span className="mt-1 block h-0.5 w-5 bg-white" />
-            </button>
+            </Button>
             <div className="hidden items-center gap-3 md:flex">
             {isClient ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button
+                  <Button
                     type="button"
-                    className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-white/60 focus:outline-none"
+                    variant="ghost"
+                    size="icon"
+                    className="group h-auto w-auto rounded-full p-0 ring-2 ring-transparent transition hover:bg-transparent hover:ring-white/60 focus-visible:ring-white/60"
                     aria-label="Account menu"
                   >
                     <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
-                  </button>
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
                   <DropdownMenuLabel className="font-normal">
@@ -175,13 +180,14 @@ export function ClientLayout({ children }: { children: ReactNode }) {
                 <NavLink to="/profile" className={linkClass}>
                   Profile
                 </NavLink>
-                <button
+                <Button
                   type="button"
-                  className="min-h-11 rounded-lg px-3 py-2 text-left text-sm text-blue-100"
+                  variant="ghost"
+                  className="min-h-11 justify-start rounded-lg px-3 py-2 text-left text-sm text-blue-100 hover:bg-white/10 hover:text-white"
                   onClick={logout}
                 >
                   Sign out
-                </button>
+                </Button>
               </>
             ) : (
               <>

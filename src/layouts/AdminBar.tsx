@@ -1,6 +1,7 @@
 ﻿import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { adminGroupForPath, adminGroups, adminItemForPath } from './staffNav'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { Button } from '../components/ui/button'
 
 export function AdminBar({ showGroups = true }: { showGroups?: boolean }) {
   const location = useLocation()
@@ -61,16 +62,18 @@ export function AdminBar({ showGroups = true }: { showGroups?: boolean }) {
             {adminGroups.map((group) => {
               const active = group.id === activeGroup.id
               return (
-                <button
+                <Button
                   key={group.id}
                   type="button"
+                  variant={active ? 'default' : 'ghost'}
+                  size="sm"
                   onClick={() => navigate(group.items[0].to)}
-                  className={`rounded-t-lg px-3 py-2 text-sm font-medium ${
-                    active ? 'bg-brand-600 text-white' : 'text-ink-600 hover:bg-paper'
+                  className={`h-auto rounded-t-lg rounded-b-none px-3 py-2 text-sm font-medium ${
+                    active ? '' : 'text-ink-600 hover:bg-paper'
                   }`}
                 >
                   {group.label}
-                </button>
+                </Button>
               )
             })}
           </nav>

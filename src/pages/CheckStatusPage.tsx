@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { formatDate, relativeTime } from '../lib/format'
 import { apiCheckMyTicketStatus, type ApiPersistedTicket, type ApiPersistedMessage } from '../lib/api'
 import { getDb } from '../lib/store'
+import { Button } from '../components/ui/button'
 
 interface TicketResult {
   ticket: ApiPersistedTicket & {
@@ -97,13 +98,13 @@ export function CheckStatusPage() {
           {error ? (
             <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 border border-rose-200">{error}</p>
           ) : null}
-          <button
+          <Button variant="default"
             type="submit"
             disabled={loading}
             className="w-full rounded-xl bg-brand-600 py-2.5 font-semibold text-white disabled:opacity-60 hover:bg-brand-700 transition-colors"
           >
             {loading ? 'Looking up…' : 'Check Status'}
-          </button>
+          </Button>
           <p className="text-center text-sm text-ink-500 dark:text-slate-400">
             To see all your tickets, visit{' '}
             <Link to="/tickets" className="font-medium text-brand-600 hover:underline">My Tickets</Link>.
@@ -219,13 +220,13 @@ export function CheckStatusPage() {
                 Post a Reply
               </Link>
             ) : null}
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={onClear}
               className="rounded-xl border-2 border-slate-300 dark:border-slate-600 px-5 py-2.5 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors text-sm"
             >
               Check Another Ticket
-            </button>
+            </Button>
           </div>
 
           {/* Quick stats / awareness */}

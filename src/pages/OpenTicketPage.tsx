@@ -27,6 +27,7 @@ import {
 
   RotateCcw,
 } from "lucide-react";
+import { Button } from '../components/ui/button'
 
 const ALLOWED_EXTENSIONS = new Set([
   "pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "csv", "doc", "docx", "xls", "xlsx", "zip"
@@ -397,24 +398,24 @@ export function OpenTicketPage() {
           </p>
         </div>
         <div className="flex flex-col gap-3 pt-2">
-          <button
+          <Button variant="ghost"
             onClick={() => navigate("/login")}
             className="w-full rounded-xl bg-brand-600 py-3 px-4 font-semibold text-white shadow-sm hover:bg-brand-700 transition"
           >
             Sign In to Client Portal
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             onClick={() => navigate("/register")}
             className="w-full rounded-xl border border-line bg-paper py-3 px-4 font-semibold text-ink-800 dark:text-slate-200 hover:bg-surface transition"
           >
             Create an Account
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             onClick={() => navigate("/scp/login")}
             className="mt-2 text-xs font-medium text-ink-500 hover:text-brand-600 dark:text-slate-400 dark:hover:text-brand-400"
           >
             Agent & Staff Portal &rarr;
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -440,13 +441,13 @@ export function OpenTicketPage() {
         <div className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-200">
           <AlertCircle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
           <div className="flex-1 font-medium">{error}</div>
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => setError("")}
             className="text-rose-600 dark:text-rose-400 hover:text-rose-800"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -816,7 +817,7 @@ export function OpenTicketPage() {
             <span className="text-sm text-ink-600 dark:text-slate-300">
               Drag &amp; drop files here, or click to attach
             </span>
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -825,7 +826,7 @@ export function OpenTicketPage() {
               className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
             >
               <Paperclip className="h-4 w-4" /> Attach files
-            </button>
+            </Button>
             <span className="mt-2 text-xs text-ink-400 dark:text-slate-500">
               PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files, 8 MB each
             </span>
@@ -861,14 +862,14 @@ export function OpenTicketPage() {
                       ({formatFileSize(file.size)})
                     </span>
                   </div>
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={() => handleRemoveFile(idx)}
                     className="p-1 rounded-lg text-ink-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                     title="Remove file"
                   >
                     <X className="h-4 w-4" />
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -878,30 +879,30 @@ export function OpenTicketPage() {
         {/* Submit Actions */}
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2">
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
+            <Button variant="outline"
               type="button"
               onClick={handleReset}
               className={`${btnGhost} w-full sm:w-auto flex items-center justify-center gap-1.5`}
             >
               <RotateCcw className="h-4 w-4" /> Reset
-            </button>
-            <button
+            </Button>
+            <Button variant="outline"
               type="button"
               disabled={saving}
               onClick={closeModal}
               className={`${btnGhost} w-full sm:w-auto`}
             >
               Cancel
-            </button>
+            </Button>
           </div>
 
-          <button
+          <Button variant="default"
             type="submit"
             disabled={saving}
             className={`${btnPrimary} w-full sm:w-auto min-w-[140px] px-6 py-2.5 shadow-sm disabled:opacity-60`}
           >
             {saving ? "Creating Ticket…" : "Create Ticket"}
-          </button>
+          </Button>
         </div>
       </form>
     </FormModal>

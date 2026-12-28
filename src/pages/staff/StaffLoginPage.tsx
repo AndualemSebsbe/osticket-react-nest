@@ -6,6 +6,7 @@ import { useDb } from "../../hooks/useDb";
 import { hydratePublicBrandingFromApi } from "../../lib/store";
 import { isAdminRole, isStaffRole } from "../../lib/roles";
 import { ThemeToggle } from "../../components/ThemeToggle";
+import { Button } from '../../components/ui/button'
 
 function maskIdentifier(value: string) {
   const at = value.indexOf("@");
@@ -375,7 +376,7 @@ export function StaffLoginPage() {
                     placeholder="••••••••••••"
                     className="w-full rounded-xl bg-blue-50/60 dark:bg-slate-800/80 border border-blue-100/80 dark:border-slate-700 px-4 py-3 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent transition shadow-inner"
                   />
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     tabIndex={-1}
@@ -419,18 +420,18 @@ export function StaffLoginPage() {
                         />
                       </svg>
                     )}
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {/* Submit button */}
-              <button
+              <Button variant="ghost"
                 type="submit"
                 disabled={submitting}
                 className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold py-3 text-sm shadow-md shadow-blue-500/25 transition disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? "Signing in…" : "Sign in"}
-              </button>
+              </Button>
             </form>
 
             {/* Divider */}

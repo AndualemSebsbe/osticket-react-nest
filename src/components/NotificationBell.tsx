@@ -9,6 +9,7 @@ import {
   type ApiNotificationStatusSummary,
 } from '../lib/api'
 import { formatDate, relativeTime } from '../lib/format'
+import { Button } from './ui/button'
 
 type NotificationBellProps = {
   variant: 'client' | 'staff'
@@ -170,8 +171,10 @@ export function NotificationBell({ variant }: NotificationBellProps) {
 
   return (
     <div className="relative">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={toggle}
         className={buttonClass}
         aria-label={bellLabel}
@@ -200,7 +203,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
             {pendingCount > 99 ? '99+' : pendingCount}
           </span>
         ) : null}
-      </button>
+      </Button>
       {open ? (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
@@ -216,14 +219,16 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                       : 'You are all caught up'}
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => void markAll()}
                 disabled={unread === 0}
-                className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-brand-600 transition hover:bg-brand-50 disabled:cursor-default disabled:opacity-40 dark:text-brand-300"
+                className="h-auto shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50 disabled:cursor-default disabled:opacity-40 dark:text-brand-300"
               >
                 Mark all as read
-              </button>
+              </Button>
             </div>
             {isClient && statusSummary && statusSummary.total > 0 ? (
               <div className="border-b border-line bg-paper/60 px-4 py-2.5">
@@ -231,27 +236,33 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                   Your ticket status
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => openStatusFilter('pending')}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.pending}`}
+                    className={`inline-flex h-auto items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.pending}`}
                   >
                     Pending ({statusSummary.pending})
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => openStatusFilter('open')}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.open}`}
+                    className={`inline-flex h-auto items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.open}`}
                   >
                     Open ({statusSummary.open})
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => openStatusFilter('closed')}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.closed}`}
+                    className={`inline-flex h-auto items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition hover:opacity-85 ${badgeToneClass.closed}`}
                   >
                     Closed ({statusSummary.closed})
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
@@ -274,11 +285,12 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                       ? 'bg-rose-500'
                       : 'bg-brand-500'
                 return (
-                  <button
+                  <Button
                     key={item.id}
                     type="button"
+                    variant="ghost"
                     onClick={() => void openItem(item)}
-                    className={`flex w-full gap-3 border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
+                    className={`flex h-auto w-full items-start justify-start gap-3 rounded-none border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
                       item.read ? 'bg-surface' : 'bg-brand-50/60'
                     }`}
                   >
@@ -312,7 +324,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                         </span>
                       ) : null}
                     </span>
-                  </button>
+                  </Button>
                 )
               })}
             </div>

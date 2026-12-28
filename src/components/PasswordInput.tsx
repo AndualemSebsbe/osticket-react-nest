@@ -1,5 +1,6 @@
 import { useState, type InputHTMLAttributes } from 'react'
 import { inputClass } from './ui'
+import { Button } from './ui/button'
 
 interface PasswordInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   className?: string
@@ -33,11 +34,13 @@ export function PasswordInput({ className = '', ...props }: PasswordInputProps) 
         className={`${inputClass} pr-10 ${className}`}
         {...props}
       />
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         tabIndex={-1}
         onClick={() => setShow((v) => !v)}
-        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink-400 transition hover:text-ink-700 dark:hover:text-ink-200 focus:outline-none"
+        className="absolute right-2.5 top-1/2 h-auto w-auto -translate-y-1/2 rounded p-1 text-ink-400 hover:text-ink-700 dark:hover:text-ink-200"
         aria-label={show ? 'Hide password' : 'Show password'}
         title={show ? 'Hide password' : 'Show password'}
       >
@@ -63,7 +66,7 @@ export function PasswordInput({ className = '', ...props }: PasswordInputProps) 
             />
           </svg>
         )}
-      </button>
+      </Button>
     </div>
   )
 }

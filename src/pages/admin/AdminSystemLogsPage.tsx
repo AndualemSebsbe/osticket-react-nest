@@ -13,6 +13,7 @@ import {
 import { formatDate } from '../../lib/format'
 import { isStaffRole, isSuperAdminRole, roleLabel } from '../../lib/roles'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Button } from '../../components/ui/button'
 
 type SortColumn = 'id' | 'title' | 'type' | 'date' | 'ip' | 'logger'
 type SortOrder = 'asc' | 'desc'
@@ -796,7 +797,7 @@ export function AdminSystemLogsPage() {
             </p>
           </div>
 
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => void fetchLogs()}
             disabled={loading}
@@ -807,14 +808,14 @@ export function AdminSystemLogsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             <span>Refresh</span>
-          </button>
+          </Button>
         </div>
       </div>
 
       {error ? (
         <div className="flex items-center justify-between rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-sm dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
           <span>{error}</span>
-          <button type="button" onClick={() => setError('')} className="text-rose-700 hover:text-rose-900">&times;</button>
+          <Button variant="ghost" type="button" onClick={() => setError('')} className="text-rose-700 hover:text-rose-900">&times;</Button>
         </div>
       ) : null}
 
@@ -878,9 +879,9 @@ export function AdminSystemLogsPage() {
             <span className="inline-block h-2 w-2 rounded-full bg-rose-500" />
           </div>
           <p className="mt-1 text-2xl font-bold text-rose-800 dark:text-rose-200 sm:text-3xl">{data?.counts.error ?? 0}</p>
-          <button type="button" onClick={() => { setTypeFilter('Error'); setPage(1) }} className="mt-0.5 text-xs font-medium text-rose-700 hover:underline dark:text-rose-400">
+          <Button variant="ghost" type="button" onClick={() => { setTypeFilter('Error'); setPage(1) }} className="mt-0.5 text-xs font-medium text-rose-700 hover:underline dark:text-rose-400">
             Filter by errors &rarr;
-          </button>
+          </Button>
         </Card>
         <Card className="border-amber-200 bg-amber-50/40 p-4 dark:border-amber-900/40 dark:bg-amber-950/10">
           <div className="flex items-center justify-between">
@@ -888,9 +889,9 @@ export function AdminSystemLogsPage() {
             <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
           </div>
           <p className="mt-1 text-2xl font-bold text-amber-800 dark:text-amber-200 sm:text-3xl">{data?.counts.warning ?? 0}</p>
-          <button type="button" onClick={() => { setTypeFilter('Warning'); setPage(1) }} className="mt-0.5 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400">
+          <Button variant="ghost" type="button" onClick={() => { setTypeFilter('Warning'); setPage(1) }} className="mt-0.5 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400">
             Filter by warnings &rarr;
-          </button>
+          </Button>
         </Card>
         <Card className="border-blue-200 bg-blue-50/40 p-4 dark:border-blue-900/40 dark:bg-blue-950/10">
           <div className="flex items-center justify-between">
@@ -898,9 +899,9 @@ export function AdminSystemLogsPage() {
             <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
           </div>
           <p className="mt-1 text-2xl font-bold text-blue-800 dark:text-blue-200 sm:text-3xl">{data?.counts.debug ?? 0}</p>
-          <button type="button" onClick={() => { setTypeFilter('Debug'); setPage(1) }} className="mt-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400">
+          <Button variant="ghost" type="button" onClick={() => { setTypeFilter('Debug'); setPage(1) }} className="mt-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400">
             Filter by debug &rarr;
-          </button>
+          </Button>
         </Card>
       </div>
 
@@ -957,14 +958,14 @@ export function AdminSystemLogsPage() {
               </svg>
             </div>
 
-            <button type="submit" className="inline-flex items-center justify-center rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
+            <Button variant="ghost" type="submit" className="inline-flex items-center justify-center rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900">
               Go!
-            </button>
+            </Button>
 
             {(typeFilter !== 'all' || startDate || endDate || appliedSearch) ? (
-              <button type="button" onClick={handleResetFilters} className="inline-flex items-center justify-center rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-900">
+              <Button variant="ghost" type="button" onClick={handleResetFilters} className="inline-flex items-center justify-center rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-900">
                 Clear Filters
-              </button>
+              </Button>
             ) : null}
           </div>
         </form>
@@ -1022,14 +1023,14 @@ export function AdminSystemLogsPage() {
               data?.logs.map((log) => (
                 <TableRow key={log.id} className="transition-colors hover:bg-paper/60">
                   <TableCell className="px-4 py-3">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => setActiveLog(log)}
                       className="font-medium text-brand-600 hover:text-brand-700 hover:underline text-left line-clamp-2"
                       title="View log details"
                     >
                       {friendlyTitle(log, currentUserEmail)}
-                    </button>
+                    </Button>
                     <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">
                       {reasonForLog(log, currentUserEmail)}
                     </p>
@@ -1078,7 +1079,7 @@ export function AdminSystemLogsPage() {
                     {log.logger ? <p className="break-all text-[10px] text-ink-400">{log.logger}</p> : null}
                   </TableCell>
                   <TableCell className="px-4 py-3 text-right">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => setActiveLog(log)}
                       className="rounded-lg p-1 text-ink-500 hover:bg-paper hover:text-ink-900"
@@ -1088,7 +1089,7 @@ export function AdminSystemLogsPage() {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                       </svg>
-                    </button>
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))
@@ -1105,11 +1106,11 @@ export function AdminSystemLogsPage() {
             ) : '0 entries'}
           </p>
           <div className="flex items-center gap-1">
-            <button type="button" disabled={page <= 1} onClick={() => setPage(1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="First page">&laquo;</button>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Previous page">Prev</button>
+            <Button variant="ghost" type="button" disabled={page <= 1} onClick={() => setPage(1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="First page">&laquo;</Button>
+            <Button variant="ghost" type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Previous page">Prev</Button>
             <span className="px-2 text-xs font-semibold text-ink-800">Page {page} of {data?.totalPages || 1}</span>
-            <button type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Next page">Next</button>
-            <button type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage(data?.totalPages || 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Last page">&raquo;</button>
+            <Button variant="ghost" type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Next page">Next</Button>
+            <Button variant="ghost" type="button" disabled={!data || page >= data.totalPages} onClick={() => setPage(data?.totalPages || 1)} className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40" title="Last page">&raquo;</Button>
           </div>
         </div>
       </div>
@@ -1143,7 +1144,7 @@ export function AdminSystemLogsPage() {
                   return <p className="mt-1 text-sm text-ink-600">{activeLog.title}</p>
                 })()}
               </div>
-              <button type="button" onClick={() => setActiveLog(null)} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper hover:text-ink-800">&times;</button>
+              <Button variant="ghost" type="button" onClick={() => setActiveLog(null)} className="rounded-lg p-1.5 text-ink-400 hover:bg-paper hover:text-ink-800">&times;</Button>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
@@ -1197,9 +1198,9 @@ export function AdminSystemLogsPage() {
                       <summary className="cursor-pointer px-3 py-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Technical details (raw)</summary>
                       <div className="border-t border-line p-3">
                         <div className="mb-2 flex items-center justify-end">
-                          <button type="button" onClick={() => copyLogToClipboard(activeLog)} className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
+                          <Button variant="ghost" type="button" onClick={() => copyLogToClipboard(activeLog)} className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline">
                             <span>{copiedId === activeLog.id ? 'Copied!' : 'Copy technical details'}</span>
-                          </button>
+                          </Button>
                         </div>
                         <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-slate-900 p-4 text-xs font-mono text-emerald-400 select-text">
                           <pre className="whitespace-pre-wrap break-all">{activeLog.log || 'No details recorded.'}</pre>
@@ -1217,9 +1218,9 @@ export function AdminSystemLogsPage() {
                 </svg>
                 Read-only record
               </span>
-              <button type="button" onClick={() => setActiveLog(null)} className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900">
+              <Button variant="ghost" type="button" onClick={() => setActiveLog(null)} className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900">
                 Close
-              </button>
+              </Button>
             </div>
           </div>
         </div>

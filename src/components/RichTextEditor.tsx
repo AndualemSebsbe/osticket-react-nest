@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Button } from './ui/button'
 import {
   AlignCenter,
   AlignLeft,
@@ -319,7 +320,7 @@ export function RichTextEditor({
       <div className="flex flex-wrap items-center gap-1 border-b border-line bg-slate-50/80 dark:bg-slate-800/60 p-1.5 rounded-t-xl text-ink-700 dark:text-slate-300">
         {/* Basic Text Formatting */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('bold')}
@@ -328,8 +329,8 @@ export function RichTextEditor({
             title="Bold (Ctrl+B)"
           >
             <Bold className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('italic')}
@@ -338,8 +339,8 @@ export function RichTextEditor({
             title="Italic (Ctrl+I)"
           >
             <Italic className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('underline')}
@@ -348,8 +349,8 @@ export function RichTextEditor({
             title="Underline (Ctrl+U)"
           >
             <Underline className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('strikeThrough')}
@@ -358,12 +359,12 @@ export function RichTextEditor({
             title="Strikethrough"
           >
             <Strikethrough className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Headings */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h1>')}
@@ -372,8 +373,8 @@ export function RichTextEditor({
             title="Heading 1"
           >
             <Heading1 className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h2>')}
@@ -382,8 +383,8 @@ export function RichTextEditor({
             title="Heading 2"
           >
             <Heading2 className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<h3>')}
@@ -392,12 +393,12 @@ export function RichTextEditor({
             title="Heading 3"
           >
             <Heading3 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Lists & Quotes */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('insertUnorderedList')}
@@ -406,8 +407,8 @@ export function RichTextEditor({
             title="Bulleted List"
           >
             <List className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('insertOrderedList')}
@@ -416,8 +417,8 @@ export function RichTextEditor({
             title="Numbered List"
           >
             <ListOrdered className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<blockquote>')}
@@ -426,8 +427,8 @@ export function RichTextEditor({
             title="Blockquote"
           >
             <Quote className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => formatBlock('<pre>')}
@@ -436,12 +437,12 @@ export function RichTextEditor({
             title="Code Block"
           >
             <Code className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Text Alignments */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyLeft')}
@@ -449,8 +450,8 @@ export function RichTextEditor({
             title="Align Left"
           >
             <AlignLeft className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyCenter')}
@@ -458,8 +459,8 @@ export function RichTextEditor({
             title="Align Center"
           >
             <AlignCenter className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('justifyRight')}
@@ -467,12 +468,12 @@ export function RichTextEditor({
             title="Align Right"
           >
             <AlignRight className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Hyperlinks */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={() => {
               saveSelection()
@@ -482,8 +483,8 @@ export function RichTextEditor({
             title="Attach Hyperlink"
           >
             <Link2 className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => exec('unlink')}
@@ -491,12 +492,12 @@ export function RichTextEditor({
             title="Remove Hyperlink"
           >
             <Unlink className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Media: Photos & Videos */}
         <div className="flex items-center gap-0.5 border-r border-line pr-1 mr-0.5">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={() => {
               saveSelection()
@@ -506,8 +507,8 @@ export function RichTextEditor({
             title="Upload or Insert Photo"
           >
             <ImageIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={() => {
               saveSelection()
@@ -517,12 +518,12 @@ export function RichTextEditor({
             title="Embed Video"
           >
             <Video className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-          </button>
+          </Button>
         </div>
 
         {/* Source Code Toggle */}
         <div className="ml-auto flex items-center">
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={toggleHtmlMode}
             className={`rounded px-2 py-1 text-xs font-semibold flex items-center gap-1 transition ${
@@ -534,7 +535,7 @@ export function RichTextEditor({
           >
             <FileCode className="h-3.5 w-3.5" />
             <span>HTML</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -580,13 +581,13 @@ export function RichTextEditor({
               <h3 className="text-sm font-bold text-ink-800 dark:text-white flex items-center gap-2">
                 <Link2 className="h-4 w-4 text-brand-600" /> Attach Hyperlink
               </h3>
-              <button
+              <Button variant="ghost" size="sm"
                 type="button"
                 onClick={() => setShowLinkModal(false)}
                 className="text-ink-400 hover:text-ink-700"
               >
                 <X className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
             <form onSubmit={handleInsertLink} className="space-y-3 text-xs">
               <div>
@@ -616,19 +617,19 @@ export function RichTextEditor({
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-line">
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   onClick={() => setShowLinkModal(false)}
                   className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-paper"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost" size="sm"
                   type="submit"
                   className="rounded-xl bg-brand-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
                 >
                   Insert Link
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -643,13 +644,13 @@ export function RichTextEditor({
               <h3 className="text-sm font-bold text-ink-800 dark:text-white flex items-center gap-2">
                 <ImageIcon className="h-4 w-4 text-emerald-600" /> Insert Photo or Image
               </h3>
-              <button
+              <Button variant="ghost" size="sm"
                 type="button"
                 onClick={() => setShowImageModal(false)}
                 className="text-ink-400 hover:text-ink-700"
               >
                 <X className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
             <div className="space-y-4 text-xs">
               <div>
@@ -686,21 +687,21 @@ export function RichTextEditor({
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-line">
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   onClick={() => setShowImageModal(false)}
                   className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-paper"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost" size="sm"
                   type="button"
                   disabled={!imageUrl.trim()}
                   onClick={() => handleInsertImage(imageUrl)}
                   className="rounded-xl bg-brand-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
                 >
                   Insert Image
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -715,13 +716,13 @@ export function RichTextEditor({
               <h3 className="text-sm font-bold text-ink-800 dark:text-white flex items-center gap-2">
                 <Video className="h-4 w-4 text-purple-600" /> Embed Video
               </h3>
-              <button
+              <Button variant="ghost" size="sm"
                 type="button"
                 onClick={() => setShowVideoModal(false)}
                 className="text-ink-400 hover:text-ink-700"
               >
                 <X className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
             <form onSubmit={handleInsertVideo} className="space-y-3 text-xs">
               <div>
@@ -742,19 +743,19 @@ export function RichTextEditor({
                 </p>
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-line">
-                <button
+                <Button variant="ghost" size="sm"
                   type="button"
                   onClick={() => setShowVideoModal(false)}
                   className="rounded-xl border border-line px-3 py-1.5 text-xs font-semibold text-ink-700 hover:bg-paper"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost" size="sm"
                   type="submit"
                   className="rounded-xl bg-brand-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
                 >
                   Embed Video
-                </button>
+                </Button>
               </div>
             </form>
           </div>

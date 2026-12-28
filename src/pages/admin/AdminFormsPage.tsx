@@ -40,6 +40,7 @@ import {
   type ApiFormSummary,
   type ApiRequirementMode,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'definition' | 'fields' | 'topics' | 'entries'
 type TypeFilter = 'all' | 'builtin' | 'custom'
@@ -379,19 +380,19 @@ export function AdminFormsPage() {
         subtitle="Manage built-in and custom form field definitions for tickets, users, organizations, and tasks."
         actions={
           editingFormId ? (
-            <button type="button" onClick={closeEditor} className={btnGhost}>
+            <Button variant="outline" type="button" onClick={closeEditor} className={btnGhost}>
               Back to Forms List
-            </button>
+            </Button>
           ) : (
             <div className="flex items-center gap-2">
-              <button
+              <Button variant="ghost"
                 type="button"
                 onClick={() => openEditor('new')}
                 className={`${btnPrimary} flex items-center gap-2`}
               >
                 <Plus className="size-4" />
                 Add New Custom Form
-              </button>
+              </Button>
             </div>
           )
         }
@@ -402,18 +403,18 @@ export function AdminFormsPage() {
         <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
           <AlertCircle className="size-5 shrink-0 text-rose-600" />
           <div className="flex-1 font-medium">{error}</div>
-          <button type="button" onClick={() => setError('')} className="text-rose-500 hover:text-rose-700">
+          <Button variant="ghost" type="button" onClick={() => setError('')} className="text-rose-500 hover:text-rose-700">
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
       )}
       {success && (
         <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
           <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
           <div className="flex-1 font-medium">{success}</div>
-          <button type="button" onClick={() => setSuccess('')} className="text-emerald-500 hover:text-emerald-700">
+          <Button variant="ghost" type="button" onClick={() => setSuccess('')} className="text-emerald-500 hover:text-emerald-700">
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -446,27 +447,27 @@ export function AdminFormsPage() {
               </div>
 
               <div className="flex items-center gap-2">
-                <button
+                <Button variant="outline"
                   type="button"
                   onClick={closeEditor}
                   className={btnGhost}
                   disabled={saving}
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button variant="default"
                   type="submit"
                   className={btnPrimary}
                   disabled={saving}
                 >
                   {saving ? 'Saving...' : isNew ? 'Create Form' : 'Save Changes'}
-                </button>
+                </Button>
               </div>
             </div>
 
             {/* Navigation Tabs */}
             <div className="mt-4 flex border-b border-line text-sm font-medium">
-              <button
+              <Button variant="ghost"
                 type="button"
                 onClick={() => setActiveTab('definition')}
                 className={`border-b-2 px-4 py-2.5 transition-colors ${
@@ -476,8 +477,8 @@ export function AdminFormsPage() {
                 }`}
               >
                 Form Settings
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 onClick={() => setActiveTab('fields')}
                 className={`border-b-2 px-4 py-2.5 transition-colors ${
@@ -487,8 +488,8 @@ export function AdminFormsPage() {
                 }`}
               >
                 Fields ({fieldsDraft.filter(f => !f.delete).length})
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 onClick={() => setActiveTab('topics')}
                 className={`border-b-2 px-4 py-2.5 transition-colors ${
@@ -498,9 +499,9 @@ export function AdminFormsPage() {
                 }`}
               >
                 Help Topics ({selectedTopicIds.length})
-              </button>
+              </Button>
               {!isNew && (
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setActiveTab('entries')}
                   className={`border-b-2 px-4 py-2.5 transition-colors ${
@@ -510,7 +511,7 @@ export function AdminFormsPage() {
                   }`}
                 >
                   Submissions ({recentEntries.length})
-                </button>
+                </Button>
               )}
             </div>
 
@@ -566,7 +567,7 @@ export function AdminFormsPage() {
                     <p className="mt-1 text-xs text-ink-500">
                       Deleting this custom form will detach it from all help topics and hide field definitions.
                     </p>
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => handleDelete(formDetail.id, formDetail.title)}
                       title="Delete this custom form"
@@ -574,7 +575,7 @@ export function AdminFormsPage() {
                       className="mt-3 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     >
                       <Trash2 className="size-3.5" />
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -588,14 +589,14 @@ export function AdminFormsPage() {
                     <span className="font-semibold">Fields Configuration:</span> Adjust order, visibility, requirement
                     settings, and variable keys. Click <strong>Config</strong> to fine-tune field-specific parameters.
                   </div>
-                  <button
+                  <Button variant="default"
                     type="button"
                     onClick={addField}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
                   >
                     <Plus className="size-3.5" />
                     Add Field
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Fields Table */}
@@ -619,7 +620,7 @@ export function AdminFormsPage() {
                           {/* Sort / Move */}
                           <TableCell className="px-2 py-2 text-center">
                             <div className="flex items-center justify-center gap-0.5">
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 disabled={idx === 0}
                                 onClick={() => moveField(idx, 'up')}
@@ -627,8 +628,8 @@ export function AdminFormsPage() {
                                 title="Move Up"
                               >
                                 <ArrowUp className="size-3" />
-                              </button>
-                              <button
+                              </Button>
+                              <Button variant="ghost"
                                 type="button"
                                 disabled={idx === fieldsDraft.length - 1}
                                 onClick={() => moveField(idx, 'down')}
@@ -636,7 +637,7 @@ export function AdminFormsPage() {
                                 title="Move Down"
                               >
                                 <ArrowDown className="size-3" />
-                              </button>
+                              </Button>
                             </div>
                           </TableCell>
 
@@ -720,7 +721,7 @@ export function AdminFormsPage() {
 
                           {/* Config button */}
                           <TableCell className="px-2 py-2 text-center">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => setConfiguringFieldIdx(idx)}
                               className="inline-flex items-center gap-1 rounded-lg border border-line bg-paper px-2 py-1 text-xs font-medium text-ink-700 hover:bg-surface"
@@ -728,20 +729,20 @@ export function AdminFormsPage() {
                             >
                               <Settings className="size-3" />
                               Config
-                            </button>
+                            </Button>
                           </TableCell>
 
                           {/* Delete button */}
                           <TableCell className="px-2 py-2 text-center">
                             {field.deletable !== false ? (
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => removeField(idx)}
                                 className="rounded p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700"
                                 title="Delete field"
                               >
                                 <Trash2 className="size-3.5" />
-                              </button>
+                              </Button>
                             ) : (
                               <span className="text-xs text-ink-400" title="Protected core field">—</span>
                             )}
@@ -752,14 +753,14 @@ export function AdminFormsPage() {
                   </TableBody>
                 </Table>
 
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={addField}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-line bg-paper/50 px-4 py-2 text-xs font-semibold text-ink-700 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700"
                 >
                   <Plus className="size-3.5" />
                   Add Another Field
-                </button>
+                </Button>
               </div>
             )}
 
@@ -894,7 +895,7 @@ export function AdminFormsPage() {
 
               {/* Type Filter Buttons */}
               <div className="flex rounded-xl border border-line bg-paper p-1 text-xs font-medium text-ink-600">
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setTypeFilter('all')}
                   className={`rounded-lg px-3 py-1.5 transition-colors ${
@@ -902,8 +903,8 @@ export function AdminFormsPage() {
                   }`}
                 >
                   All ({forms.length})
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setTypeFilter('builtin')}
                   className={`rounded-lg px-3 py-1.5 transition-colors ${
@@ -911,8 +912,8 @@ export function AdminFormsPage() {
                   }`}
                 >
                   Built-in ({forms.filter(f => f.isBuiltIn).length})
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setTypeFilter('custom')}
                   className={`rounded-lg px-3 py-1.5 transition-colors ${
@@ -920,14 +921,14 @@ export function AdminFormsPage() {
                   }`}
                 >
                   Custom ({forms.filter(f => !f.isBuiltIn).length})
-                </button>
+                </Button>
               </div>
             </div>
 
             {selectedIds.length > 0 && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-ink-600">{selectedIds.length} selected</span>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={handleMassDelete}
                   title="Delete selected forms"
@@ -935,7 +936,7 @@ export function AdminFormsPage() {
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="size-3.5" />
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -981,13 +982,13 @@ export function AdminFormsPage() {
                               </div>
                             </TableCell>
                             <TableCell className="px-4 py-3">
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => openEditor(form.id)}
                                 className="font-semibold text-brand-600 hover:underline"
                               >
                                 {form.title}
-                              </button>
+                              </Button>
                               <div className="mt-0.5 text-[11px] text-ink-400">{form.builtInLabel}</div>
                             </TableCell>
                             <TableCell className="px-4 py-3">
@@ -1011,7 +1012,7 @@ export function AdminFormsPage() {
                               {formatDate(form.updated)}
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right">
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => openEditor(form.id)}
                                 title="Edit form"
@@ -1019,7 +1020,7 @@ export function AdminFormsPage() {
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-paper text-ink-600 hover:bg-surface hover:text-brand-700"
                               >
                                 <Pencil className="size-3.5" />
-                              </button>
+                              </Button>
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1093,13 +1094,13 @@ export function AdminFormsPage() {
                                   />
                                 </TableCell>
                                 <TableCell className="px-4 py-3">
-                                  <button
+                                  <Button variant="ghost"
                                     type="button"
                                     onClick={() => openEditor(form.id)}
                                     className="font-semibold text-brand-600 hover:underline"
                                   >
                                     {form.title}
-                                  </button>
+                                  </Button>
                                   {form.instructions && (
                                     <div className="line-clamp-1 mt-0.5 text-[11px] text-ink-400">
                                       {form.instructions}
@@ -1128,7 +1129,7 @@ export function AdminFormsPage() {
                                 </TableCell>
                                 <TableCell className="px-4 py-3 text-right">
                                   <div className="flex items-center justify-end gap-1.5">
-                                    <button
+                                    <Button variant="ghost"
                                       type="button"
                                       onClick={() => openEditor(form.id)}
                                       title="Edit form"
@@ -1136,8 +1137,8 @@ export function AdminFormsPage() {
                                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-paper text-ink-600 hover:bg-surface hover:text-brand-700"
                                     >
                                       <Pencil className="size-3.5" />
-                                    </button>
-                                    <button
+                                    </Button>
+                                    <Button variant="ghost"
                                       type="button"
                                       onClick={() => handleDelete(form.id, form.title)}
                                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700"
@@ -1145,7 +1146,7 @@ export function AdminFormsPage() {
                                       aria-label={`Delete form ${form.title}`}
                                     >
                                       <Trash2 className="size-3.5" />
-                                    </button>
+                                    </Button>
                                   </div>
                                 </TableCell>
                               </TableRow>
@@ -1250,9 +1251,9 @@ function FieldConfigModal({
               Configure Field: {field.label || field.name || 'Untitled'}
             </h3>
           </div>
-          <button type="button" onClick={onClose} className="text-ink-400 hover:text-ink-700">
+          <Button variant="ghost" type="button" onClick={onClose} className="text-ink-400 hover:text-ink-700">
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
 
         <form onSubmit={handleModalSubmit} className="mt-4 space-y-4">
@@ -1384,12 +1385,12 @@ function FieldConfigModal({
           )}
 
           <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-            <button type="button" onClick={onClose} className={btnGhost}>
+            <Button variant="outline" type="button" onClick={onClose} className={btnGhost}>
               Cancel
-            </button>
-            <button type="submit" className={btnPrimary}>
+            </Button>
+            <Button variant="default" type="submit" className={btnPrimary}>
               Save Field Configuration
-            </button>
+            </Button>
           </div>
         </form>
       </div>

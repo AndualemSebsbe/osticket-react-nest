@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Button } from '../../components/ui/button'
 import { Pencil, Trash2 } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { FormModal } from "../../components/FormModal";
@@ -231,7 +232,7 @@ export function AdminBranchesPage() {
   }));
   const actions = (row: Record<string, unknown>) => (
     <div className="flex flex-wrap items-center gap-1">
-      <button
+      <Button variant="ghost"
         type="button"
         disabled={saving}
         title="Edit branch"
@@ -244,8 +245,8 @@ export function AdminBranchesPage() {
         }
       >
         <Pencil className="h-4 w-4" />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost"
         type="button"
         disabled={saving}
         title="Delete branch"
@@ -254,7 +255,7 @@ export function AdminBranchesPage() {
         onClick={() => void deleteBranch(String(row.id))}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   );
 
@@ -264,13 +265,13 @@ export function AdminBranchesPage() {
         title="Branches"
         subtitle="Manage ticket branches."
         actions={
-          <button
+          <Button variant="default"
             type="button"
             className={btnPrimary}
             onClick={() => setEditing("new")}
           >
             Add branch
-          </button>
+          </Button>
         }
       />
       <FormModal
@@ -313,17 +314,17 @@ export function AdminBranchesPage() {
               />
             </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button
+              <Button variant="outline"
                 type="button"
                 disabled={saving}
                 className={btnGhost}
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              </Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? "Saving…" : "Save branch"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -507,16 +508,16 @@ export function AdminUserVerificationPage() {
     return (
       <div className="flex flex-wrap items-center gap-3">
         {person.verificationStatus !== "approved" ? (
-          <button
+          <Button variant="ghost"
             type="button"
             className="text-brand-600 hover:text-brand-700"
             onClick={() => void setStatus(person, "approved")}
           >
             Approve
-          </button>
+          </Button>
         ) : null}
         {person.verificationStatus !== "rejected" ? (
-          <button
+          <Button variant="ghost"
             type="button"
             disabled={isAdmin}
             title={
@@ -526,7 +527,7 @@ export function AdminUserVerificationPage() {
             onClick={() => void setStatus(person, "rejected")}
           >
             Reject
-          </button>
+          </Button>
         ) : null}
       </div>
     );
@@ -564,7 +565,7 @@ export function AdminUserVerificationPage() {
               <SelectItem value="all">All accounts</SelectItem>
             </SelectContent>
           </Select>
-          <button
+          <Button variant="outline"
             type="button"
             className={btnGhost}
             onClick={() => {
@@ -573,7 +574,7 @@ export function AdminUserVerificationPage() {
             }}
           >
             Refresh
-          </button>
+          </Button>
         </div>
       </div>
       {error ? (
@@ -876,7 +877,7 @@ export function AdminSlasPage() {
   }
   const actions = (row: Record<string, unknown>) => (
     <div className="flex items-center gap-1">
-      <button
+      <Button variant="ghost"
         type="button"
         disabled={saving}
         title="Edit SLA plan"
@@ -887,8 +888,8 @@ export function AdminSlasPage() {
         }
       >
         <Pencil className="h-4 w-4" />
-      </button>
-      <button
+      </Button>
+      <Button variant="ghost"
         type="button"
         disabled={saving}
         title="Delete SLA plan"
@@ -897,7 +898,7 @@ export function AdminSlasPage() {
         onClick={() => void remove(String(row.id))}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   );
   return (
@@ -906,13 +907,13 @@ export function AdminSlasPage() {
         title="SLA plans"
         subtitle="Set ticket grace periods, business schedules, and overdue alert behavior."
         actions={
-          <button
+          <Button variant="default"
             type="button"
             className={btnPrimary}
             onClick={() => setEditing("new")}
           >
             Add new SLA plan
-          </button>
+          </Button>
         }
       />
       <FormModal
@@ -1030,17 +1031,17 @@ export function AdminSlasPage() {
               />
             </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button
+              <Button variant="outline"
                 type="button"
                 disabled={saving}
                 className={btnGhost}
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              </Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? "Saving…" : "Save SLA plan"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -1345,13 +1346,13 @@ export function AdminSchedulesPage() {
               placeholder="Search schedules"
               className={inputClass}
             />
-            <button
+            <Button variant="default"
               type="button"
               className={btnPrimary}
               onClick={() => openSchedule("new")}
             >
               Add new schedule
-            </button>
+            </Button>
           </div>
         }
       />
@@ -1510,7 +1511,7 @@ export function AdminSchedulesPage() {
                     Add recurring weekly hours or date specific exceptions.
                   </p>
                 </div>
-                <button
+                <Button variant="outline"
                   type="button"
                   className={btnGhost}
                   onClick={() =>
@@ -1527,7 +1528,7 @@ export function AdminSchedulesPage() {
                   }
                 >
                   Add entry
-                </button>
+                </Button>
               </div>
               {entries.length ? (
                 <ul className="divide-y divide-line rounded-lg border border-line">
@@ -1543,7 +1544,7 @@ export function AdminSchedulesPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1">
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           title="Edit schedule entry"
                           aria-label="Edit schedule entry"
@@ -1551,8 +1552,8 @@ export function AdminSchedulesPage() {
                           onClick={() => setEntryDraft({ ...entry })}
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
+                        </Button>
+                        <Button variant="ghost"
                           type="button"
                           className="px-2 text-sm text-rose-600"
                           onClick={() =>
@@ -1562,7 +1563,7 @@ export function AdminSchedulesPage() {
                           }
                         >
                           Remove
-                        </button>
+                        </Button>
                       </div>
                     </li>
                   ))}
@@ -1769,7 +1770,7 @@ export function AdminSchedulesPage() {
                   </>
                 ) : null}
                 <div className="flex items-end gap-2">
-                  <button
+                  <Button variant="default"
                     type="button"
                     className={btnPrimary}
                     onClick={() => {
@@ -1794,33 +1795,33 @@ export function AdminSchedulesPage() {
                     }}
                   >
                     Save entry
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="outline"
                     type="button"
                     className={btnGhost}
                     onClick={() => setEntryDraft(null)}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button
+              <Button variant="outline"
                 type="button"
                 disabled={saving}
                 className={btnGhost}
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button variant="default"
                 type="submit"
                 disabled={saving || Boolean(entryDraft)}
                 className={btnPrimary}
               >
                 {saving ? "Saving…" : "Save schedule"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -1925,7 +1926,7 @@ export function AdminSchedulesPage() {
                   const s = row as unknown as ApiSchedule;
                   return (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         title="Edit schedule"
                         aria-label={`Edit schedule ${s.name}`}
@@ -1933,15 +1934,15 @@ export function AdminSchedulesPage() {
                         onClick={() => openSchedule(s)}
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         className="text-brand-700"
                         onClick={() => void cloneSchedule(s)}
                       >
                         Clone
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         className="text-brand-700"
                         onClick={() =>
@@ -1949,8 +1950,8 @@ export function AdminSchedulesPage() {
                         }
                       >
                         Diagnostics
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         disabled={saving}
                         title="Delete schedule"
@@ -1959,7 +1960,7 @@ export function AdminSchedulesPage() {
                         onClick={() => void removeSchedule(s.id)}
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </div>
                   );
                 },
@@ -2001,7 +2002,7 @@ export function AdminSchedulesPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         title="Edit schedule"
                         aria-label={`Edit schedule ${s.name}`}
@@ -2009,15 +2010,15 @@ export function AdminSchedulesPage() {
                         onClick={() => openSchedule(s)}
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         className="text-brand-700"
                         onClick={() => void cloneSchedule(s)}
                       >
                         Clone
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         className="text-brand-700"
                         onClick={() =>
@@ -2025,8 +2026,8 @@ export function AdminSchedulesPage() {
                         }
                       >
                         Diagnostics
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         disabled={saving}
                         title="Delete schedule"
@@ -2035,7 +2036,7 @@ export function AdminSchedulesPage() {
                         onClick={() => void removeSchedule(s.id)}
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   {s.entries.slice(0, 4).map((e) => (
@@ -2069,13 +2070,13 @@ export function AdminSchedulesPage() {
                           Preview upcoming working hours for this schedule.
                         </p>
                       </div>
-                      <button
+                      <Button variant="outline"
                         type="button"
                         className={btnGhost}
                         onClick={() => setDiagnostic(null)}
                       >
                         Close
-                      </button>
+                      </Button>
                     </div>
                     <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                       Preview next{" "}
@@ -2444,7 +2445,7 @@ function SuperAdminAccountPanel({
             create agents.
           </p>
         </div>
-        <button
+        <Button variant="default"
           type="button"
           className={btnPrimary}
           onClick={() => {
@@ -2454,7 +2455,7 @@ function SuperAdminAccountPanel({
           }}
         >
           + Add administrator
-        </button>
+        </Button>
       </div>
 
       {error && (
@@ -2518,7 +2519,7 @@ function SuperAdminAccountPanel({
                       Managed in PostgreSQL
                     </span>
                   ) : (
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       title="Edit administrator"
                       aria-label={`Edit administrator ${person.name}`}
@@ -2530,7 +2531,7 @@ function SuperAdminAccountPanel({
                       }}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
+                    </Button>
                   )}
                 </TableCell>
               </TableRow>
@@ -2664,17 +2665,17 @@ function SuperAdminAccountPanel({
             </div>
             <input type="hidden" name="role" value="admin" />
             <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
-              <button
+              <Button variant="outline"
                 type="button"
                 className={btnGhost}
                 disabled={saving}
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
-              <button type="submit" className={btnPrimary} disabled={saving}>
+              </Button>
+              <Button variant="default" type="submit" className={btnPrimary} disabled={saving}>
                 {saving ? "Saving…" : "Save administrator"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -3074,14 +3075,14 @@ export function AdminAgentsPage() {
     `px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === tab ? "border-brand-600 text-brand-700" : "border-transparent text-ink-600 hover:text-ink-800"}`;
 
   const colHeader = (field: AgentSortField, label: string) => (
-    <button
+    <Button variant="ghost"
       type="button"
       onClick={() => toggleSort(field)}
       className="flex items-center gap-1 whitespace-nowrap text-left font-medium hover:text-brand-700"
     >
       {label}
       {sortIcon(field)}
-    </button>
+    </Button>
   );
 
   return (
@@ -3091,23 +3092,23 @@ export function AdminAgentsPage() {
         subtitle={`${filtered.length} agent${filtered.length !== 1 ? "s" : ""} — Staff accounts with access to the help desk.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={btnPrimary} onClick={openNew}>
+            <Button variant="default" type="button" className={btnPrimary} onClick={openNew}>
               + Add New Agent
-            </button>
+            </Button>
             <div className="relative">
-              <button
+              <Button variant="outline"
                 type="button"
                 className={btnGhost}
                 onClick={() => setShowMoreMenu((v) => !v)}
               >
                 ⚙ More ▾
-              </button>
+              </Button>
               {showMoreMenu && (
                 <div
                   className="absolute right-0 top-full z-20 mt-1 w-52 rounded-xl border border-line bg-surface shadow-lg"
                   onMouseLeave={() => setShowMoreMenu(false)}
                 >
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
                     onClick={() => {
@@ -3116,8 +3117,8 @@ export function AdminAgentsPage() {
                     }}
                   >
                     ✓ Enable
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost"
                     type="button"
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
                     onClick={() => {
@@ -3126,8 +3127,8 @@ export function AdminAgentsPage() {
                     }}
                   >
                     ⊘ Disable
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost"
                     type="button"
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
                     onClick={() => {
@@ -3136,8 +3137,8 @@ export function AdminAgentsPage() {
                     }}
                   >
                     ⇄ Change Department
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost"
                     type="button"
                     title="Delete selected agents"
                     aria-label="Delete selected agents"
@@ -3149,9 +3150,9 @@ export function AdminAgentsPage() {
                   >
                     <Trash2 className="h-4 w-4" />
                     <span className="sr-only">Delete selected agents</span>
-                  </button>
+                  </Button>
                   <hr className="border-line" />
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-paper"
                     onClick={() => {
@@ -3160,7 +3161,7 @@ export function AdminAgentsPage() {
                     }}
                   >
                     ↓ Export Agents
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -3183,17 +3184,17 @@ export function AdminAgentsPage() {
       {error && (
         <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}{" "}
-          <button className="ml-2 underline" onClick={() => setError("")}>
+          <Button variant="ghost" className="ml-2 underline" onClick={() => setError("")}>
             dismiss
-          </button>
+          </Button>
         </div>
       )}
       {success && (
         <div className="mb-4 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">
           {success}{" "}
-          <button className="ml-2 underline" onClick={() => setSuccess("")}>
+          <Button variant="ghost" className="ml-2 underline" onClick={() => setSuccess("")}>
             dismiss
-          </button>
+          </Button>
         </div>
       )}
 
@@ -3265,7 +3266,7 @@ export function AdminAgentsPage() {
                   Select at least one agent below.
                 </span>
               )}
-              <button
+              <Button variant="ghost"
                 type="button"
                 className={
                   selected.size > 0
@@ -3276,14 +3277,14 @@ export function AdminAgentsPage() {
                 disabled={selected.size === 0}
               >
                 Confirm
-              </button>
-              <button
+              </Button>
+              <Button variant="outline"
                 type="button"
                 className={btnGhost}
                 onClick={() => setMassAction(null)}
               >
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         </Card>
@@ -3334,7 +3335,7 @@ export function AdminAgentsPage() {
               </SelectContent>
             </Select>
           </Field>
-          <button
+          <Button variant="outline"
             type="button"
             className={btnGhost}
             onClick={() => {
@@ -3344,7 +3345,7 @@ export function AdminAgentsPage() {
             }}
           >
             Clear
-          </button>
+          </Button>
         </div>
       </Card>
 
@@ -3370,45 +3371,45 @@ export function AdminAgentsPage() {
             {error && (
               <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 {error}{" "}
-                <button
+                <Button variant="ghost"
                   type="button"
                   className="ml-2 underline"
                   onClick={() => setError("")}
                 >
                   dismiss
-                </button>
+                </Button>
               </div>
             )}
             {/* Tab navigation */}
             <div className="mb-4 flex border-b border-line">
-              <button
+              <Button variant="ghost"
                 type="button"
                 className={tabBtn("account")}
                 onClick={() => setActiveTab("account")}
               >
                 Account
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 className={tabBtn("access")}
                 onClick={() => setActiveTab("access")}
               >
                 Access
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 className={tabBtn("permissions")}
                 onClick={() => setActiveTab("permissions")}
               >
                 Permissions
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 className={tabBtn("teams")}
                 onClick={() => setActiveTab("teams")}
               >
                 Teams
-              </button>
+              </Button>
             </div>
 
             {/* ── Account Tab ── */}
@@ -3746,13 +3747,13 @@ export function AdminAgentsPage() {
                             />
                           </TableCell>
                           <TableCell className="px-3 py-2">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => removeDeptAccess(da.deptId)}
                               className="text-rose-600 hover:text-rose-800"
                             >
                               ✕
-                            </button>
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -3797,14 +3798,14 @@ export function AdminAgentsPage() {
                       </SelectContent>
                     </Select>
                   </Field>
-                  <button
+                  <Button variant="outline"
                     type="button"
                     className={btnGhost}
                     onClick={addDeptAccess}
                     disabled={!addAccessDept || !addAccessRole}
                   >
                     + Add
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -3892,13 +3893,13 @@ export function AdminAgentsPage() {
                             />
                           </TableCell>
                           <TableCell className="px-3 py-2">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => removeTeam(tm.teamId)}
                               className="text-rose-600 hover:text-rose-800"
                             >
                               ✕
-                            </button>
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -3926,14 +3927,14 @@ export function AdminAgentsPage() {
                       </SelectContent>
                     </Select>
                   </Field>
-                  <button
+                  <Button variant="outline"
                     type="button"
                     className={btnGhost}
                     onClick={addTeam}
                     disabled={!addTeamId}
                   >
                     + Add
-                  </button>
+                  </Button>
                 </div>
 
                 {options.teams.length === 0 && (
@@ -3947,7 +3948,7 @@ export function AdminAgentsPage() {
             {/* Form actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
               {currentAgent && (
-                <button
+                <Button variant="ghost"
                   type="button"
                   title="Delete agent"
                   aria-label={`Delete agent ${currentAgent.name}`}
@@ -3955,23 +3956,23 @@ export function AdminAgentsPage() {
                   onClick={() => void onDelete(currentAgent)}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               )}
-              <button
+              <Button variant="outline"
                 type="button"
                 className={btnGhost}
                 disabled={saving}
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
-              <button type="submit" className={btnPrimary} disabled={saving}>
+              </Button>
+              <Button variant="default" type="submit" className={btnPrimary} disabled={saving}>
                 {saving
                   ? "Saving…"
                   : editing === "new"
                     ? "Create Agent"
                     : "Save Changes"}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -4055,7 +4056,7 @@ export function AdminAgentsPage() {
                       />
                     </TableCell>
                     <TableCell className="px-4 py-3">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         className={`font-medium ${canManage ? "text-brand-700 hover:underline" : "cursor-default text-ink-700"}`}
                         onClick={() => {
@@ -4063,7 +4064,7 @@ export function AdminAgentsPage() {
                         }}
                       >
                         {agent.name}
-                      </button>
+                      </Button>
                       {isElevatedAgent(agent) && (
                         <span className="ml-1 rounded bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">
                           {agent.role === "superadmin"
@@ -4119,34 +4120,34 @@ export function AdminAgentsPage() {
                 {filtered.length} agents · Page {page} of {totalPages}
               </span>
               <div className="flex gap-2">
-                <button
+                <Button variant="outline"
                   type="button"
                   className={btnGhost}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1}
                 >
                   ← Prev
-                </button>
+                </Button>
                 {Array.from({ length: totalPages }, (_, i) => i + 1).map(
                   (p) => (
-                    <button
+                    <Button variant="ghost"
                       key={p}
                       type="button"
                       onClick={() => setPage(p)}
                       className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${p === page ? "bg-brand-600 text-white" : "hover:bg-paper"}`}
                     >
                       {p}
-                    </button>
+                    </Button>
                   ),
                 )}
-                <button
+                <Button variant="outline"
                   type="button"
                   className={btnGhost}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page === totalPages}
                 >
                   Next →
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -4288,14 +4289,14 @@ export function AdminSettingsPage() {
       </div>
       <div className="mb-4 hidden gap-2 overflow-x-auto pb-1 sm:flex">
         {settingTabs.map((t) => (
-          <button
+          <Button variant="ghost"
             key={t.id}
             type="button"
             onClick={() => setParams({ t: t.id })}
             className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${current.id === t.id ? "bg-brand-600 text-white" : "bg-surface ring-1 ring-line"}`}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
       </div>
       {current.id === "company" ? (
@@ -4415,7 +4416,7 @@ export function AdminSettingsPage() {
               );
             })}
             <div className="sm:col-span-2">
-              <button className={btnPrimary}>Save changes</button>
+              <Button variant="default" className={btnPrimary}>Save changes</Button>
             </div>
           </form>
         </Card>
@@ -4464,7 +4465,7 @@ export function AdminEmailSettingsPage() {
               defaultChecked={db.settings.acceptAllEmails}
             />
           </Field>
-          <button className={btnPrimary}>Save</button>
+          <Button variant="default" className={btnPrimary}>Save</Button>
         </form>
       </Card>
     </div>
@@ -4617,9 +4618,9 @@ export function AdminDiagnosticPage() {
               className={inputClass}
             />
           </Field>
-          <button disabled={sending} className={btnPrimary}>
+          <Button variant="default" disabled={sending} className={btnPrimary}>
             {sending ? "Sending…" : "Send test email"}
-          </button>
+          </Button>
         </form>
         {result ? (
           <p className="mt-4 rounded-xl bg-brand-50 px-3 py-2 text-sm text-brand-700">

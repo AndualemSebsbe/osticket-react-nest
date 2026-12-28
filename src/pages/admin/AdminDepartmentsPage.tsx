@@ -12,6 +12,7 @@ import {
   type ApiDepartmentMember,
   type ApiDepartmentOptions,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'settings' | 'access'
 
@@ -277,7 +278,7 @@ export function AdminDepartmentsPage() {
 
   const departmentActions = (department: ApiDepartment) => (
     <div className="flex items-center gap-2">
-      <button
+      <Button variant="ghost"
         type="button"
         disabled={saving}
         title="Edit department"
@@ -286,7 +287,7 @@ export function AdminDepartmentsPage() {
         onClick={() => open(department)}
       >
         <Pencil className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
 
@@ -295,7 +296,7 @@ export function AdminDepartmentsPage() {
       <PageHeader
         title="Departments"
         subtitle="Route tickets, configure department email and auto-responders, and control agent access."
-        actions={<button type="button" className={btnPrimary} onClick={() => open('new')}>Add department</button>}
+        actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add department</Button>}
       />
 
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
@@ -309,7 +310,7 @@ export function AdminDepartmentsPage() {
         headerExtra={
           <div role="tablist" aria-label="Department settings" className="flex gap-2">
             {(['settings', 'access'] as Tab[]).map(value => (
-              <button
+              <Button variant="ghost"
                 type="button"
                 role="tab"
                 aria-selected={tab === value}
@@ -318,7 +319,7 @@ export function AdminDepartmentsPage() {
                 className={`rounded-full px-3 py-1.5 text-sm capitalize ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
               >
                 {value}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -565,7 +566,7 @@ export function AdminDepartmentsPage() {
                     <input type="checkbox" checked={addAlerts} onChange={event => setAddAlerts(event.target.checked)} className="h-4 w-4" />
                     Alerts
                   </label>
-                  <button type="button" onClick={addExtendedMember} className={btnGhost} disabled={!addStaff || !addRole}>Add agent</button>
+                  <Button variant="outline" type="button" onClick={addExtendedMember} className={btnGhost} disabled={!addStaff || !addRole}>Add agent</Button>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -595,9 +596,9 @@ export function AdminDepartmentsPage() {
                               />
                               Alerts
                             </label>
-                            <button type="button" className="text-sm text-rose-600" onClick={() => setExtendedMembers(list => list.filter(item => item.id !== member.id))}>
+                            <Button variant="ghost" type="button" className="text-sm text-rose-600" onClick={() => setExtendedMembers(list => list.filter(item => item.id !== member.id))}>
                               Remove
-                            </button>
+                            </Button>
                           </div>
                         </li>
                       ))}
@@ -612,10 +613,10 @@ export function AdminDepartmentsPage() {
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
             <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-              <button type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={() => setEditing(null)}>Cancel</Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create department' : 'Save changes'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}

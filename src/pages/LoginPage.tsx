@@ -5,6 +5,7 @@ import { useLogo } from "../hooks/useLogo";
 import { useDb } from "../hooks/useDb";
 
 import { inputClass } from "../components/ui";
+import { Button } from '../components/ui/button'
 
 export function LoginPage() {
   const { loginClient } = useAuth();
@@ -80,12 +81,12 @@ export function LoginPage() {
             className={inputClass + " mt-1"}
           />
         </label>
-        <button
+        <Button variant="default"
           type="submit"
           className="w-full rounded-xl bg-brand-600 py-2.5 font-semibold text-white"
         >
           Sign in
-        </button>
+        </Button>
         <p className="mt-4 text-center text-sm text-ink-600">
           Not yet registered?{" "}
           <Link to="/register" className="font-medium text-brand-600">

@@ -8,6 +8,7 @@ import { PasswordInput, generateSecurePassword } from '../components/PasswordInp
 import { ActiveSessionsPanel } from '../components/ActiveSessionsPanel'
 
 import { inputClass } from "../components/ui"
+import { Button } from '../components/ui/button'
 export function ProfilePage() {
   const { user, updateUser } = useAuth()
   const [saved, setSaved] = useState(false)
@@ -162,13 +163,13 @@ export function ProfilePage() {
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">✓</span>
             <span className="font-medium">Profile changes saved successfully.</span>
           </div>
-          <button
+          <Button variant="ghost"
             type="button"
             className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
             onClick={() => setSaved(false)}
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {error ? <div role="alert" className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">{error}</div> : null}
@@ -187,21 +188,21 @@ export function ProfilePage() {
                     onChange={onAvatarChange}
                     className="hidden"
                   />
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     Change picture
-                  </button>
+                  </Button>
                   {avatar ? (
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={resetAvatar}
                       className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-slate-600 dark:hover:bg-rose-950/20"
                     >
                       Reset to default
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
                 <span className="text-[11px] text-ink-400 dark:text-ink-500">Upload a custom image or pick from 12 colors below</span>
@@ -219,7 +220,7 @@ export function ProfilePage() {
                     avatar === c.hex ||
                     (!avatar && c.id === 'emerald')
                   return (
-                    <button
+                    <Button variant="ghost"
                       key={c.id}
                       type="button"
                       title={c.name}
@@ -234,7 +235,7 @@ export function ProfilePage() {
                       }`}
                     >
                       {isSelected ? '✓' : ''}
-                    </button>
+                    </Button>
                   )
                 })}
               </div>
@@ -308,13 +309,13 @@ export function ProfilePage() {
                   {generated ? (
                     <span className="text-xs font-semibold text-emerald-600">✓ Generated & filled</span>
                   ) : null}
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={onGeneratePassword}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:text-brand-300 shadow-sm transition hover:bg-slate-50 dark:hover:bg-slate-700"
                   >
                     <span>⚡</span> Generate Password
-                  </button>
+                  </Button>
                 </div>
               </div>
               <PasswordInput
@@ -340,9 +341,9 @@ export function ProfilePage() {
             </label>
           </div>
         </div>
-        <button type="submit" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
+        <Button variant="default" type="submit" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
           Save
-        </button>
+        </Button>
       </form>
       <ActiveSessionsPanel />
     </div>

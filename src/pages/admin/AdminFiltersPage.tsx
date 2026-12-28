@@ -37,6 +37,7 @@ import {
   type ApiTicketFilter,
   type ApiTicketFilterInput,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type EditorTab = 'rules' | 'actions' | 'notes'
 type StatusFilter = 'all' | 'active' | 'disabled'
@@ -553,13 +554,13 @@ export function AdminFiltersPage() {
               ))}
             </SelectContent>
           </Select>
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={toggleFreeText}
             className="shrink-0 text-xs text-ink-500 underline hover:text-ink-800"
           >
             Text
-          </button>
+          </Button>
         </div>
       )
     }
@@ -584,13 +585,13 @@ export function AdminFiltersPage() {
               ))}
             </SelectContent>
           </Select>
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={toggleFreeText}
             className="shrink-0 text-xs text-ink-500 underline hover:text-ink-800"
           >
             Text
-          </button>
+          </Button>
         </div>
       )
     }
@@ -612,13 +613,13 @@ export function AdminFiltersPage() {
           onChange={(e) => updateRule(rule.localId, { val: e.target.value })}
         />
         {(list?.items.length || (rule.what === 'topicId' && options.topics.length)) && isExactOp && usingFreeText ? (
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={toggleFreeText}
             className="shrink-0 text-xs text-ink-500 underline hover:text-ink-800"
           >
             List
-          </button>
+          </Button>
         ) : null}
       </div>
     )
@@ -895,10 +896,10 @@ export function AdminFiltersPage() {
           title={isNew ? 'Add New Filter' : `Update Filter — ${editing.name}`}
           subtitle="Filters are evaluated in execution order and can target specific ticket creation channels."
           actions={
-            <button type="button" className={btnGhost} onClick={closeEditor}>
+            <Button variant="outline" type="button" className={btnGhost} onClick={closeEditor}>
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               Back to filters
-            </button>
+            </Button>
           }
         />
 
@@ -1018,7 +1019,7 @@ export function AdminFiltersPage() {
 
           {/* Tabs */}
           <div className="flex flex-wrap gap-1 border-b border-line">
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={() => setTab('rules')}
               className={`inline-flex items-center gap-1.5 rounded-t-xl px-4 py-2.5 text-sm font-medium ${
@@ -1029,8 +1030,8 @@ export function AdminFiltersPage() {
             >
               <Filter className="h-4 w-4" />
               Filter Rules ({rulesDraft.length})
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               type="button"
               onClick={() => setTab('actions')}
               className={`inline-flex items-center gap-1.5 rounded-t-xl px-4 py-2.5 text-sm font-medium ${
@@ -1041,8 +1042,8 @@ export function AdminFiltersPage() {
             >
               <Zap className="h-4 w-4" />
               Filter Actions ({actionsDraft.length})
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               type="button"
               onClick={() => setTab('notes')}
               className={`inline-flex items-center gap-1.5 rounded-t-xl px-4 py-2.5 text-sm font-medium ${
@@ -1053,7 +1054,7 @@ export function AdminFiltersPage() {
             >
               <FileText className="h-4 w-4" />
               Internal Notes
-            </button>
+            </Button>
           </div>
 
           {/* Rules Tab */}
@@ -1145,20 +1146,20 @@ export function AdminFiltersPage() {
 
                     {renderRuleValueInput(rule)}
 
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => removeRule(rule.localId)}
                       title="Remove rule"
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center self-end rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600 lg:self-auto"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
 
               <div className="pt-1">
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={addRule}
                   disabled={rulesDraft.length >= MAX_RULES}
@@ -1166,7 +1167,7 @@ export function AdminFiltersPage() {
                 >
                   <Plus className="h-4 w-4" />
                   Add Rule
-                </button>
+                </Button>
                 {rulesDraft.length >= MAX_RULES ? (
                   <span className="ml-3 text-xs text-ink-500">Maximum of {MAX_RULES} rules reached.</span>
                 ) : null}
@@ -1204,7 +1205,7 @@ export function AdminFiltersPage() {
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => moveAction(idx, -1)}
                               disabled={idx === 0}
@@ -1212,8 +1213,8 @@ export function AdminFiltersPage() {
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 hover:bg-surface disabled:opacity-30"
                             >
                               <ArrowUp className="h-4 w-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => moveAction(idx, 1)}
                               disabled={idx === actionsDraft.length - 1}
@@ -1221,15 +1222,15 @@ export function AdminFiltersPage() {
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 hover:bg-surface disabled:opacity-30"
                             >
                               <ArrowDown className="h-4 w-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => removeAction(action.localId)}
                               title="Remove action"
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600"
                             >
                               <Trash2 className="h-4 w-4" />
-                            </button>
+                            </Button>
                           </div>
                         </div>
                         {renderActionEditor(action)}
@@ -1270,7 +1271,7 @@ export function AdminFiltersPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => addAction(newActionType)}
                   disabled={!newActionType}
@@ -1278,7 +1279,7 @@ export function AdminFiltersPage() {
                 >
                   <Plus className="h-4 w-4" />
                   Add Action
-                </button>
+                </Button>
               </div>
             </Card>
           ) : null}
@@ -1306,7 +1307,7 @@ export function AdminFiltersPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               {!isNew ? (
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => void handleDeleteSingle(editing)}
                   title="Delete filter"
@@ -1314,16 +1315,16 @@ export function AdminFiltersPage() {
                   className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={btnGhost} onClick={closeEditor}>
+              <Button variant="outline" type="button" className={btnGhost} onClick={closeEditor}>
                 Cancel
-              </button>
-              <button type="submit" disabled={saving} className={`${btnPrimary} disabled:opacity-50`}>
+              </Button>
+              <Button variant="default" type="submit" disabled={saving} className={`${btnPrimary} disabled:opacity-50`}>
                 {saving ? 'Saving…' : isNew ? 'Add Filter' : 'Save Changes'}
-              </button>
+              </Button>
             </div>
           </div>
         </form>
@@ -1341,10 +1342,10 @@ export function AdminFiltersPage() {
         title="Ticket Filters"
         subtitle="Automate routing, assignments, SLA plans, status, priorities, canned responses, and rejections for incoming tickets."
         actions={
-          <button type="button" className={`${btnPrimary} gap-1.5`} onClick={() => openEditor('new')}>
+          <Button variant="default" type="button" className={`${btnPrimary} gap-1.5`} onClick={() => openEditor('new')}>
             <Plus className="h-4 w-4" />
             Add New Filter
-          </button>
+          </Button>
         }
       />
 
@@ -1414,13 +1415,13 @@ export function AdminFiltersPage() {
               {selected.size} filter{selected.size === 1 ? '' : 's'} selected
             </span>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnGhost} onClick={() => void handleMassAction('enable')}>
+              <Button variant="outline" type="button" className={btnGhost} onClick={() => void handleMassAction('enable')}>
                 Enable
-              </button>
-              <button type="button" className={btnGhost} onClick={() => void handleMassAction('disable')}>
+              </Button>
+              <Button variant="outline" type="button" className={btnGhost} onClick={() => void handleMassAction('disable')}>
                 Disable
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 onClick={() => void handleMassAction('delete')}
                 title="Delete selected filters"
@@ -1428,7 +1429,7 @@ export function AdminFiltersPage() {
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -1451,14 +1452,14 @@ export function AdminFiltersPage() {
                 : 'Try adjusting your search or filter criteria.'}
             </p>
             {filters.length === 0 ? (
-              <button
+              <Button variant="default"
                 type="button"
                 className={`${btnPrimary} mt-4 gap-1.5`}
                 onClick={() => openEditor('new')}
               >
                 <Plus className="h-4 w-4" />
                 Add New Filter
-              </button>
+              </Button>
             ) : null}
           </div>
         </Card>
@@ -1476,13 +1477,13 @@ export function AdminFiltersPage() {
                         checked={selected.has(f.id)}
                         onChange={() => toggleSelect(f.id)}
                       />
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => openEditor(f)}
                         className="text-left hover:text-brand-700 hover:underline"
                       >
                         {f.name}
-                      </button>
+                      </Button>
                     </label>
                     <StatusBadge active={f.isactive} />
                   </div>
@@ -1509,7 +1510,7 @@ export function AdminFiltersPage() {
                   <div className="flex items-center justify-between border-t border-line pt-2 text-xs text-ink-500">
                     <span>Updated {formatDate(f.updated)}</span>
                     <div className="flex items-center gap-1">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => openEditor(f)}
                         title="Edit filter"
@@ -1517,8 +1518,8 @@ export function AdminFiltersPage() {
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => void handleDeleteSingle(f)}
                         title="Delete filter"
@@ -1526,7 +1527,7 @@ export function AdminFiltersPage() {
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </Card>
@@ -1547,40 +1548,40 @@ export function AdminFiltersPage() {
                   />
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">
-                  <button type="button" onClick={() => toggleSort('name')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('name')} className="hover:text-ink-900">
                     Name{sortIndicator('name')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">
-                  <button type="button" onClick={() => toggleSort('status')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('status')} className="hover:text-ink-900">
                     Status{sortIndicator('status')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 text-center font-medium">
-                  <button type="button" onClick={() => toggleSort('execorder')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('execorder')} className="hover:text-ink-900">
                     Order{sortIndicator('execorder')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 text-center font-medium">
-                  <button type="button" onClick={() => toggleSort('rules')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('rules')} className="hover:text-ink-900">
                     Rules{sortIndicator('rules')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">Actions</TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">
-                  <button type="button" onClick={() => toggleSort('target')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('target')} className="hover:text-ink-900">
                     Target{sortIndicator('target')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">
-                  <button type="button" onClick={() => toggleSort('created')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('created')} className="hover:text-ink-900">
                     Date Added{sortIndicator('created')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="px-4 py-3 font-medium">
-                  <button type="button" onClick={() => toggleSort('updated')} className="hover:text-ink-900">
+                  <Button variant="ghost" type="button" onClick={() => toggleSort('updated')} className="hover:text-ink-900">
                     Last Updated{sortIndicator('updated')}
-                  </button>
+                  </Button>
                 </TableCell>
                 <TableCell variant="header" className="w-16 px-4 py-3 text-right font-medium"></TableCell>
               </TableRow>
@@ -1598,13 +1599,13 @@ export function AdminFiltersPage() {
                   </TableCell>
                   <TableCell className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => openEditor(f)}
                         className="font-medium text-brand-700 hover:underline"
                       >
                         {f.name}
-                      </button>
+                      </Button>
                       {f.stopOnMatch ? (
                         <span
                           title="Stops processing further filters on match"
@@ -1663,7 +1664,7 @@ export function AdminFiltersPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.created)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatDate(f.updated)}</TableCell>
                   <TableCell className="px-4 py-3 text-right">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => void handleDeleteSingle(f)}
                       title={`Delete ${f.name}`}
@@ -1671,7 +1672,7 @@ export function AdminFiltersPage() {
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -1683,21 +1684,21 @@ export function AdminFiltersPage() {
                   {visibleFilters.length > 0 ? (
                     <>
                       {' · '}Select:{' '}
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => setSelected(new Set(visibleFilters.map((f) => f.id)))}
                         className="font-medium text-brand-700 hover:underline"
                       >
                         All
-                      </button>{' '}
-                      <button
+                      </Button>{' '}
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => setSelected(new Set())}
                         className="font-medium text-brand-700 hover:underline"
                       >
                         None
-                      </button>{' '}
-                      <button
+                      </Button>{' '}
+                      <Button variant="ghost"
                         type="button"
                         onClick={() =>
                           setSelected((prev) => {
@@ -1712,7 +1713,7 @@ export function AdminFiltersPage() {
                         className="font-medium text-brand-700 hover:underline"
                       >
                         Toggle
-                      </button>
+                      </Button>
                     </>
                   ) : null}
                 </TableCell>

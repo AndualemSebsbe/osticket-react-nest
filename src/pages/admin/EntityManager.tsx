@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useDialogs } from '../../context/DialogContext'
 import { newId, removeRecord, upsertRecord } from '../../lib/store'
 import type { Database } from '../../types'
+import { Button } from '../../components/ui/button'
 
 type FieldType = 'text' | 'textarea' | 'select' | 'number' | 'checkbox' | 'email'
 
@@ -117,9 +118,9 @@ export function EntityManager<K extends keyof Database>({
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${inputClass} sm:max-w-xs`} />
-            <button type="button" className={btnPrimary} onClick={() => setEditing('new')}>
+            <Button variant="default" type="button" className={btnPrimary} onClick={() => setEditing('new')}>
               Add new
-            </button>
+            </Button>
           </div>
         }
       />
@@ -174,12 +175,12 @@ export function EntityManager<K extends keyof Database>({
                 </Field>
               ))}
               <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-                <button type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>
+                <Button variant="outline" type="button" className={btnGhost} disabled={saving} onClick={() => setEditing(null)}>
                   Cancel
-                </button>
-                <button type="submit" className={btnPrimary} disabled={saving}>
+                </Button>
+                <Button variant="default" type="submit" className={btnPrimary} disabled={saving}>
                   {saving ? 'Saving…' : 'Save'}
-                </button>
+                </Button>
               </div>
             </form>
           </>
@@ -203,7 +204,7 @@ export function EntityManager<K extends keyof Database>({
             label: 'Actions',
             render: (row: Record<string, unknown>) => (
               <div className="flex flex-wrap items-center gap-1">
-                <button
+                <Button variant="ghost"
                   type="button"
                   title="Edit record"
                   aria-label="Edit record"
@@ -211,8 +212,8 @@ export function EntityManager<K extends keyof Database>({
                   onClick={() => setEditing(String(row.id))}
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   title="Delete record"
                   aria-label="Delete record"
@@ -220,7 +221,7 @@ export function EntityManager<K extends keyof Database>({
                   onClick={() => void deleteRow(String(row.id))}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             ),
           },
@@ -238,7 +239,7 @@ export function EntityManager<K extends keyof Database>({
               </p>
             ))}
             <div className="mt-3 flex flex-wrap items-center gap-1">
-              <button
+              <Button variant="ghost"
                 type="button"
                 title="Edit record"
                 aria-label="Edit record"
@@ -246,8 +247,8 @@ export function EntityManager<K extends keyof Database>({
                 onClick={() => setEditing(String(row.id))}
               >
                 <Pencil className="h-4 w-4" />
-              </button>
-              <button
+              </Button>
+              <Button variant="ghost"
                 type="button"
                 title="Delete record"
                 aria-label="Delete record"
@@ -255,7 +256,7 @@ export function EntityManager<K extends keyof Database>({
                 onClick={() => void deleteRow(String(row.id))}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             </div>
           </Card>
         )}

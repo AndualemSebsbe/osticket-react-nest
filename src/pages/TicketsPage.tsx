@@ -8,6 +8,7 @@ import { getDb, subscribe, ticketsForUser } from "../lib/store";
 import type { TicketStatus } from "../types";
 
 import { inputClass } from "../components/ui"
+import { Button } from '../components/ui/button'
 export function TicketsPage() {
   const { user } = useAuth();
   const [, setTick] = useState(0);
@@ -85,7 +86,7 @@ export function TicketsPage() {
         />
         <div className="flex gap-2 overflow-x-auto">
           {(["open", "pending", "closed", "all"] as const).map((s) => (
-            <button
+            <Button variant="ghost"
               key={s}
               type="button"
               onClick={() => {
@@ -98,7 +99,7 @@ export function TicketsPage() {
             >
               {s}
               {s !== "all" ? ` (${counts[s]})` : ""}
-            </button>
+            </Button>
           ))}
         </div>
       </div>

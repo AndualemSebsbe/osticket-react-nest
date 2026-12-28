@@ -9,6 +9,7 @@ import { useDialogs } from '../context/DialogContext'
 import { formatDate } from '../lib/format'
 import { printTicket } from '../lib/printTicket'
 import { addReply, canAccessTicket, getDb, getTicket, messagesFor, reopenTicket, subscribe } from '../lib/store'
+import { Button } from '../components/ui/button'
 
 export function TicketViewPage() {
   const { id } = useParams()
@@ -87,9 +88,9 @@ export function TicketViewPage() {
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={btnGhost} onClick={() => printTicket(ticket!, thread, db)}>
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => printTicket(ticket!, thread, db)}>
             Print
-          </button>
+          </Button>
           {canEdit ? (
             <Link
               to={`/tickets/${ticket.id}/edit`}
@@ -101,9 +102,9 @@ export function TicketViewPage() {
             </Link>
           ) : null}
           {canReopen ? (
-            <button type="button" className={btnGhost} onClick={onReopen}>
+            <Button variant="outline" type="button" className={btnGhost} onClick={onReopen}>
               Reopen ticket
-            </button>
+            </Button>
           ) : null}
         </div>
         {orgPeer ? <p className="mt-2 text-sm text-ink-600">Organization ticket — visible because you share an org with {owner?.name}.</p> : null}
@@ -147,9 +148,9 @@ export function TicketViewPage() {
             Attachments
             <input name="files" type="file" multiple className="mt-1 block w-full text-sm" />
           </label>
-          <button type="submit" className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
+          <Button variant="default" type="submit" className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
             Send reply
-          </button>
+          </Button>
           {ticket.status === 'closed' && db.settings.allowClientReopen ? (
             <p className="mt-2 text-xs text-ink-500">Replying will reopen this ticket.</p>
           ) : null}
