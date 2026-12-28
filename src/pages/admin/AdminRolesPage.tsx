@@ -5,6 +5,7 @@ import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../..
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 import { formatDate } from '../../lib/format'
 import { accountSessionToken } from '../../lib/store'
 import {
@@ -45,13 +46,12 @@ function selectedGroupCount(group: ApiRolePermissionGroup, selected: string[]) {
 }
 
 export function AdminRolesPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [roles, setRoles] = useState<ApiRole[]>([])
   const [permissionGroups, setPermissionGroups] = useState<ApiRolePermissionGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   const [editing, setEditing] = useState<ApiRole | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('definition')
@@ -99,7 +99,6 @@ export function AdminRolesPage() {
     setEditing(role)
     setTab('definition')
     setError('')
-    setSuccess('')
     if (role === 'new') {
       setName('')
       setNotes('')
@@ -138,35 +137,43 @@ export function AdminRolesPage() {
     if (!editing) return
 
     const trimmedName = name.trim()
-    if (!trimmedName) {
-      setError('Role name is required.')
-      setTab('definition')
-      return
-    }
-    if (!selectedPermissions.length) {
-      setError('Select at least one permission for the role.')
-      setTab('permissions')
+    const missingFields = findMissingFields([
+      { label: 'Role Name (Definition)', value: trimmedName },
+      { label: 'Permissions (at least one)', value: selectedPermissions },
+    ])
+    if (missingFields.length > 0) {
+      setError(`Please complete the following mandatory fields: ${missingFields.join(', ')}.`)
+      setTab(!trimmedName ? 'definition' : 'permissions')
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving the role:',
+        missingFields,
+      })
       return
     }
 
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       if (!token) throw new Error('Administrator session expired. Sign in again.')
       const payload = { name: trimmedName, notes, enabled, permissions: selectedPermissions }
-      if (editing === 'new') {
+      const isNew = editing === 'new'
+      if (isNew) {
         await createApiRole(payload, token)
-        setSuccess(`Role “${trimmedName}” created.`)
       } else {
         await updateApiRole(editing.id, payload, token)
-        setSuccess(`Role “${trimmedName}” updated.`)
       }
       await reload()
       setEditing(null)
       setTab('definition')
+      void showSuccess({
+        title: isNew ? 'Role Created' : 'Role Saved',
+        description: `Role “${trimmedName}” has been ${isNew ? 'created' : 'saved'} successfully.`,
+      })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not save the role.')
+      const msg = reason instanceof Error ? reason.message : 'Could not save the role.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Role', description: msg })
     } finally {
       setSaving(false)
     }
@@ -184,10 +191,12 @@ export function AdminRolesPage() {
     }))) return
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       await deleteApiRole(role.id, token)
-      setSuccess(`Role “${role.name}” deleted.`)
+      void showSuccess({
+        title: 'Role Deleted',
+        description: `Role “${role.name}” has been deleted.`,
+      })
       setSelectedIds(current => current.filter(id => id !== role.id))
       if (editing !== 'new' && editing?.id === role.id) setEditing(null)
       await reload()
@@ -215,15 +224,20 @@ export function AdminRolesPage() {
 
     setSaving(true)
     setError('')
-    setSuccess('')
     try {
       const result = await massApiRoleAction(action, selectedIds, token)
       if (action === 'delete') {
         const skipped = result.skipped || 0
-        setSuccess(`Deleted ${result.deleted || 0} ${result.deleted === 1 ? 'role' : 'roles'}.${skipped ? ` ${skipped} could not be deleted because ${skipped === 1 ? 'it is' : 'they are'} assigned to agents.` : ''}`)
+        void showSuccess({
+          title: 'Roles Deleted',
+          description: `Deleted ${result.deleted || 0} ${result.deleted === 1 ? 'role' : 'roles'}.${skipped ? ` ${skipped} could not be deleted because ${skipped === 1 ? 'it is' : 'they are'} assigned to agents.` : ''}`,
+        })
         if (editing !== 'new' && editing && selectedIds.includes(editing.id)) setEditing(null)
       } else {
-        setSuccess(`${action === 'enable' ? 'Enabled' : 'Disabled'} ${result.updated || 0} ${result.updated === 1 ? 'role' : 'roles'}.`)
+        void showSuccess({
+          title: 'Roles Updated',
+          description: `${action === 'enable' ? 'Enabled' : 'Disabled'} ${result.updated || 0} ${result.updated === 1 ? 'role' : 'roles'}.`,
+        })
       }
       setSelectedIds([])
       await reload()
@@ -278,7 +292,6 @@ export function AdminRolesPage() {
         actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add role</Button>}
       />
 
-      {success ? <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</p> : null}
       {error && !editing ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
       <FormModal
@@ -309,7 +322,7 @@ export function AdminRolesPage() {
         }
       >
         {editing ? (
-          <form onSubmit={event => void submit(event)}>
+          <form onSubmit={event => void submit(event)} noValidate>
             <div className={tab === 'definition' ? 'space-y-5' : 'hidden'}>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name">

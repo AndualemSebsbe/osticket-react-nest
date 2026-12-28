@@ -15,6 +15,7 @@ import { ActiveSessionsPanel } from '../../components/ActiveSessionsPanel'
 import { useAuth } from '../../context/AuthContext'
 import { isAdminRole } from '../../lib/roles'
 import { useDialogs } from '../../context/DialogContext'
+import { findMissingFields } from '../../lib/validation'
 import {
   closeApiTask,
   createApiCannedResponse,
@@ -1442,8 +1443,7 @@ export function StaffCannedPage() {
 
 export function StaffProfilePage() {
   const { user, updateUser } = useAuth()
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
+  const { success, error: showError } = useDialogs()
   const [avatar, setAvatar] = useState(user?.avatar || '')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -1466,15 +1466,13 @@ export function StaffProfilePage() {
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be under 2MB')
+      void showError({ title: 'Image Too Large', description: 'Image must be under 2MB.' })
       return
     }
     const reader = new FileReader()
     reader.onload = () => {
       const dataUrl = String(reader.result || '')
       setAvatar(dataUrl)
-      setError('')
-      setSaved(false)
       updateUser?.({ avatar: dataUrl })
       updateProfile(staffUser.id, { avatar: dataUrl })
     }
@@ -1490,8 +1488,6 @@ export function StaffProfilePage() {
   function selectAvatarColor(hex: string) {
     const colorAvatar = 'color:' + hex
     setAvatar(colorAvatar)
-    setError('')
-    setSaved(false)
     updateUser?.({ avatar: colorAvatar })
     updateProfile(staffUser.id, { avatar: colorAvatar })
   }
@@ -1500,12 +1496,24 @@ export function StaffProfilePage() {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const name = String(form.get('name') || '').trim()
+    const missingFields = findMissingFields([{ label: 'Name', value: name }])
+    if (missingFields.length > 0) {
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving your profile:',
+        missingFields,
+      })
+      return
+    }
+
     const phone = String(form.get('phone') || '').trim().replace(/\D/g, '')
     const title = String(form.get('title') || '').trim()
 
     if (phone && !/^0[79]\d{8}$/.test(phone)) {
-      setError('Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).')
-      setSaved(false)
+      void showError({
+        title: 'Invalid Phone Number',
+        description: 'Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).',
+      })
       return
     }
     const currentPwd = String(form.get('currentPassword') || '').trim()
@@ -1513,24 +1521,30 @@ export function StaffProfilePage() {
     const confirmPwd = String(form.get('confirmPassword') || '').trim()
 
     if (currentPwd || nextPwd || confirmPwd) {
-      if (!currentPwd) {
-        setError('Please enter your current password.')
-        setSaved(false)
+      const missingPasswordFields = findMissingFields([
+        { label: 'Current Password', value: currentPwd },
+        { label: 'New Password', value: nextPwd },
+        { label: 'Confirm New Password', value: confirmPwd },
+      ])
+      if (missingPasswordFields.length > 0) {
+        void showError({
+          title: 'Missing Mandatory Fields',
+          description: 'To update your password, please complete the following fields:',
+          missingFields: missingPasswordFields,
+        })
         return
       }
-      if (!nextPwd || nextPwd.length < 8) {
-        setError('New password must be at least 8 characters long.')
-        setSaved(false)
+      if (nextPwd.length < 8) {
+        void showError({ title: 'Invalid Password', description: 'New password must be at least 8 characters long.' })
         return
       }
       if (nextPwd !== confirmPwd) {
-        setError('New password and confirmation password do not match.')
-        setSaved(false)
+        void showError({ title: 'Password Mismatch', description: 'New password and confirmation password do not match.' })
         return
       }
     }
 
-    const patch = { name: name || staffUser.name, phone, title, avatar: avatar || '' }
+    const patch = { name, phone, title, avatar: avatar || '' }
     updateUser?.(patch)
     updateProfile(staffUser.id, patch, staffUser.email)
 
@@ -1540,7 +1554,7 @@ export function StaffProfilePage() {
         await updateApiProfile(
           token,
           {
-            name: name || staffUser.name,
+            name,
             phone,
             org: staffUser.org || '',
             title,
@@ -1558,43 +1572,23 @@ export function StaffProfilePage() {
           setNewPassword('')
           setConfirmPassword('')
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not update password.')
-          setSaved(false)
+          const msg = err instanceof Error ? err.message : 'Could not update password.'
+          void showError({ title: 'Unable to Update Password', description: msg })
           return
         }
       }
     }
-    setError('')
-    setSaved(true)
+    void success({
+      title: 'Profile Changes Saved',
+      description: 'Your profile changes have been saved successfully.',
+    })
   }
 
   return (
     <div>
       <PageHeader title="My profile" subtitle="Your agent account, saved to the help desk database." />
-      {saved ? (
-        <div className="mb-4 max-w-xl rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 shadow-sm flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-              ✓
-            </span>
-            <span className="font-medium">Profile changes saved successfully.</span>
-          </div>
-          <Button variant="ghost"
-            type="button"
-            className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
-            onClick={() => setSaved(false)}
-          >
-            Dismiss
-          </Button>
-        </div>
-      ) : null}
-      {error ? (
-        <div role="alert" className="mb-4 max-w-xl rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-          {error}
-        </div>
-      ) : null}
       <Card className="max-w-xl">
-        <form onSubmit={onSave} className="grid gap-4">
+        <form onSubmit={onSave} noValidate className="grid gap-4">
           <div>
             <span className="block mb-1 text-sm font-medium text-ink-800">Profile Picture & Avatar Color</span>
             <div className="flex flex-col gap-3 py-1">
@@ -1742,11 +1736,10 @@ export function StaffUserPage() {
   const { id } = useParams()
   const db = useDb()
   const { user: currentUser } = useAuth()
-  const { alert } = useDialogs()
+  const { success, error: showError } = useDialogs()
   const canViewOrgs = currentUser?.role === 'superadmin'
   const [organizations, setOrganizations] = useState<ApiOrganization[]>([])
   const [organizationError, setOrganizationError] = useState('')
-  const [saved, setSaved] = useState(false)
   const [tab, setTab] = useState<'tickets' | 'notes'>('tickets')
   const [details, setDetails] = useState<any>(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
@@ -1814,14 +1807,32 @@ export function StaffUserPage() {
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const missingFields = findMissingFields([{ label: 'Name', value: name }])
+    if (missingFields.length > 0) {
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving user information:',
+        missingFields,
+      })
+      return
+    }
     const token = accountSessionToken()
     if (!token) return
     try {
       const orgIdRaw = String(form.get('orgId') || '')
-      const result = await saveApiDirectoryUser({ id, name: String(form.get('name')), email: String(form.get('email')), phone: String(form.get('phone')), org: String(form.get('org')), orgId: orgIdRaw === '__none__' ? '' : orgIdRaw }, token)
+      const result = await saveApiDirectoryUser({ id, name, email: String(form.get('email')), phone: String(form.get('phone')), org: String(form.get('org')), orgId: orgIdRaw === '__none__' ? '' : orgIdRaw }, token)
       upsertUser({ ...(result.user as any), password: '', active: true, role: 'client' })
-      setSaved(true)
-    } catch (err) { await alert(err instanceof Error ? err.message : 'Could not save user.') }
+      void success({
+        title: 'User Information Saved',
+        description: 'The user profile information has been saved successfully.',
+      })
+    } catch (err) {
+      void showError({
+        title: 'Unable to Save User Information',
+        description: err instanceof Error ? err.message : 'Could not save user.',
+      })
+    }
   }
 
   return (
@@ -1879,7 +1890,7 @@ export function StaffUserPage() {
         </Card>
         <Card>
           <h2 className="font-semibold">User Information</h2>
-          <form onSubmit={onSave} className="mt-3 grid gap-3 text-sm">
+          <form onSubmit={onSave} noValidate className="mt-3 grid gap-3 text-sm">
             <Field label="Name">
               <input name="name" defaultValue={person?.name || ''} required className={inputClass} />
             </Field>
@@ -1918,7 +1929,6 @@ export function StaffUserPage() {
               <div>Status: {details?.user?.status || person?.status || (person?.account__id ? 'Registered' : 'Guest')}</div>
             </div>
             <Button variant="default" className={btnPrimary}>Save</Button>
-            {saved ? <p className="text-emerald-700">Saved.</p> : null}
             {canViewOrgs && org ? (
               <p>
                 Linked org:{' '}
@@ -1937,8 +1947,7 @@ export function StaffUserPage() {
 export function StaffOrgPage() {
   const { id } = useParams()
   const db = useDb()
-  const { alert } = useDialogs()
-  const [saved, setSaved] = useState(false)
+  const { success, error: showError } = useDialogs()
   const org = db.organizations.find((o) => o.id === id)
   if (!org) {
     return (
@@ -1955,14 +1964,32 @@ export function StaffOrgPage() {
   async function onSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const missingFields = findMissingFields([{ label: 'Name', value: name }])
+    if (missingFields.length > 0) {
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving the organization:',
+        missingFields,
+      })
+      return
+    }
     const token = accountSessionToken()
     if (!token) return
     try {
-      const result = await saveApiOrganization({ id: org!.id, name: String(form.get('name')), domain: String(form.get('domain')), phone: String(form.get('phone')), address: String(form.get('address')), website: String(form.get('website')), notes: String(form.get('notes')), status: 1 }, token)
+      const result = await saveApiOrganization({ id: org!.id, name, domain: String(form.get('domain')), phone: String(form.get('phone')), address: String(form.get('address')), website: String(form.get('website')), notes: String(form.get('notes')), status: 1 }, token)
       const updated = result.organization
       upsertRecord('organizations', { id: updated.id, name: updated.name, address: updated.address, domain: updated.domain, phone: updated.phone, website: updated.website, notes: updated.notes })
-      setSaved(true)
-    } catch (err) { await alert(err instanceof Error ? err.message : 'Could not save organization.') }
+      void success({
+        title: 'Organization Saved',
+        description: 'The organization details have been saved successfully.',
+      })
+    } catch (err) {
+      void showError({
+        title: 'Unable to Save Organization',
+        description: err instanceof Error ? err.message : 'Could not save organization.',
+      })
+    }
   }
 
   return (
@@ -1999,7 +2026,7 @@ export function StaffOrgPage() {
         </Card>
         <Card>
           <h2 className="font-semibold">Edit organization</h2>
-          <form onSubmit={onSave} className="mt-3 grid gap-3 text-sm">
+          <form onSubmit={onSave} noValidate className="mt-3 grid gap-3 text-sm">
             <Field label="Name">
               <input name="name" defaultValue={org.name} required className={inputClass} />
             </Field>
@@ -2019,7 +2046,6 @@ export function StaffOrgPage() {
               <textarea name="notes" rows={3} defaultValue={org.notes} className={inputClass} />
             </Field>
             <Button variant="default" className={btnPrimary}>Save</Button>
-            {saved ? <p className="text-emerald-700">Saved.</p> : null}
           </form>
         </Card>
       </div>

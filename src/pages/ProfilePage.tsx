@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { useDialogs } from '../context/DialogContext'
 import { listApiBranches, updateApiAccountPassword, updateApiProfile } from '../lib/api'
+import { findMissingFields } from '../lib/validation'
 import { clientSessionToken, updateProfile } from '../lib/store'
 import { EmptyState } from '../components/TicketThread'
 import { UserAvatar, AVATAR_COLORS } from '../components/UserAvatar'
@@ -11,8 +13,7 @@ import { inputClass } from "../components/ui"
 import { Button } from '../components/ui/button'
 export function ProfilePage() {
   const { user, updateUser } = useAuth()
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
+  const { success, error: showError } = useDialogs()
   const [avatar, setAvatar] = useState(user?.avatar || '')
   const [branchName, setBranchName] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -54,15 +55,13 @@ export function ProfilePage() {
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be under 2MB')
+      void showError({ title: 'Image Too Large', description: 'Image must be under 2MB.' })
       return
     }
     const reader = new FileReader()
     reader.onload = () => {
       const dataUrl = String(reader.result || '')
       setAvatar(dataUrl)
-      setError('')
-      setSaved(false)
       updateUser?.({ avatar: dataUrl })
       if (user) updateProfile(user.id, { avatar: dataUrl })
     }
@@ -78,8 +77,6 @@ export function ProfilePage() {
   function selectAvatarColor(hex: string) {
     const colorAvatar = 'color:' + hex
     setAvatar(colorAvatar)
-    setError('')
-    setSaved(false)
     updateUser?.({ avatar: colorAvatar })
     if (user) updateProfile(user.id, { avatar: colorAvatar })
   }
@@ -87,32 +84,51 @@ export function ProfilePage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const missingFields = findMissingFields([{ label: 'Name', value: name }])
+    if (missingFields.length > 0) {
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Please complete the following mandatory fields before saving your profile:',
+        missingFields,
+      })
+      return
+    }
+
     const currentPassword = String(form.get('currentPassword') || '').trim()
     const newPassword = String(form.get('newPassword') || '').trim()
     const confirmPassword = String(form.get('confirmPassword') || '').trim()
 
     if (currentPassword || newPassword || confirmPassword) {
-      if (!currentPassword) {
-        setError('Please enter your current password.')
-        setSaved(false)
+      const missingPasswordFields = findMissingFields([
+        { label: 'Current Password', value: currentPassword },
+        { label: 'New Password', value: newPassword },
+        { label: 'Confirm New Password', value: confirmPassword },
+      ])
+      if (missingPasswordFields.length > 0) {
+        void showError({
+          title: 'Missing Mandatory Fields',
+          description: 'To update your password, please complete the following fields:',
+          missingFields: missingPasswordFields,
+        })
         return
       }
-      if (!newPassword || newPassword.length < 8) {
-        setError('New password must be at least 8 characters long.')
-        setSaved(false)
+      if (newPassword.length < 8) {
+        void showError({ title: 'Invalid Password', description: 'New password must be at least 8 characters long.' })
         return
       }
       if (newPassword !== confirmPassword) {
-        setError('New password and confirmation password do not match.')
-        setSaved(false)
+        void showError({ title: 'Password Mismatch', description: 'New password and confirmation password do not match.' })
         return
       }
     }
 
     const phone = String(form.get('phone') || '').trim().replace(/\D/g, '')
     if (phone && !/^0[79]\d{8}$/.test(phone)) {
-      setError('Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).')
-      setSaved(false)
+      void showError({
+        title: 'Invalid Phone Number',
+        description: 'Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).',
+      })
       return
     }
 
@@ -120,7 +136,7 @@ export function ProfilePage() {
     if (apiSession) {
       try {
         await updateApiProfile(apiSession, {
-          name: String(form.get('name')),
+          name,
           phone,
           org: String(form.get('org')),
           avatar: avatar || '',
@@ -135,45 +151,31 @@ export function ProfilePage() {
           setNewPassword('')
           setConfirmPassword('')
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not update password.')
-          setSaved(false)
+          const msg = err instanceof Error ? err.message : 'Could not update password.'
+          void showError({ title: 'Unable to Update Password', description: msg })
           return
         }
       }
     }
 
     const patch = {
-      name: String(form.get('name')),
+      name,
       phone,
       org: String(form.get('org')),
       avatar: avatar || '',
     }
     updateUser?.(patch)
     updateProfile(user!.id, patch)
-    setError('')
-    setSaved(true)
+    void success({
+      title: 'Profile Changes Saved',
+      description: 'Your profile changes have been saved successfully.',
+    })
   }
 
   return (
     <div className="mx-auto max-w-lg">
       <h1 className="text-2xl font-semibold">Profile</h1>
-      {saved ? (
-        <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 shadow-sm flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">✓</span>
-            <span className="font-medium">Profile changes saved successfully.</span>
-          </div>
-          <Button variant="ghost"
-            type="button"
-            className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
-            onClick={() => setSaved(false)}
-          >
-            Dismiss
-          </Button>
-        </div>
-      ) : null}
-      {error ? <div role="alert" className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900">{error}</div> : null}
-      <form onSubmit={onSubmit} className="mt-6 space-y-4 rounded-2xl border-4 border-slate-200 dark:border-slate-600 p-5">
+      <form onSubmit={onSubmit} noValidate className="mt-6 space-y-4 rounded-2xl border-4 border-slate-200 dark:border-slate-600 p-5">
         <div className="block text-sm font-medium">
           <span className="text-ink-700 dark:text-ink-300">Profile Picture & Avatar Color</span>
           <div className="mt-2 flex flex-col gap-3">
