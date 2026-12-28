@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { listApiDirectoryUsers, type ApiDirectoryUser } from '../lib/api'
 import { accountSessionToken } from '../lib/store'
-import { btnGhost, btnPrimary, inputClass } from './ui'
+import { inputClass } from './ui'
+import { Button } from './ui/button'
 
 export interface CollaboratorEntry { userId?: string; name: string; email: string; active: boolean }
 
@@ -87,13 +88,13 @@ export function CollaboratorModal({ open, value, onClose, onSave }: {
       <section role="dialog" aria-modal="true" aria-labelledby="collaborator-modal-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-surface p-5 shadow-2xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-4">
           <div><h2 id="collaborator-modal-title" className="text-lg font-semibold">Manage collaborators</h2><p className="mt-1 text-sm text-ink-500">Enable participants to receive replies, or remove them from this ticket.</p></div>
-          <button type="button" className={btnGhost} onClick={onClose} aria-label="Close">×</button>
+          <Button type="button" variant="outline" onClick={onClose} aria-label="Close">×</Button>
         </div>
         <ul className="mt-4 divide-y divide-line rounded-xl border border-line">
           {entries.map((entry) => <li key={entry.email} className="flex items-center gap-3 p-3">
             <input type="checkbox" checked={entry.active} aria-label={`Enable ${entry.email}`} onChange={(event) => setEntries((current) => current.map((item) => item.email === entry.email ? { ...item, active: event.target.checked } : item))} />
             <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{entry.name}</span><span className="block truncate text-xs text-ink-500">{entry.email}</span></span>
-            <button type="button" className="text-sm text-rose-600" onClick={() => setEntries((current) => current.filter((item) => item.email !== entry.email))}>Remove</button>
+            <Button type="button" variant="link" className="h-auto p-0 text-sm text-rose-600" onClick={() => setEntries((current) => current.filter((item) => item.email !== entry.email))}>Remove</Button>
           </li>)}
           {!entries.length ? <li className="p-4 text-sm text-ink-500">No collaborators yet.</li> : null}
         </ul>
@@ -127,10 +128,10 @@ export function CollaboratorModal({ open, value, onClose, onSave }: {
               <ul id="collaborator-user-options" role="listbox" className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-lg">
                 {availablePeople.map((person) => (
                   <li key={person.id} role="option" aria-selected={selected === person.id}>
-                    <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-paper" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelected(person.id); setSearch(`${person.name} (${person.email})`); setComboOpen(false) }}>
+                    <Button type="button" variant="ghost" className="h-auto w-full justify-start px-3 py-2 text-left text-sm hover:bg-paper" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelected(person.id); setSearch(`${person.name} (${person.email})`); setComboOpen(false) }}>
                       <span className="block font-medium">{person.name}</span>
                       <span className="block text-xs text-ink-500">{person.email}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
                 {!availablePeople.length ? <li className="px-3 py-2 text-sm text-ink-500">No matching users found.</li> : null}
@@ -138,15 +139,15 @@ export function CollaboratorModal({ open, value, onClose, onSave }: {
             ) : null}
             {peopleError ? <p className="text-sm text-rose-700">{peopleError}</p> : null}
           </div>
-          <button type="button" className={btnGhost} disabled={!selected} onClick={() => { const person = people.find((item) => item.id === selected); if (person) add(person.name, person.email, person.id) }}>Add user</button>
+          <Button type="button" variant="outline" disabled={!selected} onClick={() => { const person = people.find((item) => item.id === selected); if (person) add(person.name, person.email, person.id) }}>Add user</Button>
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="Name (optional)" />
           <input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email address" />
-          <button type="button" className={btnGhost} onClick={() => add(name, email)}>Add email</button>
+          <Button type="button" variant="outline" onClick={() => add(name, email)}>Add email</Button>
         </div>
         {saveError ? <p role="alert" className="mt-3 text-sm text-rose-700">{saveError}</p> : null}
-        <div className="mt-5 flex justify-end gap-2"><button type="button" className={btnGhost} disabled={saving} onClick={onClose}>Cancel</button><button type="button" className={btnPrimary} disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save collaborators'}</button></div>
+        <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button><Button type="button" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save collaborators'}</Button></div>
       </section>
     </div>
   )

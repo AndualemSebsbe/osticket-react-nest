@@ -3,6 +3,7 @@ import { Card } from '../../components/ui'
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from '../../components/ui/table'
 import { getApiSystemInformation, type ApiSystemInformation } from '../../lib/api'
 import { formatDate } from '../../lib/format'
+import { Button } from '../../components/ui/button'
 
 const DOCS_URL = 'https://docs.osticket.com/en/latest/Admin/Dashboard/Information.html'
 
@@ -171,7 +172,7 @@ export function AdminInformationPage() {
             </p>
           </div>
 
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => setRefreshKey((key) => key + 1)}
             disabled={loading}
@@ -182,7 +183,7 @@ export function AdminInformationPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             <span>Refresh</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -194,13 +195,13 @@ export function AdminInformationPage() {
             </svg>
             <span>{error}</span>
           </div>
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => setRefreshKey((key) => key + 1)}
             className="rounded-lg border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-zinc-900 dark:text-rose-200"
           >
             Try again
-          </button>
+          </Button>
         </div>
       ) : null}
 

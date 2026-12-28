@@ -11,6 +11,7 @@ import {
   type DashboardOverview,
 } from '../../lib/api'
 import { isAdminRole } from '../../lib/roles'
+import { Button } from '../../components/ui/button'
 
 type TabGroup = 'dept' | 'topic' | 'staff'
 
@@ -77,7 +78,7 @@ function HelpIcon({ tipKey }: { tipKey: keyof typeof HELP_TIPS }) {
 
   return (
     <span className="relative ml-1 inline-block align-middle">
-      <button
+      <Button variant="ghost"
         type="button"
         aria-label={`Help on ${tip.title}`}
         onClick={() => setOpen(!open)}
@@ -86,7 +87,7 @@ function HelpIcon({ tipKey }: { tipKey: keyof typeof HELP_TIPS }) {
         className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold text-slate-700 transition-colors hover:bg-brand-600 hover:text-white"
       >
         ?
-      </button>
+      </Button>
       {open && (
         <span
           role="tooltip"
@@ -433,17 +434,17 @@ export function StaffDashboardPage() {
               </Select>
             </label>
 
-            <button
+            <Button variant="default"
               type="submit"
               disabled={refreshing}
               className={`${btnPrimary} min-h-10 px-5 text-xs font-semibold uppercase tracking-wide`}
             >
               {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
+            </Button>
           </form>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={() => applyQuickPreset('today')}
               className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
@@ -451,8 +452,8 @@ export function StaffDashboardPage() {
               }`}
             >
               Today
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               type="button"
               onClick={() => applyQuickPreset('week')}
               className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
@@ -460,8 +461,8 @@ export function StaffDashboardPage() {
               }`}
             >
               One Week
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               type="button"
               onClick={() => applyQuickPreset('month')}
               className={`min-h-9 rounded-xl px-3 text-xs font-semibold transition ${
@@ -469,7 +470,7 @@ export function StaffDashboardPage() {
               }`}
             >
               One Month
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -537,7 +538,7 @@ export function StaffDashboardPage() {
               ].map((tab) => {
                 const active = activeTab === tab.id
                 return (
-                  <button
+                  <Button variant="ghost"
                     key={tab.id}
                     type="button"
                     role="tab"
@@ -550,7 +551,7 @@ export function StaffDashboardPage() {
                     }`}
                   >
                     {tab.label}
-                  </button>
+                  </Button>
                 )
               })}
             </div>
@@ -716,7 +717,7 @@ export function StaffDashboardPage() {
 
           {/* Export Button */}
           <div className="flex items-center justify-between pt-1">
-            <button
+            <Button variant="outline"
               type="button"
               onClick={handleExport}
               disabled={exporting}
@@ -731,7 +732,7 @@ export function StaffDashboardPage() {
                 />
               </svg>
               {exporting ? 'Exporting CSV…' : 'Export'}
-            </button>
+            </Button>
             <span className="text-xs text-ink-400">
               {isAgent
                 ? 'Download CSV report of your statistics'

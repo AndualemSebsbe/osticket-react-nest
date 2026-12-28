@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { btnPrimary, Card, Field, inputClass, PageHeader } from '../components/ui'
 import { completePasswordReset, requestPasswordReset } from '../lib/api'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { Button } from '../components/ui/button'
 
 export function ForgotPasswordPage({ staff = false }: { staff?: boolean }) {
   const [error, setError] = useState('')
@@ -46,7 +47,7 @@ export function ForgotPasswordPage({ staff = false }: { staff?: boolean }) {
               <Field label="Email reset code"><input name="token" required autoComplete="one-time-code" className={inputClass} /></Field>
               <Field label="New password"><input name="password" type="password" required minLength={8} autoComplete="new-password" className={inputClass} /></Field>
             </>}
-            <button className={btnPrimary}>{requested ? 'Set new password' : 'Send reset code'}</button>
+            <Button variant="default" className={btnPrimary}>{requested ? 'Set new password' : 'Send reset code'}</Button>
           </form>
           <p className="mt-4 text-sm text-ink-600">
             <Link to={staff ? '/scp/login' : '/login'} className="text-brand-600">

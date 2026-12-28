@@ -24,6 +24,7 @@ import { formatDate, relativeTime } from '../../lib/format'
 import { isAdminRole } from '../../lib/roles'
 import { bulkTickets } from '../../lib/store'
 import type { Priority, TicketStatus } from '../../types'
+import { Button } from '../../components/ui/button'
 
 type QueueTab = { id: string; title: string; sort: number }
 
@@ -383,14 +384,14 @@ export function StaffQueuePage() {
             <Info className="h-5 w-5 shrink-0" />
           )}
           <p className="min-w-0 break-words">{toast.message}</p>
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => dismissToast(toast.id)}
             className="ml-auto shrink-0 rounded-md p-1 opacity-60 hover:opacity-100"
             aria-label="Dismiss"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ))}
 
@@ -402,14 +403,14 @@ export function StaffQueuePage() {
             <Link to="/scp/tickets/new" className={btnPrimary}>
               <Ticket className="mr-2 h-4 w-4" /> Open ticket
             </Link>
-            <button
+            <Button variant="outline"
               type="button"
               className={btnGhost}
               onClick={exportCsv}
               disabled={!result || result.tickets.length === 0 || exporting}
             >
               {exporting ? 'Exporting…' : 'Export CSV'}
-            </button>
+            </Button>
             {isAdminRole(user?.role) ? <Link to="/scp/admin/queues" className={btnGhost}>Manage queues</Link> : null}
           </>
         }
@@ -417,7 +418,7 @@ export function StaffQueuePage() {
 
       <div className="flex gap-2 overflow-x-auto pb-2">
         {catalog.map((queue) => (
-          <button
+          <Button variant="ghost"
             key={queue.id}
             type="button"
             onClick={() => patch('queue', queue.id)}
@@ -428,7 +429,7 @@ export function StaffQueuePage() {
             }`}
           >
             {queue.title}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -478,17 +479,17 @@ export function StaffQueuePage() {
           <Search className="mr-2 h-4 w-4" /> Advanced search
         </Link>
         {hasActiveFilters ? (
-          <button type="button" className={btnGhost} onClick={resetFilters}>
+          <Button variant="outline" type="button" className={btnGhost} onClick={resetFilters}>
             <AlertTriangle className="mr-2 h-4 w-4" /> Reset filters
-          </button>
+          </Button>
         ) : null}
       </div>
 
       {selected.length > 0 && user ? (
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 text-sm shadow-sm">
           <span className="font-medium text-ink-800">{selected.length} selected</span>
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'closed' })}>Close</button>
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'open' })}>Reopen</button>
+          <Button variant="outline" type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'closed' })}>Close</Button>
+          <Button variant="outline" type="button" className={btnGhost} disabled={busy} onClick={() => void applyBulk({ status: 'open' })}>Reopen</Button>
           <Select
             value={bulkAssign}
             disabled={busy}
@@ -511,9 +512,9 @@ export function StaffQueuePage() {
               ))}
             </SelectContent>
           </Select>
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => setSelected([])}>
+          <Button variant="outline" type="button" className={btnGhost} disabled={busy} onClick={() => setSelected([])}>
             Clear selection
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -521,7 +522,7 @@ export function StaffQueuePage() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-semibold text-ink-800">{activeQueue?.title ?? queueId}</h2>
-            <button
+            <Button variant="outline"
               type="button"
               className={btnGhost}
               onClick={() => setRefreshKey((key) => key + 1)}
@@ -529,7 +530,7 @@ export function StaffQueuePage() {
               aria-label="Refresh queue"
             >
               <RefreshCw className="h-4 w-4 shrink-0" />
-            </button>
+            </Button>
           </div>
           <p className="text-sm text-ink-600">
             {loading && !result ? 'Loading tickets…' : result ? `${result.total.toLocaleString()} ticket${result.total === 1 ? '' : 's'}` : 'No queue loaded'}
@@ -609,7 +610,7 @@ export function StaffQueuePage() {
               <h3 className="mt-4 text-sm font-semibold text-ink-800">No tickets in this queue.</h3>
               <p className="mt-1 text-sm text-ink-500">
                 There are no tickets matching {hasActiveFilters ? 'the current filters' : 'this queue'}.{' '}
-                {hasActiveFilters ? <button type="button" className="text-brand-600 hover:text-brand-700 font-medium underline underline-offset-4" onClick={resetFilters}>Reset filters</button> : null}
+                {hasActiveFilters ? <Button variant="ghost" type="button" className="text-brand-600 hover:text-brand-700 font-medium underline underline-offset-4" onClick={resetFilters}>Reset filters</Button> : null}
               </p>
               <div className="mt-6 flex items-center justify-center gap-2">
                 <Link to="/scp/tickets/new" className={btnPrimary}>
@@ -646,9 +647,9 @@ export function StaffQueuePage() {
                     variant="header"
                     className="bg-paper whitespace-nowrap px-4 py-3 font-medium"
                   >
-                    <button type="button" className={active ? 'text-brand-700' : undefined} onClick={() => changeSort(column)}>
+                    <Button variant="ghost" type="button" className={active ? 'text-brand-700' : undefined} onClick={() => changeSort(column)}>
                       {column.label}{active ? (activeSort?.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                    </button>
+                    </Button>
                   </TableCell>
                 )
               })}
@@ -687,7 +688,7 @@ export function StaffQueuePage() {
                     <h3 className="text-sm font-semibold text-ink-800">No tickets in this queue.</h3>
                     <p className="mt-1 text-sm text-ink-500">
                       There are no tickets matching {hasActiveFilters ? 'the current filters' : 'this queue'}.{' '}
-                      {hasActiveFilters ? <button type="button" className="text-brand-600 hover:text-brand-700 font-medium underline underline-offset-4" onClick={resetFilters}>Reset filters</button> : null}
+                      {hasActiveFilters ? <Button variant="ghost" type="button" className="text-brand-600 hover:text-brand-700 font-medium underline underline-offset-4" onClick={resetFilters}>Reset filters</Button> : null}
                     </p>
                     {!hasActiveFilters && (
                       <div className="mt-6 flex items-center justify-center gap-2">
@@ -707,15 +708,15 @@ export function StaffQueuePage() {
 
       {result && result.pages > 1 ? (
         <div className="mt-4 flex items-center justify-between gap-3">
-          <button type="button" className={btnGhost} disabled={result.page <= 1 || loading} onClick={() => patch('page', String(result.page - 1))}>
+          <Button variant="outline" type="button" className={btnGhost} disabled={result.page <= 1 || loading} onClick={() => patch('page', String(result.page - 1))}>
             Previous
-          </button>
+          </Button>
           <span className="text-sm text-ink-600">
             Page {result.page} of {result.pages}
           </span>
-          <button type="button" className={btnGhost} disabled={result.page >= result.pages || loading} onClick={() => patch('page', String(result.page + 1))}>
+          <Button variant="outline" type="button" className={btnGhost} disabled={result.page >= result.pages || loading} onClick={() => patch('page', String(result.page + 1))}>
             Next
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

@@ -1,4 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { Button } from '../../components/ui/button'
+
 import { Pencil, Trash2 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { StatusBadge } from '../../components/Badges'
@@ -67,7 +69,6 @@ import {
   upsertUser,
 } from '../../lib/store'
 import type { CannedResponse, Faq } from '../../types'
-
 export function StaffTasksPage() {
   const { user } = useAuth()
   const { alert } = useDialogs()
@@ -192,16 +193,16 @@ export function StaffTasksPage() {
         subtitle="Internal work items, optionally linked to tickets."
         actions={
           canCreateTask ? (
-            <button type="button" className={btnPrimary} onClick={() => setAdding((value) => !value)}>
+            <Button variant="default" type="button" className={btnPrimary} onClick={() => setAdding((value) => !value)}>
               New task
-            </button>
+            </Button>
           ) : undefined
         }
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
         {queues.map((item) => (
-          <button
+          <Button variant="ghost"
             key={item.id}
             type="button"
             onClick={() => { setQueue(item.id); setPage(1) }}
@@ -209,7 +210,7 @@ export function StaffTasksPage() {
           >
             {item.label}
             {typeof item.count === 'number' ? <span className="ml-1.5 opacity-75">({item.count})</span> : null}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -294,8 +295,8 @@ export function StaffTasksPage() {
               />
             </Field>
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button type="button" className={btnGhost} disabled={busy === 'create'} onClick={() => { setAdding(false); setFiles([]) }}>Cancel</button>
-              <button className={btnPrimary} disabled={busy === 'create'}>{busy === 'create' ? 'Creating...' : 'Create task'}</button>
+              <Button variant="outline" type="button" className={btnGhost} disabled={busy === 'create'} onClick={() => { setAdding(false); setFiles([]) }}>Cancel</Button>
+              <Button variant="default" className={btnPrimary} disabled={busy === 'create'}>{busy === 'create' ? 'Creating...' : 'Create task'}</Button>
             </div>
           </form>
         ) : null}
@@ -394,11 +395,11 @@ export function StaffTasksPage() {
               <TableCell className="px-4 py-3">
                 <div className="flex flex-wrap gap-2">
                   {task.status === 'open' && !task.assigneeId && !task.teamId ? (
-                    <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</button>
+                    <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</Button>
                   ) : null}
-                  <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
+                  <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
                     {task.status === 'open' ? 'Close' : 'Reopen'}
-                  </button>
+                  </Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -429,11 +430,11 @@ export function StaffTasksPage() {
                 <div className="flex flex-wrap gap-2">
                   <StatusBadge status={task.status === 'open' ? 'open' : 'closed'} />
                   {task.status === 'open' && !task.assigneeId && !task.teamId ? (
-                    <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</button>
+                    <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void claim(task)}>Claim</Button>
                   ) : null}
-                  <button type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
+                  <Button variant="outline" type="button" className={btnGhost} disabled={busy === task.id} onClick={() => void toggleStatus(task)}>
                     {task.status === 'open' ? 'Close' : 'Reopen'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             </Card>
@@ -443,9 +444,9 @@ export function StaffTasksPage() {
 
       {result && result.pages > 1 ? (
         <div className="mt-4 flex items-center justify-between gap-3">
-          <button type="button" className={btnGhost} disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button>
+          <Button variant="outline" type="button" className={btnGhost} disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button>
           <p className="text-sm text-ink-600">Page {result.page} of {result.pages} ({result.total} tasks)</p>
-          <button type="button" className={btnGhost} disabled={page >= result.pages} onClick={() => setPage((value) => value + 1)}>Next</button>
+          <Button variant="outline" type="button" className={btnGhost} disabled={page >= result.pages} onClick={() => setPage((value) => value + 1)}>Next</Button>
         </div>
       ) : null}
     </div>
@@ -576,11 +577,11 @@ export function StaffUsersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {canManageUsers ? (
-              <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
+              <Button variant="default" type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
                 Add User
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className={btnGhost} onClick={() => { void refreshUsers() }}>Refresh</button>
+            <Button variant="outline" type="button" className={btnGhost} onClick={() => { void refreshUsers() }}>Refresh</Button>
           </div>
         }
       />
@@ -625,8 +626,8 @@ export function StaffUsersPage() {
               <input name="org" className={inputClass} />
             </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-              <button type="button" className={btnGhost} onClick={() => setAdding(false)}>Cancel</button>
-              <button className={btnPrimary}>Save user</button>
+              <Button variant="outline" type="button" className={btnGhost} onClick={() => setAdding(false)}>Cancel</Button>
+              <Button variant="default" className={btnPrimary}>Save user</Button>
             </div>
           </form>
         ) : null}
@@ -635,12 +636,12 @@ export function StaffUsersPage() {
         <Card className="mb-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm">{selected.size} selected</span>
-            {canViewOrgs ? <button type="button" className={btnGhost} onClick={() => void massAction('add-to-org')}>Add to Organization</button> : null}
-            <button type="button" className={btnGhost} onClick={() => void massAction('reset')}>Send Password Reset Email</button>
-            <button type="button" className={btnGhost} onClick={() => void massAction('register')}>Register</button>
-            <button type="button" className={btnGhost} onClick={() => void massAction('lock')}>Lock</button>
-            <button type="button" className={btnGhost} onClick={() => void massAction('unlock')}>Unlock</button>
-            <button
+            {canViewOrgs ? <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('add-to-org')}>Add to Organization</Button> : null}
+            <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('reset')}>Send Password Reset Email</Button>
+            <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('register')}>Register</Button>
+            <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('lock')}>Lock</Button>
+            <Button variant="outline" type="button" className={btnGhost} onClick={() => void massAction('unlock')}>Unlock</Button>
+            <Button variant="ghost"
               type="button"
               title="Delete selected users"
               aria-label="Delete selected users"
@@ -648,7 +649,7 @@ export function StaffUsersPage() {
               onClick={() => void massAction('delete')}
             >
               <Trash2 className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </Card>
       ) : null}
@@ -780,9 +781,9 @@ export function StaffOrgsPage() {
         title="Organizations"
         subtitle="Organizations."
         actions={
-          <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
+          <Button variant="default" type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
             Add organization
-          </button>
+          </Button>
         }
       />
       {error ? <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
@@ -852,7 +853,7 @@ export function StaffOrgsPage() {
               render: (row) => {
                 const org = row as unknown as ApiOrganization
                 return (
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     title="Delete organization"
                     aria-label={`Delete organization ${org.name}`}
@@ -860,7 +861,7 @@ export function StaffOrgsPage() {
                     onClick={() => void onDelete(org)}
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </Button>
                 )
               },
             },
@@ -878,7 +879,7 @@ export function StaffOrgsPage() {
                 {org.website ? <p className="mt-1 break-all text-sm text-ink-600">{org.website}</p> : null}
                 {org.notes ? <p className="mt-2 text-sm text-ink-500">{org.notes}</p> : null}
                 <p className="mt-2 text-xs text-ink-400">{count} {count === 1 ? 'user' : 'users'}</p>
-                <button
+                <Button variant="ghost"
                   type="button"
                   title="Delete organization"
                   aria-label={`Delete organization ${org.name}`}
@@ -886,7 +887,7 @@ export function StaffOrgsPage() {
                   onClick={() => void onDelete(org)}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </Card>
             )
           }}
@@ -918,10 +919,10 @@ function OrgForm({ onSubmit, onCancel }: { onSubmit: (e: FormEvent<HTMLFormEleme
         <textarea name="notes" className={inputClass} rows={3} />
       </Field>
       <div className="flex justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-        <button type="button" className={btnGhost} onClick={onCancel}>
+        <Button variant="outline" type="button" className={btnGhost} onClick={onCancel}>
           Cancel
-        </button>
-        <button className={btnPrimary}>Save organization</button>
+        </Button>
+        <Button variant="default" className={btnPrimary}>Save organization</Button>
       </div>
     </form>
   )
@@ -990,9 +991,9 @@ export function StaffKbManagePage() {
         title="Knowledgebase"
         subtitle="FAQs visible on the client portal when published."
         actions={
-          <button type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
+          <Button variant="default" type="button" className={btnPrimary} onClick={() => setAdding((v) => !v)}>
             New FAQ
-          </button>
+          </Button>
         }
       />
       <FormModal
@@ -1029,10 +1030,10 @@ export function StaffKbManagePage() {
               <input name="published" type="checkbox" defaultChecked={editing?.published !== false} />
             </Field>
             <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" className={btnGhost} disabled={saving} onClick={() => { setAdding(false); setEditing(null) }}>
+              <Button variant="outline" type="button" className={btnGhost} disabled={saving} onClick={() => { setAdding(false); setEditing(null) }}>
                 Cancel
-              </button>
-              <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+              </Button>
+              <Button variant="default" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
             </div>
           </form>
         ) : null}
@@ -1080,7 +1081,7 @@ export function StaffKbManagePage() {
                 const faq = row as unknown as Faq
                 return (
                   <div className="flex flex-wrap items-center gap-1">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       title="Edit FAQ article"
                       aria-label={`Edit FAQ article ${faq.question}`}
@@ -1088,8 +1089,8 @@ export function StaffKbManagePage() {
                       onClick={() => { setEditing(faq); setAdding(false) }}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Delete FAQ article"
@@ -1098,7 +1099,7 @@ export function StaffKbManagePage() {
                       onClick={() => void onDelete(faq.id)}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 )
               },
@@ -1117,7 +1118,7 @@ export function StaffKbManagePage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       title="Edit FAQ article"
                       aria-label={`Edit FAQ article ${faq.question}`}
@@ -1125,8 +1126,8 @@ export function StaffKbManagePage() {
                       onClick={() => { setEditing(faq); setAdding(false) }}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Delete FAQ article"
@@ -1135,7 +1136,7 @@ export function StaffKbManagePage() {
                       onClick={() => void onDelete(faq.id)}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </Card>
@@ -1262,9 +1263,9 @@ export function StaffCannedPage() {
             : 'Use shared responses from superadmins and create private responses available only to you.'
         }
         actions={
-          <button type="button" className={btnPrimary} onClick={() => { setEditing(null); setError(''); setAdding((v) => !v) }}>
+          <Button variant="default" type="button" className={btnPrimary} onClick={() => { setEditing(null); setError(''); setAdding((v) => !v) }}>
             New response
-          </button>
+          </Button>
         }
       />
       {error ? (
@@ -1322,12 +1323,12 @@ export function StaffCannedPage() {
               </p>
             )}
             <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" disabled={saving} className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
+              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={() => { setAdding(false); setEditing(null) }}>
                 Cancel
-              </button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              </Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : 'Save'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -1371,7 +1372,7 @@ export function StaffCannedPage() {
                 if (!canManage(canned)) return <span className="text-sm text-ink-400">—</span>
                 return (
                   <div className="flex flex-wrap items-center gap-1">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Edit canned response"
@@ -1380,8 +1381,8 @@ export function StaffCannedPage() {
                       onClick={() => { setEditing(canned); setAdding(false); setError('') }}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Delete canned response"
@@ -1390,7 +1391,7 @@ export function StaffCannedPage() {
                       onClick={() => void onDelete(canned)}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 )
               },
@@ -1408,7 +1409,7 @@ export function StaffCannedPage() {
                 <p className="mt-1 text-sm text-ink-600">{canned.body}</p>
                 {canManage(canned) ? (
                   <div className="mt-2 flex items-center gap-1">
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Edit canned response"
@@ -1417,8 +1418,8 @@ export function StaffCannedPage() {
                       onClick={() => { setEditing(canned); setAdding(false); setError('') }}
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       disabled={saving}
                       title="Delete canned response"
@@ -1427,7 +1428,7 @@ export function StaffCannedPage() {
                       onClick={() => void onDelete(canned)}
                     >
                       <Trash2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
               </Card>
@@ -1578,13 +1579,13 @@ export function StaffProfilePage() {
             </span>
             <span className="font-medium">Profile changes saved successfully.</span>
           </div>
-          <button
+          <Button variant="ghost"
             type="button"
             className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
             onClick={() => setSaved(false)}
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       ) : null}
       {error ? (
@@ -1602,21 +1603,21 @@ export function StaffProfilePage() {
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2">
                     <input ref={fileInputRef} type="file" accept="image/*" onChange={onAvatarChange} className="hidden" />
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink-700 shadow-sm transition hover:bg-paper"
                     >
                       Change picture
-                    </button>
+                    </Button>
                     {avatar ? (
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={resetAvatar}
                         className="inline-flex items-center justify-center rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:hover:bg-rose-950/20"
                       >
                         Reset to default
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                   <span className="text-[11px] text-ink-400">Upload a custom image or pick from 12 colors below</span>
@@ -1628,7 +1629,7 @@ export function StaffProfilePage() {
                   {AVATAR_COLORS.map((c) => {
                     const isSelected = avatar === `color:${c.hex}` || avatar === c.hex || (!avatar && c.id === 'emerald')
                     return (
-                      <button
+                      <Button variant="ghost"
                         key={c.id}
                         type="button"
                         title={c.name}
@@ -1643,7 +1644,7 @@ export function StaffProfilePage() {
                         }`}
                       >
                         {isSelected ? '✓' : ''}
-                      </button>
+                      </Button>
                     )
                   })}
                 </div>
@@ -1699,13 +1700,13 @@ export function StaffProfilePage() {
                   <span className="block text-sm font-medium text-ink-800">New password</span>
                   <div className="flex items-center gap-2">
                     {generated ? <span className="text-xs font-semibold text-emerald-600">✓ Generated & filled</span> : null}
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={onGeneratePassword}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-brand-700 shadow-sm transition hover:bg-paper"
                     >
                       <span>⚡</span> Generate Password
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <PasswordInput
@@ -1729,7 +1730,7 @@ export function StaffProfilePage() {
             </div>
           </div>
           <p className="text-sm text-ink-400">Signed in {relativeTime(new Date().toISOString())} · role {staffUser.role}</p>
-          <button className={btnPrimary}>Save profile</button>
+          <Button variant="default" className={btnPrimary}>Save profile</Button>
         </form>
       </Card>
       <ActiveSessionsPanel />
@@ -1829,8 +1830,8 @@ export function StaffUserPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>
           <div className="mb-4 flex gap-4 border-b border-line">
-            <button className={`pb-2 text-sm ${tab === 'tickets' ? 'border-b-2 border-brand-600 text-brand-700' : 'text-ink-600'}`} onClick={() => setTab('tickets')}>Tickets</button>
-            <button className={`pb-2 text-sm ${tab === 'notes' ? 'border-b-2 border-brand-600 text-brand-700' : 'text-ink-600'}`} onClick={() => setTab('notes')}>Notes</button>
+            <Button variant="ghost" className={`pb-2 text-sm ${tab === 'tickets' ? 'border-b-2 border-brand-600 text-brand-700' : 'text-ink-600'}`} onClick={() => setTab('tickets')}>Tickets</Button>
+            <Button variant="ghost" className={`pb-2 text-sm ${tab === 'notes' ? 'border-b-2 border-brand-600 text-brand-700' : 'text-ink-600'}`} onClick={() => setTab('notes')}>Notes</Button>
           </div>
           {tab === 'tickets' ? (
             tickets.length ? (
@@ -1916,7 +1917,7 @@ export function StaffUserPage() {
               <div>Updated: {person?.updated ? formatDate(person.updated) : '—'}</div>
               <div>Status: {details?.user?.status || person?.status || (person?.account__id ? 'Registered' : 'Guest')}</div>
             </div>
-            <button className={btnPrimary}>Save</button>
+            <Button variant="default" className={btnPrimary}>Save</Button>
             {saved ? <p className="text-emerald-700">Saved.</p> : null}
             {canViewOrgs && org ? (
               <p>
@@ -2017,7 +2018,7 @@ export function StaffOrgPage() {
             <Field label="Notes">
               <textarea name="notes" rows={3} defaultValue={org.notes} className={inputClass} />
             </Field>
-            <button className={btnPrimary}>Save</button>
+            <Button variant="default" className={btnPrimary}>Save</Button>
             {saved ? <p className="text-emerald-700">Saved.</p> : null}
           </form>
         </Card>
@@ -2214,20 +2215,20 @@ export function StaffTaskPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {task.status === 'open' && permissions.canAssign && !task.assigneeId && !task.teamId && user?.id ? (
-              <button type="button" className={btnGhost} disabled={busy === 'action'} onClick={() => void run(() => updateApiTask(task.id, { assigneeId: user.id }), 'Could not claim the task.')}>Claim</button>
+              <Button variant="outline" type="button" className={btnGhost} disabled={busy === 'action'} onClick={() => void run(() => updateApiTask(task.id, { assigneeId: user.id }), 'Could not claim the task.')}>Claim</Button>
             ) : null}
             {permissions.canClose ? (
-              <button
+              <Button variant="outline"
                 type="button"
                 className={btnGhost}
                 disabled={busy === 'action'}
                 onClick={() => void run(() => task.status === 'open' ? closeApiTask(task.id) : reopenApiTask(task.id), 'Could not change the task status.')}
               >
                 {task.status === 'open' ? 'Close task' : 'Reopen task'}
-              </button>
+              </Button>
             ) : null}
             {permissions.canDelete ? (
-              <button
+              <Button variant="ghost"
                 type="button"
                 title="Delete task"
                 aria-label="Delete task"
@@ -2236,7 +2237,7 @@ export function StaffTaskPage() {
                 onClick={() => void onDelete()}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Button>
             ) : null}
           </div>
         }
@@ -2333,7 +2334,7 @@ export function StaffTaskPage() {
               </Field>
               {canEditAny ? (
                 <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  <button className={btnPrimary} disabled={busy === 'save'}>{busy === 'save' ? 'Saving...' : 'Save task'}</button>
+                  <Button variant="default" className={btnPrimary} disabled={busy === 'save'}>{busy === 'save' ? 'Saving...' : 'Save task'}</Button>
                 </div>
               ) : null}
             </form>
@@ -2362,7 +2363,7 @@ export function StaffTaskPage() {
                     <ul className="mt-3 flex flex-wrap gap-2">
                       {message.attachments.map((attachment) => (
                         <li key={attachment.id}>
-                          <button
+                          <Button variant="outline"
                             type="button"
                             className={btnGhost + ' text-xs'}
                             onClick={() => { void downloadApiTaskAttachment(task.id, attachment.id, attachment.name).catch(async (err: unknown) => {
@@ -2370,7 +2371,7 @@ export function StaffTaskPage() {
                             }) }}
                           >
                             {attachment.name} ({Math.max(1, Math.round(attachment.size / 1024))} KB)
-                          </button>
+                          </Button>
                         </li>
                       ))}
                     </ul>
@@ -2383,20 +2384,20 @@ export function StaffTaskPage() {
           {permissions.canReply ? (
             <Card>
               <div className="mb-4 flex flex-wrap gap-2">
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setTab('reply')}
                   className={`rounded-full px-3 py-1.5 text-sm ${tab === 'reply' ? 'bg-brand-600 text-white' : 'bg-surface ring-1 ring-line'}`}
                 >
                   Reply
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setTab('note')}
                   className={`rounded-full px-3 py-1.5 text-sm ${tab === 'note' ? 'bg-amber-600 text-white' : 'bg-surface ring-1 ring-line'}`}
                 >
                   Internal note
-                </button>
+                </Button>
               </div>
               <form onSubmit={onPost} className="space-y-4">
                 <Field label={tab === 'note' ? 'Internal note' : 'Reply'}>
@@ -2421,7 +2422,7 @@ export function StaffTaskPage() {
                     </Field>
                   ) : null}
                 </div>
-                <button className={btnPrimary} disabled={busy === 'post'}>{busy === 'post' ? 'Posting...' : tab === 'note' ? 'Add note' : 'Post reply'}</button>
+                <Button variant="default" className={btnPrimary} disabled={busy === 'post'}>{busy === 'post' ? 'Posting...' : tab === 'note' ? 'Add note' : 'Post reply'}</Button>
               </form>
             </Card>
           ) : null}
@@ -2432,7 +2433,7 @@ export function StaffTaskPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold text-ink-800">Collaborators</h2>
               {permissions.canEdit ? (
-                <button
+                <Button variant="ghost"
                   type="button"
                   title="Edit collaborators"
                   aria-label="Edit collaborators"
@@ -2440,7 +2441,7 @@ export function StaffTaskPage() {
                   onClick={() => setShowCollaborators(true)}
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
+                </Button>
               ) : null}
             </div>
             {task.collaborators.length === 0 ? <p className="text-sm text-ink-600">No collaborators.</p> : null}

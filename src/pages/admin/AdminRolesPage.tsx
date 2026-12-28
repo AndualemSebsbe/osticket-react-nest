@@ -16,6 +16,7 @@ import {
   type ApiRole,
   type ApiRolePermissionGroup,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'definition' | 'permissions'
 type StatusFilter = 'all' | 'active' | 'disabled'
@@ -274,7 +275,7 @@ export function AdminRolesPage() {
       <PageHeader
         title="Roles"
         subtitle="Roles define the permissions agents receive for the departments they can access."
-        actions={<button type="button" className={btnPrimary} onClick={() => open('new')}>Add role</button>}
+        actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add role</Button>}
       />
 
       {success ? <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</p> : null}
@@ -293,7 +294,7 @@ export function AdminRolesPage() {
         headerExtra={
           <div role="tablist" aria-label="Role settings" className="flex gap-2">
             {(['definition', 'permissions'] as Tab[]).map(value => (
-              <button
+              <Button variant="ghost"
                 type="button"
                 role="tab"
                 aria-selected={tab === value}
@@ -302,7 +303,7 @@ export function AdminRolesPage() {
                 className={`rounded-full px-3 py-1.5 text-sm capitalize ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
               >
                 {value}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -362,22 +363,22 @@ export function AdminRolesPage() {
                   {selectedPermissionCount === 1 ? 'permission' : 'permissions'} selected
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     className="text-sm font-medium text-brand-700 disabled:opacity-50"
                     disabled={permissionGroups.every(group => selectedGroupCount(group, selectedPermissions) === group.permissions.length)}
                     onClick={() => setSelectedPermissions(permissionGroups.flatMap(group => group.permissions.map(permission => permission.key)))}
                   >
                     Select all
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost"
                     type="button"
                     className="text-sm font-medium text-rose-600 disabled:opacity-50"
                     disabled={!selectedPermissionCount}
                     onClick={() => setSelectedPermissions([])}
                   >
                     Clear all
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -391,9 +392,9 @@ export function AdminRolesPage() {
                         <h3 className="text-sm font-semibold text-ink-800">{group.label}</h3>
                         <p className="text-xs text-ink-500">{groupSelected} of {group.permissions.length} selected</p>
                       </div>
-                      <button type="button" className="text-sm font-medium text-brand-700" onClick={() => toggleGroup(group)}>
+                      <Button variant="ghost" type="button" className="text-sm font-medium text-brand-700" onClick={() => toggleGroup(group)}>
                         {allGroupSelected ? 'Clear all' : 'Select all'}
-                      </button>
+                      </Button>
                     </header>
                     <div className="grid gap-2 p-4 sm:grid-cols-2">
                       {group.permissions.map(permission => (
@@ -428,10 +429,10 @@ export function AdminRolesPage() {
             {error ? <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
 
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
-              <button type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create role' : 'Save changes'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -469,9 +470,9 @@ export function AdminRolesPage() {
         {selectedIds.length ? (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2">
             <p className="text-sm font-medium text-brand-800">{selectedIds.length} selected</p>
-            <button type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</button>
-            <button type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</button>
-            <button
+            <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</Button>
+            <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</Button>
+            <Button variant="ghost"
               type="button"
               disabled={saving}
               title="Delete selected roles"
@@ -480,8 +481,8 @@ export function AdminRolesPage() {
               onClick={() => void runMassAction('delete')}
             >
               <Trash2 className="h-4 w-4" />
-            </button>
-            <button type="button" className="ml-auto text-sm text-ink-500" onClick={() => setSelectedIds([])}>Clear selection</button>
+            </Button>
+            <Button variant="ghost" type="button" className="ml-auto text-sm text-ink-500" onClick={() => setSelectedIds([])}>Clear selection</Button>
           </div>
         ) : null}
       </Card>
@@ -532,9 +533,9 @@ export function AdminRolesPage() {
                     />
                   </TableCell>
                   <TableCell className="max-w-xs px-4 py-3">
-                    <button type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">
+                    <Button variant="ghost" type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">
                       {role.name}
-                    </button>
+                    </Button>
                     {role.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{role.notes}</p> : null}
                   </TableCell>
                   <TableCell className="px-4 py-3"><StatusBadge enabled={role.enabled} /></TableCell>
@@ -560,7 +561,7 @@ export function AdminRolesPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(role.updated)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         title="Edit role"
                         aria-label={`Edit role ${role.name}`}
@@ -568,9 +569,9 @@ export function AdminRolesPage() {
                         onClick={() => open(role)}
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
+                      </Button>
                       {role.canDelete ? (
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           disabled={saving}
                           title="Delete role"
@@ -579,7 +580,7 @@ export function AdminRolesPage() {
                           onClick={() => void remove(role)}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </Button>
                       ) : (
                         <span className="px-2 text-xs text-ink-400">In use</span>
                       )}
@@ -604,7 +605,7 @@ export function AdminRolesPage() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">{role.name}</button>
+                        <Button variant="ghost" type="button" onClick={() => open(role)} className="text-left font-semibold text-brand-700 hover:underline">{role.name}</Button>
                         <StatusBadge enabled={role.enabled} />
                       </div>
                       {role.notes ? <p className="mt-1 text-xs text-ink-500">{role.notes}</p> : null}
@@ -621,7 +622,7 @@ export function AdminRolesPage() {
                         Created {formatTimestamp(role.created)} · Updated {formatTimestamp(role.updated)}
                       </p>
                       <div className="mt-3 flex flex-wrap items-center gap-1">
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           title="Edit role"
                           aria-label={`Edit role ${role.name}`}
@@ -629,9 +630,9 @@ export function AdminRolesPage() {
                           onClick={() => open(role)}
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
+                        </Button>
                         {role.canDelete ? (
-                          <button
+                          <Button variant="ghost"
                             type="button"
                             disabled={saving}
                             title="Delete role"
@@ -640,7 +641,7 @@ export function AdminRolesPage() {
                             onClick={() => void remove(role)}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </button>
+                          </Button>
                         ) : (
                           <span className="px-2 text-xs text-ink-400">Assigned to agents — cannot delete</span>
                         )}

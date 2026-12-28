@@ -18,6 +18,7 @@ import {
   type ApiTeamStaffOption,
   type ApiTeamsResponse,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'team' | 'members'
 type StatusFilter = 'all' | 'active' | 'disabled'
@@ -303,7 +304,7 @@ export function AdminTeamsPage() {
       <PageHeader
         title="Teams"
         subtitle="Teams group agents for ticket and task assignment. Assignment alerts notify teams when work is assigned to them."
-        actions={<button type="button" className={btnPrimary} onClick={() => open('new')}>Add team</button>}
+        actions={<Button variant="default" type="button" className={btnPrimary} onClick={() => open('new')}>Add team</Button>}
       />
 
       {success ? <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</p> : null}
@@ -322,7 +323,7 @@ export function AdminTeamsPage() {
         headerExtra={
           <div role="tablist" aria-label="Team settings" className="flex gap-2">
             {(['team', 'members'] as Tab[]).map(value => (
-              <button
+              <Button variant="ghost"
                 type="button"
                 role="tab"
                 aria-selected={tab === value}
@@ -331,7 +332,7 @@ export function AdminTeamsPage() {
                 className={`rounded-full px-3 py-1.5 text-sm capitalize ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-600'}`}
               >
                 {value}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -443,7 +444,7 @@ export function AdminTeamsPage() {
                   <input type="checkbox" checked={addMemberAlerts} onChange={event => setAddMemberAlerts(event.target.checked)} className="h-4 w-4" />
                   Alerts
                 </label>
-                <button type="button" className={btnGhost} disabled={!addMemberId} onClick={addMember}>Add member</button>
+                <Button variant="outline" type="button" className={btnGhost} disabled={!addMemberId} onClick={addMember}>Add member</Button>
               </div>
 
               {draftMembers.length ? (
@@ -469,7 +470,7 @@ export function AdminTeamsPage() {
                           />
                           Alerts
                         </label>
-                        <button type="button" className="text-sm text-rose-600" onClick={() => removeMember(member.staffId)}>Remove</button>
+                        <Button variant="ghost" type="button" className="text-sm text-rose-600" onClick={() => removeMember(member.staffId)}>Remove</Button>
                       </div>
                     </li>
                   ))}
@@ -485,7 +486,7 @@ export function AdminTeamsPage() {
 
             <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
               {selectedTeam ? (
-                <button
+                <Button variant="ghost"
                   type="button"
                   disabled={saving}
                   title="Delete team"
@@ -494,12 +495,12 @@ export function AdminTeamsPage() {
                   onClick={() => void remove(selectedTeam)}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               ) : null}
-              <button type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</button>
-              <button type="submit" disabled={saving} className={btnPrimary}>
+              <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</Button>
+              <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                 {saving ? 'Saving…' : editing === 'new' ? 'Create team' : 'Save changes'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : null}
@@ -537,9 +538,9 @@ export function AdminTeamsPage() {
         {selectedIds.length ? (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2">
             <p className="text-sm font-medium text-brand-800">{selectedIds.length} selected</p>
-            <button type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</button>
-            <button type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</button>
-            <button
+            <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-emerald-700 disabled:opacity-50" onClick={() => void runMassAction('enable')}>Enable</Button>
+            <Button variant="ghost" type="button" disabled={saving} className="text-sm font-medium text-amber-700 disabled:opacity-50" onClick={() => void runMassAction('disable')}>Disable</Button>
+            <Button variant="ghost"
               type="button"
               disabled={saving}
               title="Delete selected teams"
@@ -548,8 +549,8 @@ export function AdminTeamsPage() {
               onClick={() => void runMassAction('delete')}
             >
               <Trash2 className="h-4 w-4" />
-            </button>
-            <button type="button" className="ml-auto text-sm text-ink-500" onClick={() => setSelectedIds([])}>Clear selection</button>
+            </Button>
+            <Button variant="ghost" type="button" className="ml-auto text-sm text-ink-500" onClick={() => setSelectedIds([])}>Clear selection</Button>
           </div>
         ) : null}
       </Card>
@@ -601,9 +602,9 @@ export function AdminTeamsPage() {
                     />
                   </TableCell>
                   <TableCell className="max-w-xs px-4 py-3">
-                    <button type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">
+                    <Button variant="ghost" type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">
                       {team.name}
-                    </button>
+                    </Button>
                     {team.notes ? <p className="mt-1 line-clamp-2 text-xs text-ink-500">{team.notes}</p> : null}
                   </TableCell>
                   <TableCell className="px-4 py-3"><StatusBadge enabled={team.enabled} /></TableCell>
@@ -622,7 +623,7 @@ export function AdminTeamsPage() {
                   <TableCell className="whitespace-nowrap px-4 py-3 text-ink-600">{formatTimestamp(team.updated)}</TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         title="Edit team"
                         aria-label={`Edit team ${team.name}`}
@@ -630,8 +631,8 @@ export function AdminTeamsPage() {
                         onClick={() => open(team)}
                       >
                         <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         disabled={saving}
                         title="Delete team"
@@ -640,7 +641,7 @@ export function AdminTeamsPage() {
                         onClick={() => void remove(team)}
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -662,7 +663,7 @@ export function AdminTeamsPage() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">{team.name}</button>
+                        <Button variant="ghost" type="button" onClick={() => open(team)} className="text-left font-semibold text-brand-700 hover:underline">{team.name}</Button>
                         <StatusBadge enabled={team.enabled} />
                       </div>
                       {team.notes ? <p className="mt-1 text-xs text-ink-500">{team.notes}</p> : null}
@@ -677,7 +678,7 @@ export function AdminTeamsPage() {
                         Created {formatTimestamp(team.created)} · Updated {formatTimestamp(team.updated)}
                       </p>
                       <div className="mt-3 flex flex-wrap items-center gap-1">
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           title="Edit team"
                           aria-label={`Edit team ${team.name}`}
@@ -685,8 +686,8 @@ export function AdminTeamsPage() {
                           onClick={() => open(team)}
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
+                        </Button>
+                        <Button variant="ghost"
                           type="button"
                           disabled={saving}
                           title="Delete team"
@@ -695,7 +696,7 @@ export function AdminTeamsPage() {
                           onClick={() => void remove(team)}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>

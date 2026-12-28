@@ -14,6 +14,7 @@ import {
   uploadApiCompanyImage,
 } from '../../lib/api'
 import { saveSettings } from '../../lib/store'
+import { Button } from '../../components/ui/button'
 
 type CompanySection = 'basic' | 'pages' | 'logos' | 'backdrop'
 
@@ -421,9 +422,9 @@ export function AdminCompanySettings() {
       <Card>
         <div className="space-y-3 py-6 text-center">
           <p className="text-sm text-rose-600">{error || 'Company settings could not be loaded.'}</p>
-          <button type="button" className={btnGhost} onClick={() => void load()}>
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => void load()}>
             Try again
-          </button>
+          </Button>
         </div>
       </Card>
     )
@@ -434,7 +435,7 @@ export function AdminCompanySettings() {
       <form onSubmit={onSave} className="space-y-5">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {sections.map((item) => (
-            <button
+            <Button variant="ghost"
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
@@ -443,7 +444,7 @@ export function AdminCompanySettings() {
               }`}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
         </div>
 
@@ -588,9 +589,9 @@ export function AdminCompanySettings() {
 
         <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-ink-500">Changes apply to the client portal and staff panel after saving.</p>
-          <button className={btnPrimary} disabled={saving || Boolean(uploading)}>
+          <Button variant="default" className={btnPrimary} disabled={saving || Boolean(uploading)}>
             {saving ? 'Saving…' : 'Save changes'}
-          </button>
+          </Button>
         </div>
       </form>
     </Card>

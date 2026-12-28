@@ -47,6 +47,7 @@ import {
   tasksForTicket,
   updateTicket,
 } from '../../lib/store'
+import { Button } from '../../components/ui/button'
 
 const ALLOWED_EXTENSIONS = new Set([
   'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
@@ -273,15 +274,6 @@ export function StaffTicketPage() {
       : current.duedate
   const slaDeadline = current.status !== 'closed' ? effectiveSlaDeadline : undefined
   const canOverrideDeadline = user?.role === 'admin' || user?.role === 'superadmin'
-  const systemFromEmail = db.settings.defaultFromEmail
-  const fromEmailOptions = [
-    { email: systemFromEmail, label: `${systemFromEmail} (default)` },
-    ...(actor.email && actor.email.toLowerCase() !== systemFromEmail.toLowerCase()
-      ? [{ email: actor.email, label: `${actor.email} (your login)` }]
-      : []),
-  ]
-  const currentFromEmail = current.fromEmail?.toLowerCase()
-  const fromEmailDefault = fromEmailOptions.find((option) => option.email.toLowerCase() === currentFromEmail)?.email || systemFromEmail
 
   function addAttachments(files: FileList | File[]) {
     setAttachmentError('')
@@ -537,32 +529,32 @@ export function StaffTicketPage() {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={btnGhost} onClick={() => printTicket(current, thread, db)}>
+        <Button variant="outline" type="button" className={btnGhost} onClick={() => printTicket(current, thread, db)}>
           Print
-        </button>
+        </Button>
         {current.assigneeId ? (
-          <button type="button" className={btnGhost} onClick={() => { void runAction(() => releaseTicket(current.id, actor), 'Could not release the ticket.') }}>
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => { void runAction(() => releaseTicket(current.id, actor), 'Could not release the ticket.') }}>
             Release
-          </button>
+          </Button>
         ) : null}
         {current.status === 'closed' ? (
-          <button type="button" className={btnGhost} onClick={() => {
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => {
             if (reopenedStatusOption) void onStatusChange(reopenedStatusOption.id)
             else void runAction(() => reopenTicket(current.id, actor), 'Could not reopen the ticket.')
           }}>
             Reopen
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className={btnGhost} onClick={() => { void onToggleOverdue() }}>
+        <Button variant="outline" type="button" className={btnGhost} onClick={() => { void onToggleOverdue() }}>
           {isOverdue ? 'Clear overdue' : 'Mark overdue'}
-        </button>
-        <button type="button" className={btnGhost} onClick={() => setShowMerge((v) => !v)}>
+        </Button>
+        <Button variant="outline" type="button" className={btnGhost} onClick={() => setShowMerge((v) => !v)}>
           Merge
-        </button>
-        <button type="button" className={btnGhost} onClick={() => { void banEmailFromTicket(current.id, actor).catch((error: unknown) => setToast(error instanceof Error ? error.message : 'Could not ban requester email.')) }}>
+        </Button>
+        <Button variant="outline" type="button" className={btnGhost} onClick={() => { void banEmailFromTicket(current.id, actor).catch((error: unknown) => setToast(error instanceof Error ? error.message : 'Could not ban requester email.')) }}>
           Ban email
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost"
           type="button"
           title="Delete ticket"
           aria-label="Delete ticket"
@@ -570,7 +562,7 @@ export function StaffTicketPage() {
           onClick={onDelete}
         >
           <Trash2 className="h-4 w-4" />
-        </button>
+        </Button>
         {slaDeadline ? <SlaCountdown deadline={slaDeadline} createdAt={current.createdAt} label={usingExplicitDue ? 'Due date' : 'SLA deadline'} /> : null}
       </div>
       {showMerge ? (
@@ -584,12 +576,12 @@ export function StaffTicketPage() {
               className={inputClass + " mt-1 block"}
             />
           </label>
-          <button type="button" className={btnPrimary} onClick={onMerge}>
+          <Button variant="default" type="button" className={btnPrimary} onClick={onMerge}>
             Merge into this ticket
-          </button>
-          <button type="button" className={btnGhost} onClick={() => setShowMerge(false)}>
+          </Button>
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => setShowMerge(false)}>
             Cancel
-          </button>
+          </Button>
         </div>
       ) : null}
       {(current.mergedTicketIds?.length ?? 0) > 0 ? (
@@ -611,9 +603,9 @@ export function StaffTicketPage() {
             <p className="mb-2 text-xs font-medium uppercase tracking-wide text-ink-400">Canned replies</p>
             <div className="mb-3 flex flex-wrap gap-2">
               {db.canned.filter((c) => isCannedVisibleToUser(c, user)).map((c) => (
-                <button key={c.id} type="button" className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line" onClick={() => setBody(c.body)}>
+                <Button variant="ghost" key={c.id} type="button" className="rounded-full bg-paper px-3 py-1 text-xs ring-1 ring-line" onClick={() => setBody(c.body)}>
                   {c.title}
-                </button>
+                </Button>
               ))}
             </div>
             <label className="block text-sm font-medium">
@@ -636,7 +628,7 @@ export function StaffTicketPage() {
               >
                 <Upload className="mb-1.5 h-5 w-5 text-ink-400" />
                 <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation()
@@ -645,7 +637,7 @@ export function StaffTicketPage() {
                   className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
                 >
                   <Paperclip className="h-4 w-4" /> Attach files
-                </button>
+                </Button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -670,7 +662,7 @@ export function StaffTicketPage() {
                         <span className="truncate font-medium text-ink-800">{file.name}</span>
                         <span className="shrink-0 text-xs text-ink-400">({formatFileSize(file.size)})</span>
                       </div>
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
                         className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
@@ -678,7 +670,7 @@ export function StaffTicketPage() {
                         aria-label={`Remove ${file.name}`}
                       >
                         <X className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -706,15 +698,15 @@ export function StaffTicketPage() {
               Internal note (hidden from client)
             </label>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button name="action" value="reply" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
+              <Button variant="default" name="action" value="reply" className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
                 Post reply
-              </button>
-              <button name="action" value="pending" className="rounded-xl border border-line px-4 py-2 text-sm">
+              </Button>
+              <Button variant="ghost" name="action" value="pending" className="rounded-xl border border-line px-4 py-2 text-sm">
                 Reply & pending
-              </button>
-              <button name="action" value="close" className="rounded-xl border border-line px-4 py-2 text-sm">
+              </Button>
+              <Button variant="ghost" name="action" value="close" className="rounded-xl border border-line px-4 py-2 text-sm">
                 Reply & close
-              </button>
+              </Button>
             </div>
           </form>
         
@@ -767,9 +759,9 @@ export function StaffTicketPage() {
             </label>
             ) : null}
             {!current.assigneeId ? (
-              <button type="button" className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" disabled={assigneeSaving} onClick={() => void onAssigneeChange(actor.id)}>
+              <Button variant="ghost" type="button" className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm" disabled={assigneeSaving} onClick={() => void onAssigneeChange(actor.id)}>
                 Claim ticket
-              </button>
+              </Button>
             ) : null}
             {isAdminRole(actor.role) ? (
             <label className="mt-4 block text-sm font-medium">
@@ -990,7 +982,7 @@ export function StaffTicketPage() {
               </div>
             )}
             {isAdminRole(actor.role) ? <p className="mt-3 text-xs text-ink-500">Add collaborators when assigning a ticket to one of your agents.</p> : null}
-            {isAdminRole(actor.role) ? <div className="mt-4"><button type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</button></div> : null}
+            {isAdminRole(actor.role) ? <div className="mt-4"><Button variant="outline" type="button" className={`${btnGhost} w-full`} onClick={() => setShowCollaborators(true)}>👥 {collaboratorEntries.length} · Manage collaborators</Button></div> : null}
             {owner ? (
               <Link to={`/scp/users/${owner.id}`} className="mt-4 inline-block text-brand-600">
                 View user profile
@@ -1013,9 +1005,9 @@ export function StaffTicketPage() {
               </ul>
               <form onSubmit={onAddTask} className="mt-3 flex gap-2">
                 <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="New task title" className={inputClass + " flex-1"} />
-                <button type="submit" className={btnPrimary}>
+                <Button variant="default" type="submit" className={btnPrimary}>
                   Add
-                </button>
+                </Button>
               </form>
             </section>
           ) : null}

@@ -20,6 +20,7 @@ import { relativeTime } from "../lib/format";
 import { inputClass } from "../components/ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import type { Priority } from "../types";
+import { Button } from '../components/ui/button'
 
 type WizardPath = "none" | "solve" | "ticket" | "status" | "contact";
 
@@ -404,7 +405,7 @@ export function HomePage() {
 
           {/* Mode Switcher Pill */}
           <div className="self-start md:self-auto flex items-center gap-2 rounded-2xl bg-white/10 p-1.5 backdrop-blur-md border border-white/20">
-            <button
+            <Button variant="ghost"
               onClick={() => {
                 setViewMode("wizard");
                 resetWizard();
@@ -419,8 +420,8 @@ export function HomePage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
               </svg>
               Guided Wizard
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={() => setViewMode("classic")}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium transition ${
                 viewMode === "classic"
@@ -432,7 +433,7 @@ export function HomePage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
               Quick Overview
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -537,7 +538,7 @@ export function HomePage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 {currentPath !== "none" && (
-                  <button
+                  <Button variant="ghost"
                     onClick={goBack}
                     className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-paper text-ink-800 hover:bg-surface transition shadow-sm"
                     title="Go to previous step"
@@ -545,7 +546,7 @@ export function HomePage() {
                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
-                  </button>
+                  </Button>
                 )}
                 <div>
                   <div className="flex items-center gap-2">
@@ -578,12 +579,12 @@ export function HomePage() {
               </div>
 
               {currentPath !== "none" && (
-                <button
+                <Button variant="ghost"
                   onClick={resetWizard}
                   className="rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-medium text-ink-600 hover:text-ink-800 hover:bg-surface transition"
                 >
                   Restart Wizard
-                </button>
+                </Button>
               )}
             </div>
 
@@ -611,9 +612,9 @@ export function HomePage() {
           {currentPath === "none" && (
             <div className="grid gap-5 md:grid-cols-2">
               {/* Option 1: Knowledge Self-Service */}
-              <button
+              <Button variant="ghost"
                 onClick={() => choosePath("solve")}
-                className="group relative flex flex-col items-start rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
+                className="group relative flex h-auto flex-col items-start justify-start whitespace-normal rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
               >
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 text-brand-600 dark:bg-sky-950/70 dark:text-sky-400 group-hover:scale-110 group-hover:bg-brand-600 group-hover:text-white transition">
                   <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -632,12 +633,12 @@ export function HomePage() {
                 <div className="mt-6 flex items-center text-sm font-semibold text-brand-600 group-hover:translate-x-1 transition-transform">
                   Launch knowledge finder &rarr;
                 </div>
-              </button>
+              </Button>
 
               {/* Option 2: Open Ticket */}
-              <button
+              <Button variant="ghost"
                 onClick={() => choosePath("ticket")}
-                className="group relative flex flex-col items-start rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
+                className="group relative flex h-auto flex-col items-start justify-start whitespace-normal rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
               >
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400 group-hover:scale-110 group-hover:bg-blue-600 group-hover:text-white transition">
                   <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -656,12 +657,12 @@ export function HomePage() {
                 <div className="mt-6 flex items-center text-sm font-semibold text-brand-600 group-hover:translate-x-1 transition-transform">
                   Start ticket wizard &rarr;
                 </div>
-              </button>
+              </Button>
 
               {/* Option 3: Check Status */}
-              <button
+              <Button variant="ghost"
                 onClick={() => choosePath("status")}
-                className="group relative flex flex-col items-start rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
+                className="group relative flex h-auto flex-col items-start justify-start whitespace-normal rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
               >
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400 group-hover:scale-110 group-hover:bg-amber-600 group-hover:text-white transition">
                   <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -680,12 +681,12 @@ export function HomePage() {
                 <div className="mt-6 flex items-center text-sm font-semibold text-amber-600 group-hover:translate-x-1 transition-transform">
                   Check ticket now &rarr;
                 </div>
-              </button>
+              </Button>
 
               {/* Option 4: Helpdesk Information & Hours */}
-              <button
+              <Button variant="ghost"
                 onClick={() => choosePath("contact")}
-                className="group relative flex flex-col items-start rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
+                className="group relative flex h-auto flex-col items-start justify-start whitespace-normal rounded-3xl border-2 border-line bg-surface p-6 sm:p-8 text-left shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-brand-500 hover:shadow-lg"
               >
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400 group-hover:scale-110 group-hover:bg-emerald-600 group-hover:text-white transition">
                   <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -704,7 +705,7 @@ export function HomePage() {
                 <div className="mt-6 flex items-center text-sm font-semibold text-emerald-600 group-hover:translate-x-1 transition-transform">
                   View support directory &rarr;
                 </div>
-              </button>
+              </Button>
             </div>
           )}
 
@@ -730,12 +731,12 @@ export function HomePage() {
                     className={inputClass + " pl-11 py-3 text-base"}
                   />
                   {faqSearchQuery && (
-                    <button
+                    <Button variant="ghost"
                       onClick={() => setFaqSearchQuery("")}
                       className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-ink-400 hover:text-ink-600"
                     >
                       Clear
-                    </button>
+                    </Button>
                   )}
                 </div>
 
@@ -743,7 +744,7 @@ export function HomePage() {
                 {dbCategories.length > 0 && (
                   <div className="mt-4 flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-ink-600">Categories:</span>
-                    <button
+                    <Button variant="ghost"
                       onClick={() => setSelectedCategoryId("")}
                       className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                         !selectedCategoryId
@@ -752,9 +753,9 @@ export function HomePage() {
                       }`}
                     >
                       All Articles ({dbCategories.reduce((acc, c) => acc + c.articleCount, 0)})
-                    </button>
+                    </Button>
                     {dbCategories.map((c) => (
-                      <button
+                      <Button variant="ghost"
                         key={c.id}
                         onClick={() => setSelectedCategoryId(c.id === selectedCategoryId ? "" : c.id)}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
@@ -764,7 +765,7 @@ export function HomePage() {
                         }`}
                       >
                         {c.name} ({c.articleCount})
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -785,18 +786,18 @@ export function HomePage() {
                     You saved time by solving it without waiting for an agent. Thank you for using our self-service portal!
                   </p>
                   <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    <button
+                    <Button variant="ghost"
                       onClick={resetWizard}
                       className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-emerald-700 transition"
                     >
                       Done / Back to Home
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       onClick={() => setProblemSolvedMessage(false)}
                       className="rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-surface px-5 py-2.5 text-sm font-semibold text-emerald-800 dark:text-emerald-200"
                     >
                       Browse more answers
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -818,12 +819,12 @@ export function HomePage() {
                   {filteredFaqs.length === 0 && !searchingFaqs && (
                     <div className="py-8 text-center">
                       <p className="text-sm text-ink-600">No knowledge base articles matched your query.</p>
-                      <button
+                      <Button variant="ghost"
                         onClick={() => choosePath("ticket")}
                         className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-brand-700"
                       >
                         Submit this as a Ticket instead &rarr;
-                      </button>
+                      </Button>
                     </div>
                   )}
 
@@ -837,7 +838,7 @@ export function HomePage() {
                             isOpen ? "border-brand-500 bg-paper/60 shadow-sm" : "border-line bg-paper/30 hover:border-brand-300"
                           }`}
                         >
-                          <button
+                          <Button variant="ghost"
                             onClick={() => setActiveFaqAccordion(isOpen ? null : faq.id)}
                             className="flex w-full items-center justify-between p-4 text-left font-semibold text-ink-800"
                           >
@@ -855,7 +856,7 @@ export function HomePage() {
                             >
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                             </svg>
-                          </button>
+                          </Button>
 
                           {isOpen && (
                             <div className="border-t border-line px-5 py-4 animate-fadeIn">
@@ -869,13 +870,13 @@ export function HomePage() {
                                   Did this solution resolve your issue?
                                 </span>
                                 <div className="flex items-center gap-2">
-                                  <button
+                                  <Button variant="ghost"
                                     onClick={() => setProblemSolvedMessage(true)}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition"
                                   >
                                     👍 Yes, solved!
-                                  </button>
-                                  <button
+                                  </Button>
+                                  <Button variant="ghost"
                                     onClick={() => {
                                       setTicketSubject(`Inquiry: ${faq.question}`);
                                       choosePath("ticket");
@@ -883,7 +884,7 @@ export function HomePage() {
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-800 hover:bg-paper transition"
                                   >
                                     👎 Still need help (Open ticket)
-                                  </button>
+                                  </Button>
                                 </div>
                               </div>
                             </div>
@@ -947,19 +948,19 @@ export function HomePage() {
 
               <div className="border-t border-line pt-4 text-xs text-ink-500 max-w-md mx-auto">
                 Need immediate help without an account? You can{" "}
-                <button
+                <Button variant="ghost"
                   onClick={() => choosePath("solve")}
                   className="text-brand-600 font-semibold underline hover:text-brand-700"
                 >
                   search the knowledge base
-                </button>{" "}
+                </Button>{" "}
                 or{" "}
-                <button
+                <Button variant="ghost"
                   onClick={() => choosePath("status")}
                   className="text-brand-600 font-semibold underline hover:text-brand-700"
                 >
                   check existing ticket status
-                </button>
+                </Button>
                 .
               </div>
             </div>
@@ -986,7 +987,7 @@ export function HomePage() {
                     {dbTopics.map((topic) => {
                       const isSelected = ticketTopicId === topic.id;
                       return (
-                        <button
+                        <Button variant="ghost"
                           key={topic.id}
                           onClick={() => {
                             setTicketTopicId(topic.id);
@@ -1010,19 +1011,19 @@ export function HomePage() {
                           <div className="mt-3 flex items-center gap-2 text-[11px] text-ink-400">
                             <span>Priority: <strong className="text-ink-600 capitalize">{topic.priority}</strong></span>
                           </div>
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
 
                   <div className="pt-4 border-t border-line flex justify-end">
-                    <button
+                    <Button variant="ghost"
                       disabled={!ticketTopicId}
                       onClick={() => setWizardStep(3)}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow disabled:opacity-50 hover:bg-brand-700 transition"
                     >
                       Continue &rarr;
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1056,7 +1057,7 @@ export function HomePage() {
                             >
                               Read full article &rarr;
                             </NavLink>
-                            <button
+                            <Button variant="ghost"
                               onClick={() => {
                                 setProblemSolvedMessage(true);
                                 setCurrentPath("solve");
@@ -1064,7 +1065,7 @@ export function HomePage() {
                               className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-700"
                             >
                               This solved it!
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       ))}
@@ -1078,18 +1079,18 @@ export function HomePage() {
                   )}
 
                   <div className="pt-4 border-t border-line flex items-center justify-between">
-                    <button
+                    <Button variant="ghost"
                       onClick={() => setWizardStep(2)}
                       className="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-ink-600 hover:bg-paper"
                     >
                       &larr; Change Topic
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       onClick={() => setWizardStep(4)}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow hover:bg-brand-700 transition"
                     >
                       {ticketTopicFaqs.length > 0 ? "I still need to submit a ticket &rarr;" : "Proceed to details &rarr;"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1183,19 +1184,19 @@ export function HomePage() {
                   </div>
 
                   <div className="pt-4 border-t border-line flex items-center justify-between">
-                    <button
+                    <Button variant="ghost"
                       onClick={() => setWizardStep(3)}
                       className="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-ink-600 hover:bg-paper"
                     >
                       &larr; Back
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       disabled={!ticketRequesterName.trim() || !ticketRequesterEmail.trim()}
                       onClick={() => setWizardStep(5)}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow disabled:opacity-50 hover:bg-brand-700 transition"
                     >
                       Next: Issue Details &rarr;
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1231,7 +1232,7 @@ export function HomePage() {
                       </label>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {(["low", "normal", "high", "emergency"] as Priority[]).map((pri) => (
-                          <button
+                          <Button variant="ghost"
                             type="button"
                             key={pri}
                             onClick={() => setTicketPriority(pri)}
@@ -1246,7 +1247,7 @@ export function HomePage() {
                             }`}
                           >
                             {pri}
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     </div>
@@ -1306,13 +1307,13 @@ export function HomePage() {
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-surface border border-line px-2.5 py-1 text-xs text-ink-800"
                               >
                                 📄 {file.name} ({(file.size / 1024).toFixed(0)} KB)
-                                <button
+                                <Button variant="ghost"
                                   type="button"
                                   onClick={() => removeFile(i)}
                                   className="text-rose-500 hover:text-rose-700 font-bold ml-1"
                                 >
                                   &times;
-                                </button>
+                                </Button>
                               </span>
                             ))}
                           </div>
@@ -1322,19 +1323,19 @@ export function HomePage() {
                   </div>
 
                   <div className="pt-4 border-t border-line flex items-center justify-between">
-                    <button
+                    <Button variant="ghost"
                       onClick={() => setWizardStep(4)}
                       className="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-ink-600 hover:bg-paper"
                     >
                       &larr; Back
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       disabled={!ticketSubject.trim() || !ticketBody.trim()}
                       onClick={() => setWizardStep(6)}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow disabled:opacity-50 hover:bg-brand-700 transition"
                     >
                       Review Summary &rarr;
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1409,7 +1410,7 @@ export function HomePage() {
                   </div>
 
                   <div className="pt-4 border-t border-line flex items-center justify-between">
-                    <button
+                    <Button variant="ghost"
                       disabled={submittingTicket}
                       onClick={() => setWizardStep(5)}
                       title="Edit details"
@@ -1417,8 +1418,8 @@ export function HomePage() {
                       className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line text-ink-600 transition-colors hover:bg-paper"
                     >
                       <Pencil className="h-4 w-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="default"
                       disabled={submittingTicket}
                       onClick={handleSubmitTicket}
                       className="rounded-xl bg-brand-600 px-8 py-3 font-bold text-white shadow-lg hover:bg-brand-700 disabled:opacity-50 transition flex items-center gap-2"
@@ -1434,7 +1435,7 @@ export function HomePage() {
                       ) : (
                         "Submit Ticket Now 🚀"
                       )}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1468,18 +1469,18 @@ export function HomePage() {
                   </div>
 
                   <div className="flex flex-wrap justify-center gap-3 pt-4">
-                    <button
+                    <Button variant="ghost"
                       onClick={() => navigate(`/tickets/${createdTicketResult.id}?guest=1&email=${encodeURIComponent(ticketRequesterEmail)}`)}
                       className="rounded-xl bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow hover:bg-brand-700 transition"
                     >
                       View Ticket Thread Now &rarr;
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       onClick={resetWizard}
                       className="rounded-xl border border-line bg-paper px-6 py-3 text-sm font-semibold text-ink-800 hover:bg-surface transition"
                     >
                       Return to Assistant
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1532,13 +1533,13 @@ export function HomePage() {
                   </div>
 
                   <div className="sm:col-span-2 flex justify-end">
-                    <button
+                    <Button variant="default"
                       type="submit"
                       disabled={statusSearching}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow hover:bg-brand-700 disabled:opacity-50 transition flex items-center gap-2"
                     >
                       {statusSearching ? "Searching Database..." : "Look Up Ticket Status 🔍"}
-                    </button>
+                    </Button>
                   </div>
                 </form>
               </div>
@@ -1593,7 +1594,7 @@ export function HomePage() {
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-line">
-                    <button
+                    <Button variant="ghost"
                       onClick={() => {
                         setStatusResult(null);
                         setStatusNumber("");
@@ -1601,13 +1602,13 @@ export function HomePage() {
                       className="text-xs font-semibold text-ink-600 hover:text-ink-800"
                     >
                       Check a different ticket
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="default"
                       onClick={openFullTicketView}
                       className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow hover:bg-brand-700 transition"
                     >
                       Open Full Ticket & Conversation &rarr;
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1679,12 +1680,12 @@ export function HomePage() {
                 )}
 
                 <div className="pt-4 border-t border-line flex justify-end">
-                  <button
+                  <Button variant="ghost"
                     onClick={() => choosePath("ticket")}
                     className="rounded-xl bg-brand-600 px-6 py-2.5 font-bold text-white shadow hover:bg-brand-700 transition"
                   >
                     Open a Ticket with our Team &rarr;
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

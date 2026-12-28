@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu'
+import { Button } from '../components/ui/button'
 import {
   adminGroupForPath,
   adminGroupsForRole,
@@ -120,13 +121,15 @@ function NoMatches({ onClear }: { onClear: () => void }) {
     <div className="mx-1 mt-2 rounded-xl border border-dashed border-line px-3 py-6 text-center dark:border-slate-800">
       <SearchX className="mx-auto h-5 w-5 text-ink-400 dark:text-slate-500" />
       <p className="mt-2 text-xs text-ink-500 dark:text-slate-400">No menu items match your filter.</p>
-      <button
+      <Button
         type="button"
+        variant="link"
+        size="sm"
         onClick={onClear}
-        className="mt-2 text-xs font-semibold text-brand-600 transition hover:text-brand-700 dark:text-brand-100 dark:hover:text-white"
+        className="mt-2 h-auto p-0 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-100 dark:hover:text-white"
       >
         Clear filter
-      </button>
+      </Button>
     </div>
   )
 }
@@ -254,14 +257,16 @@ export function StaffLayout() {
             </span>
           </span>
         </NavLink>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           aria-label="Close navigation"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-500 transition hover:bg-paper hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white md:hidden"
+          className="h-9 w-9 shrink-0 rounded-lg text-ink-500 hover:bg-paper hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white md:hidden"
           onClick={() => setOpen(false)}
         >
           <X className="h-5 w-5" />
-        </button>
+        </Button>
       </div>
 
       {/* Filter */}
@@ -282,17 +287,19 @@ export function StaffLayout() {
           className="w-full rounded-xl border border-line bg-paper py-2.5 pl-9 pr-10 text-sm text-ink-900 outline-none transition placeholder:text-ink-400 focus:border-brand-500 focus:bg-surface focus:ring-2 focus:ring-brand-500/20 dark:border-slate-800 dark:bg-slate-900/70 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-brand-500 dark:focus:bg-slate-900 dark:focus:ring-brand-500/30"
         />
         {navQ ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             aria-label="Clear filter"
             onClick={() => {
               setNavQ('')
               searchRef.current?.focus()
             }}
-            className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-400 transition hover:bg-paper hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="absolute right-1.5 top-1/2 h-6 w-6 -translate-y-1/2 rounded-md text-ink-400 hover:bg-paper hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         ) : (
           <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] font-medium text-ink-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
             /
@@ -310,10 +317,11 @@ export function StaffLayout() {
             const GroupIcon = group.icon
             return (
               <div key={group.id}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   aria-expanded={isGroupExpanded}
-                  className={`group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider transition ${
+                  className={`group flex h-auto min-h-10 w-full items-center justify-start gap-2.5 rounded-xl px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider transition ${
                     isCurrentGroup
                       ? 'text-ink-900 dark:text-white'
                       : 'text-ink-500 hover:bg-paper hover:text-ink-800 dark:text-slate-400 dark:hover:bg-slate-900/60 dark:hover:text-slate-200'
@@ -339,7 +347,7 @@ export function StaffLayout() {
                       isGroupExpanded ? 'rotate-0' : '-rotate-90'
                     }`}
                   />
-                </button>
+                </Button>
                 <div
                   className={`grid transition-all duration-200 ease-out ${
                     isGroupExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
@@ -379,18 +387,20 @@ export function StaffLayout() {
             </span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-300 transition group-hover:text-ink-600 dark:text-slate-600 dark:group-hover:text-slate-300" />
           </NavLink>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             title="Sign out"
             aria-label="Sign out"
             onClick={() => {
               logout()
               navigate('/scp/login')
             }}
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+            className="h-8 w-8 shrink-0 rounded-lg text-ink-400 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
           >
             <LogOut className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         <NavLink
@@ -408,10 +418,11 @@ export function StaffLayout() {
   return (
     <div className="min-h-dvh bg-paper">
       {open ? (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           aria-label="Close menu"
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 h-auto min-h-0 w-auto rounded-none bg-black/40 p-0 backdrop-blur-sm hover:bg-black/40 md:hidden"
           onClick={() => setOpen(false)}
         />
       ) : null}
@@ -431,23 +442,26 @@ export function StaffLayout() {
         <header className={`fixed top-0 right-0 z-30 border-b border-line bg-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur ${sidebarVisible ? 'left-0 md:left-[16.5rem]' : 'left-0'}`}>
           <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 type="button"
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm md:hidden"
+                variant="outline"
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm md:hidden"
                 onClick={() => setOpen((v) => !v)}
               >
                 <Menu className="h-4 w-4" />
                 Menu
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="outline"
+                size="icon"
                 title={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
                 aria-label={sidebarVisible ? 'Collapse sidebar' : 'Expand sidebar'}
-                className="hidden h-9 w-9 items-center justify-center rounded-lg border border-line text-ink-600 transition hover:bg-paper hover:text-ink-950 dark:hover:text-ink-800 md:inline-flex"
+                className="hidden h-9 w-9 rounded-lg text-ink-600 hover:bg-paper hover:text-ink-950 dark:hover:text-ink-800 md:inline-flex"
                 onClick={toggleSidebar}
               >
                 {sidebarVisible ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
-              </button>
+              </Button>
             </div>
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <ThemeToggle variant="ghost" />
@@ -455,13 +469,15 @@ export function StaffLayout() {
               {/* Avatar dropdown */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button
+                  <Button
                     type="button"
-                    className="group flex items-center rounded-full ring-2 ring-transparent transition hover:ring-brand-500 focus:outline-none"
+                    variant="ghost"
+                    size="icon"
+                    className="group h-auto w-auto rounded-full p-0 ring-2 ring-transparent transition hover:bg-transparent hover:ring-brand-500 focus-visible:ring-brand-500"
                     aria-label="Account menu"
                   >
                     <UserAvatar name={user?.name} avatar={user?.avatar} size="md" />
-                  </button>
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
                   <DropdownMenuLabel className="font-normal">

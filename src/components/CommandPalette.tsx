@@ -6,6 +6,7 @@ import { adminGroupsForRole, agentGroupsForRole } from '../layouts/staffNav'
 import { isAdminRole, isStaffRole } from '../lib/roles'
 
 import { inputClass } from "./ui"
+import { Button } from "./ui/button"
 export function CommandPalette() {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -70,9 +71,10 @@ export function CommandPalette() {
           {items.length === 0 ? <li className="px-3 py-2 text-sm text-ink-600">Nothing matched.</li> : null}
           {items.map((item) => (
             <li key={item.to + item.label}>
-              <button
+              <Button
                 type="button"
-                className="w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
+                variant="ghost"
+                className="h-auto w-full justify-start rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
                 onClick={() => {
                   navigate(item.to)
                   setOpen(false)
@@ -80,7 +82,7 @@ export function CommandPalette() {
                 }}
               >
                 {item.label}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

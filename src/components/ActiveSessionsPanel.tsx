@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { btnGhost, Card } from './ui'
+import { Card } from './ui'
+import { Button } from './ui/button'
 import { useAuth } from '../context/AuthContext'
 import { formatDate } from '../lib/format'
 import { apiLogoutAll, listApiAuthSessions, revokeApiAuthSession, type ApiAuthSessionInfo } from '../lib/api'
@@ -73,14 +74,15 @@ export function ActiveSessionsPanel() {
           </p>
         </div>
         {sessions.length > 0 ? (
-          <button
+          <Button
             type="button"
             disabled={Boolean(busyId)}
             onClick={() => void onRevokeAll()}
-            className={`${btnGhost} text-rose-600`}
+            variant="outline"
+            className="text-rose-600"
           >
             {busyId === 'all' ? 'Signing out…' : 'Sign out all sessions'}
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -111,14 +113,15 @@ export function ActiveSessionsPanel() {
                   {item.expiresAt ? ` · Expires ${formatDate(item.expiresAt)}` : ''}
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
                 disabled={Boolean(busyId)}
                 onClick={() => void onRevoke(item)}
-                className={`${btnGhost} shrink-0 text-xs`}
+                variant="outline"
+                className="shrink-0 text-xs"
               >
                 {busyId === item.id ? 'Revoking…' : item.current ? 'Sign out' : 'Revoke'}
-              </button>
+              </Button>
             </div>
           ))}
         </div>

@@ -5,6 +5,7 @@ import { listApiBranches } from '../lib/api'
 
 import { inputClass } from "../components/ui"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { Button } from '../components/ui/button'
 
 export function RegisterPage() {
   const { register } = useAuth()
@@ -113,9 +114,9 @@ export function RegisterPage() {
           Confirm password
           <input required name="confirm" type="password" className={inputClass + " mt-1"} />
         </label>
-        <button type="submit" className="w-full rounded-xl bg-brand-600 py-2.5 font-semibold text-white">
+        <Button variant="default" type="submit" className="w-full rounded-xl bg-brand-600 py-2.5 font-semibold text-white">
           Register
-        </button>
+        </Button>
         <p className="text-center text-sm">
           Already have an account? <Link to="/login" className="font-medium text-brand-600">Sign in</Link>
         </p>

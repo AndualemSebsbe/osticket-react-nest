@@ -13,6 +13,7 @@ import {
 } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { saveSettings } from '../../lib/store'
+import { Button } from '../../components/ui/button'
 
 type SystemSection = 'general' | 'sessions' | 'datetime' | 'languages' | 'attachments' | 'maintenance'
 
@@ -171,7 +172,7 @@ export function AdminSystemSettings() {
       <Card>
         <div className="space-y-3 py-6 text-center">
           <p className="text-sm text-rose-600">{error || 'System settings could not be loaded.'}</p>
-          <button type="button" className={btnGhost} onClick={() => void load()}>Try again</button>
+          <Button variant="outline" type="button" className={btnGhost} onClick={() => void load()}>Try again</Button>
         </div>
       </Card>
     )
@@ -185,7 +186,7 @@ export function AdminSystemSettings() {
       <form onSubmit={onSave} className="space-y-5">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {sections.map((item) => (
-            <button
+            <Button variant="ghost"
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
@@ -194,7 +195,7 @@ export function AdminSystemSettings() {
               }`}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
         </div>
 
@@ -770,14 +771,14 @@ export function AdminSystemSettings() {
                   <div className="flex justify-between gap-3"><dt>Revoked</dt><dd>{data.stats.sessions?.revoked ?? 0}</dd></div>
                   <div className="flex justify-between gap-3"><dt>Total rows</dt><dd>{data.stats.sessions?.total ?? 0}</dd></div>
                 </dl>
-                <button
+                <Button variant="outline"
                   type="button"
                   className={`${btnGhost} mt-4 w-full`}
                   disabled={Boolean(busy) || ((data.stats.sessions?.expired ?? 0) === 0 && (data.stats.sessions?.revoked ?? 0) === 0)}
                   onClick={() => void runPurge('sessions')}
                 >
                   {busy === 'sessions' ? 'Purging…' : 'Purge expired sessions'}
-                </button>
+                </Button>
                 <p className="mt-2 text-xs text-ink-500">
                   Removes expired sessions and revoked rows older than 24 hours from ost_session.
                 </p>
@@ -792,14 +793,14 @@ export function AdminSystemSettings() {
                   <div className="flex justify-between gap-3"><dt>Newest</dt><dd className="text-right">{when(data.stats.logs.newest)}</dd></div>
                   <div className="flex justify-between gap-3"><dt>Oldest</dt><dd className="text-right">{when(data.stats.logs.oldest)}</dd></div>
                 </dl>
-                <button
+                <Button variant="outline"
                   type="button"
                   className={`${btnGhost} mt-4 w-full`}
                   disabled={Boolean(busy) || values.logGracePeriod === 0 || data.stats.logs.total === 0}
                   onClick={() => void runPurge('logs')}
                 >
                   {busy === 'logs' ? 'Purging…' : values.logGracePeriod === 0 ? 'Purge disabled' : 'Purge old logs'}
-                </button>
+                </Button>
                 <p className="mt-2 text-xs text-ink-500">
                   {values.logGracePeriod === 0 ? 'Set a purge period in General to enable this action.' : `Removes entries older than ${values.logGracePeriod} month${values.logGracePeriod === 1 ? '' : 's'}.`}
                 </p>
@@ -812,14 +813,14 @@ export function AdminSystemSettings() {
                   <div className="flex justify-between gap-3"><dt>Expired</dt><dd>{data.stats.locks.expired}</dd></div>
                   <div className="flex justify-between gap-3"><dt>Lock duration</dt><dd>{values.autolockMinutes ? `${values.autolockMinutes} min` : 'Disabled'}</dd></div>
                 </dl>
-                <button
+                <Button variant="outline"
                   type="button"
                   className={`${btnGhost} mt-4 w-full`}
                   disabled={Boolean(busy) || data.stats.locks.expired === 0}
                   onClick={() => void runPurge('locks')}
                 >
                   {busy === 'locks' ? 'Removing…' : 'Remove expired locks'}
-                </button>
+                </Button>
                 <p className="mt-2 text-xs text-ink-500">Locks expire after the collision avoidance duration without activity.</p>
               </div>
               <div className="rounded-2xl border border-line bg-paper p-4">
@@ -840,9 +841,9 @@ export function AdminSystemSettings() {
 
         <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-ink-500">Values are stored in the core namespace.</p>
-          <button className={btnPrimary} disabled={saving || Boolean(busy)}>
+          <Button variant="default" className={btnPrimary} disabled={saving || Boolean(busy)}>
             {saving ? 'Saving…' : 'Save changes'}
-          </button>
+          </Button>
         </div>
       </form>
     </Card>

@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import { ActivityChart } from "./ActivityChart";
 import { UserAvatar } from "./UserAvatar";
-import { Card, btnGhost, inputClass } from "./ui";
+import { Card, inputClass } from "./ui";
+import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "./ui/table";
 import { useAuth } from "../context/AuthContext";
@@ -418,26 +419,30 @@ export function AgentReportsPanel() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => void loadReport(queryParams)}
             disabled={refreshing}
-            className={`${btnGhost} inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
             />
             Refresh
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => void handleExport()}
             disabled={exporting || loading}
-            className={`${btnGhost} inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold`}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold"
           >
             <Download className="h-3.5 w-3.5" />
             {exporting ? "Exporting…" : "Export CSV"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -535,14 +540,16 @@ export function AgentReportsPanel() {
                 className={`${inputClass} pl-9 pr-8 text-sm`}
               />
               {searchInput ? (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   aria-label="Clear search"
                   onClick={handleClearSearch}
-                  className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-ink-400 hover:bg-paper hover:text-ink-800"
+                  className="absolute right-2 top-1/2 h-6 w-6 -translate-y-1/2 rounded-md text-ink-400 hover:bg-paper hover:text-ink-800"
                 >
                   <X className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               ) : null}
 
               {dropdownOpen ? (
@@ -567,9 +574,10 @@ export function AgentReportsPanel() {
                       const highlighted = idx === activeSuggestionIdx;
                       const selected = selectedStaffId === person.id;
                       return (
-                        <button
+                        <Button
                           key={person.id}
                           type="button"
+                          variant="ghost"
                           role="option"
                           aria-selected={selected || highlighted}
                           onMouseEnter={() => setActiveSuggestionIdx(idx)}
@@ -578,11 +586,11 @@ export function AgentReportsPanel() {
                             e.preventDefault();
                             handleSelectSuggestion(person);
                           }}
-                          className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                          className={`flex h-auto w-full items-center justify-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                             highlighted
-                              ? "bg-brand-50 text-brand-900 dark:bg-brand-500/20 dark:text-white"
+                              ? "bg-brand-50 text-brand-900 hover:bg-brand-50 dark:bg-brand-500/20 dark:text-white dark:hover:bg-brand-500/20"
                               : selected
-                                ? "bg-paper text-ink-900 dark:bg-slate-800 dark:text-white"
+                                ? "bg-paper text-ink-900 hover:bg-paper dark:bg-slate-800 dark:text-white dark:hover:bg-slate-800"
                                 : "text-ink-800 hover:bg-paper dark:text-slate-200 dark:hover:bg-slate-800/70"
                           }`}
                         >
@@ -612,7 +620,7 @@ export function AgentReportsPanel() {
                           {isSuperAdmin ? (
                             <RoleBadge role={person.role} />
                           ) : null}
-                        </button>
+                        </Button>
                       );
                     })
                   ) : (
@@ -660,18 +668,18 @@ export function AgentReportsPanel() {
               {PRESET_OPTIONS.map((opt) => {
                 const active = preset === opt.id;
                 return (
-                  <button
+                  <Button
                     key={opt.id}
                     type="button"
+                    variant={active ? "default" : "outline"}
+                    size="sm"
                     onClick={() => handlePresetChange(opt.id)}
-                    className={`min-h-10 rounded-xl px-3.5 text-xs font-semibold transition ${
-                      active
-                        ? "bg-brand-600 text-white shadow-sm"
-                        : "border border-line bg-surface text-ink-700 hover:bg-paper"
+                    className={`min-h-10 rounded-xl px-3.5 text-xs font-semibold ${
+                      active ? "" : "text-ink-700"
                     }`}
                   >
                     {opt.label}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -719,21 +727,21 @@ export function AgentReportsPanel() {
                     { id: "agent", label: "Agents" },
                   ] as const
                 ).map((item) => (
-                  <button
+                  <Button
                     key={item.id}
                     type="button"
+                    variant={roleFilter === item.id ? "default" : "ghost"}
+                    size="sm"
                     onClick={() => {
                       setRoleFilter(item.id);
                       setSelectedStaffId("");
                     }}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                      roleFilter === item.id
-                        ? "bg-brand-600 text-white"
-                        : "text-ink-600 hover:bg-paper"
+                    className={`h-auto rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                      roleFilter === item.id ? "" : "text-ink-600 hover:bg-paper"
                     }`}
                   >
                     {item.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : null}
@@ -760,14 +768,16 @@ export function AgentReportsPanel() {
             {selectedPerson ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">
                 Focused: {selectedPerson.name}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setSelectedStaffId("")}
                   aria-label="Show all matching staff"
-                  className="rounded-full p-0.5 hover:bg-white/20"
+                  className="h-auto w-auto rounded-full p-0.5 text-white hover:bg-white/20 hover:text-white"
                 >
                   <X className="h-3 w-3" />
-                </button>
+                </Button>
               </span>
             ) : (
               <span className="text-xs text-ink-500">

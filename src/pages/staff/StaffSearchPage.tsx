@@ -34,6 +34,7 @@ import {
 } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import type { Priority, TicketStatus } from '../../types'
+import { Button } from '../../components/ui/button'
 
 type Tab = 'criteria' | 'columns' | 'settings'
 
@@ -460,7 +461,7 @@ export function StaffSearchPage() {
       <PageHeader
         title="Advanced Ticket Search"
         subtitle="Combine ticket fields, custom form data, requester details, keywords, saved searches, and custom result columns."
-        actions={<><button type="button" className={btnGhost} onClick={newSearch}>New search</button><button type="button" className={btnPrimary} disabled={loading} onClick={() => void runSearch(1)}>{loading ? 'Searching…' : 'Search tickets'}</button></>}
+        actions={<><Button variant="outline" type="button" className={btnGhost} onClick={newSearch}>New search</Button><Button variant="default" type="button" className={btnPrimary} disabled={loading} onClick={() => void runSearch(1)}>{loading ? 'Searching…' : 'Search tickets'}</Button></>}
       />
 
       {optionsError ? <p className="mb-4 text-sm text-rose-600">{optionsError}</p> : null}
@@ -472,16 +473,16 @@ export function StaffSearchPage() {
           <Card>
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-semibold">My searches</h2>
-              <button type="button" className="text-xs font-medium text-brand-600" onClick={newSearch}>Clear</button>
+              <Button variant="ghost" type="button" className="text-xs font-medium text-brand-600" onClick={newSearch}>Clear</Button>
             </div>
             <div className="mt-3 space-y-1">
               {savedSearches.map((search) => (
                 <div key={search.id} className={`flex items-start gap-1 rounded-xl px-2 py-1.5 ${activeSavedId === search.id ? 'bg-brand-50 text-brand-800' : 'hover:bg-paper'}`}>
-                  <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => loadSaved(search)}>
+                  <Button variant="ghost" type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => loadSaved(search)}>
                     <span className="block truncate font-medium">{search.title}</span>
                     <span className="block text-xs text-ink-500">{search.owner ? 'Private' : 'Shared'}{search.config.criteria.length ? ` · ${search.config.criteria.length} criteria` : ''}</span>
-                  </button>
-                  {search.editable ? <button type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-600" title="Delete saved search" aria-label={`Delete saved search ${search.title}`} onClick={() => void removeSaved(search)}><Trash2 className="h-3.5 w-3.5" /></button> : null}
+                  </Button>
+                  {search.editable ? <Button variant="ghost" type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-600" title="Delete saved search" aria-label={`Delete saved search ${search.title}`} onClick={() => void removeSaved(search)}><Trash2 className="h-3.5 w-3.5" /></Button> : null}
                 </div>
               ))}
               {savedSearches.length === 0 ? <p className="text-sm text-ink-500">No saved searches yet.</p> : null}
@@ -518,7 +519,7 @@ export function StaffSearchPage() {
                 ['columns', 'Columns'],
                 ['settings', 'Settings'],
               ] as const).map(([value, label]) => (
-                <button key={value} type="button" onClick={() => setTab(value)} className={`rounded-full px-3 py-1.5 text-sm ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700'}`}>{label}</button>
+                <Button variant="ghost" key={value} type="button" onClick={() => setTab(value)} className={`rounded-full px-3 py-1.5 text-sm ${tab === value ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700'}`}>{label}</Button>
               ))}
             </div>
 
@@ -574,7 +575,7 @@ export function StaffSearchPage() {
                           </SelectContent>
                         </Select>
                         <div className="min-w-0">{renderCriterionValue(criterion)}</div>
-                        <button type="button" className={btnGhost} onClick={() => removeCriterion(index)} aria-label="Remove criterion">Remove</button>
+                        <Button variant="outline" type="button" className={btnGhost} onClick={() => removeCriterion(index)} aria-label="Remove criterion">Remove</Button>
                       </div>
                     )
                   })}
@@ -582,9 +583,9 @@ export function StaffSearchPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={btnGhost} onClick={addCriterion} disabled={!fields.length}>Add criterion</button>
-                  <button type="button" className={btnGhost} onClick={() => { setCriteria([]); setQ(''); setQuickFilterValue('') }}>Reset criteria</button>
-                  <button type="submit" className={btnPrimary} disabled={loading}>{loading ? 'Searching…' : 'Search'}</button>
+                  <Button variant="outline" type="button" className={btnGhost} onClick={addCriterion} disabled={!fields.length}>Add criterion</Button>
+                  <Button variant="outline" type="button" className={btnGhost} onClick={() => { setCriteria([]); setQ(''); setQuickFilterValue('') }}>Reset criteria</Button>
+                  <Button variant="default" type="submit" className={btnPrimary} disabled={loading}>{loading ? 'Searching…' : 'Search'}</Button>
                 </div>
               </form>
             ) : null}
@@ -594,7 +595,7 @@ export function StaffSearchPage() {
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-semibold">Selected columns</h2>
-                    <button type="button" className={btnGhost} onClick={() => setColumns((options?.defaults.columns.length ? options.defaults.columns : FALLBACK_COLUMNS).map((field) => 'path' in field ? field : columnFromField(field as ApiSearchField)) as ApiSearchColumn[])}>Use default columns</button>
+                    <Button variant="outline" type="button" className={btnGhost} onClick={() => setColumns((options?.defaults.columns.length ? options.defaults.columns : FALLBACK_COLUMNS).map((field) => 'path' in field ? field : columnFromField(field as ApiSearchField)) as ApiSearchColumn[])}>Use default columns</Button>
                   </div>
                   <div className="mt-3 space-y-2">
                     {columns.map((column, index) => (
@@ -603,9 +604,9 @@ export function StaffSearchPage() {
                         <input className={inputClass} value={column.label} onChange={(event) => updateColumn(column.path, { label: event.target.value })} aria-label="Column heading" />
                         <input type="number" min={40} className={inputClass} value={column.width ?? ''} onChange={(event) => updateColumn(column.path, { width: Number(event.target.value) || undefined })} placeholder="Width" aria-label="Column width" />
                         <div className="flex gap-1">
-                          <button type="button" className={btnGhost} disabled={index === 0} onClick={() => moveColumn(index, -1)} aria-label="Move column up">↑</button>
-                          <button type="button" className={btnGhost} disabled={index === columns.length - 1} onClick={() => moveColumn(index, 1)} aria-label="Move column down">↓</button>
-                          <button type="button" className={btnGhost} onClick={() => removeColumn(column.path)} aria-label="Remove column">×</button>
+                          <Button variant="outline" type="button" className={btnGhost} disabled={index === 0} onClick={() => moveColumn(index, -1)} aria-label="Move column up">↑</Button>
+                          <Button variant="outline" type="button" className={btnGhost} disabled={index === columns.length - 1} onClick={() => moveColumn(index, 1)} aria-label="Move column down">↓</Button>
+                          <Button variant="outline" type="button" className={btnGhost} onClick={() => removeColumn(column.path)} aria-label="Remove column">×</Button>
                         </div>
                       </div>
                     ))}
@@ -711,9 +712,9 @@ export function StaffSearchPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={btnPrimary} disabled={saving} onClick={() => void saveSearch()}>{saving ? 'Saving…' : activeSavedId ? 'Save changes' : 'Save search'}</button>
-                  <button type="button" className={btnGhost} disabled={saving} onClick={() => void saveDefaults()}>Save as my defaults</button>
-                  {activeSavedId ? <button type="button" title="Delete saved search" aria-label="Delete saved search" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50" onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}><Trash2 className="h-4 w-4" /></button> : null}
+                  <Button variant="default" type="button" className={btnPrimary} disabled={saving} onClick={() => void saveSearch()}>{saving ? 'Saving…' : activeSavedId ? 'Save changes' : 'Save search'}</Button>
+                  <Button variant="outline" type="button" className={btnGhost} disabled={saving} onClick={() => void saveDefaults()}>Save as my defaults</Button>
+                  {activeSavedId ? <Button variant="ghost" type="button" title="Delete saved search" aria-label="Delete saved search" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-rose-600 transition-colors hover:bg-rose-50" onClick={() => { const current = savedSearches.find((item) => item.id === activeSavedId); if (current) void removeSaved(current) }}><Trash2 className="h-4 w-4" /></Button> : null}
                 </div>
                 <p className="text-xs text-ink-500">Saving stores the keyword, criteria, columns, sorting, quick filter, page size, and export preference in the queue tables.</p>
               </div>
@@ -763,11 +764,11 @@ export function StaffSearchPage() {
                             void runSearch(1, { quickFilter, quickFilterValue: quickFilterValue || undefined })
                           }}
                         />
-                        <button type="button" className={btnGhost} onClick={() => void runSearch(1, { quickFilter, quickFilterValue: quickFilterValue || undefined })}>Apply</button>
+                        <Button variant="outline" type="button" className={btnGhost} onClick={() => void runSearch(1, { quickFilter, quickFilterValue: quickFilterValue || undefined })}>Apply</Button>
                       </div>
                     )
                   ) : null}
-                  <button type="button" className={btnGhost} onClick={() => void exportCsv()}>Export CSV</button>
+                  <Button variant="outline" type="button" className={btnGhost} onClick={() => void exportCsv()}>Export CSV</Button>
                 </div>
               </div>
 
@@ -783,9 +784,9 @@ export function StaffSearchPage() {
                           variant="header"
                           className="whitespace-nowrap px-4 py-3 font-medium"
                         >
-                          <button type="button" className={active ? 'text-brand-700' : ''} onClick={() => definition ? changeSort(definition) : undefined}>
+                          <Button variant="ghost" type="button" className={active ? 'text-brand-700' : ''} onClick={() => definition ? changeSort(definition) : undefined}>
                             {column.label}{active ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : ''}
-                          </button>
+                          </Button>
                         </TableCell>
                       )
                     })}
@@ -811,9 +812,9 @@ export function StaffSearchPage() {
               ) : null}
               {results.pages > 1 ? (
                 <div className="mt-4 flex items-center justify-between gap-3">
-                  <button type="button" className={btnGhost} disabled={results.page <= 1 || loading} onClick={() => void runSearch(results.page - 1)}>Previous</button>
+                  <Button variant="outline" type="button" className={btnGhost} disabled={results.page <= 1 || loading} onClick={() => void runSearch(results.page - 1)}>Previous</Button>
                   <span className="text-sm text-ink-600">Page {results.page} of {results.pages}</span>
-                  <button type="button" className={btnGhost} disabled={results.page >= results.pages || loading} onClick={() => void runSearch(results.page + 1)}>Next</button>
+                  <Button variant="outline" type="button" className={btnGhost} disabled={results.page >= results.pages || loading} onClick={() => void runSearch(results.page + 1)}>Next</Button>
                 </div>
               ) : null}
             </Card>
@@ -822,8 +823,8 @@ export function StaffSearchPage() {
               <h2 className="font-semibold">Start searching</h2>
               <p className="mt-1 text-sm text-ink-600">Add one or more criteria, enter keywords, or load a saved search. Results update with the columns and sorting you choose.</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button type="button" className={btnPrimary} onClick={() => void runSearch(1)}>Show recent tickets</button>
-                <button type="button" className={btnGhost} onClick={addCriterion} disabled={!fields.length}>Add criterion</button>
+                <Button variant="default" type="button" className={btnPrimary} onClick={() => void runSearch(1)}>Show recent tickets</Button>
+                <Button variant="outline" type="button" className={btnGhost} onClick={addCriterion} disabled={!fields.length}>Add criterion</Button>
               </div>
             </Card>
           )}

@@ -6,6 +6,7 @@ import { useDb } from '../hooks/useDb'
 import { canAccessTicket, editClientTicket, getTicket } from '../lib/store'
 import { inputClass } from "../components/ui"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { Button } from '../components/ui/button'
 
 export function EditTicketPage() {
   const { id } = useParams()
@@ -72,9 +73,9 @@ export function EditTicketPage() {
           </div>
         </div>
         {error ? <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-        <button type="submit" disabled={saving} className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        <Button variant="default" type="submit" disabled={saving} className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {saving ? 'Saving…' : 'Save changes'}
-        </button>
+        </Button>
       </form>
     </div>
   )

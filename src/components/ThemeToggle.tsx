@@ -1,4 +1,5 @@
 import { useTheme } from '../context/ThemeContext'
+import { Button } from './ui/button'
 
 export interface ThemeToggleProps {
   className?: string
@@ -66,13 +67,15 @@ export function ThemeToggle({
           {isDark ? <MoonIcon className="h-4 w-4 text-amber-300" /> : <SunIcon className="h-4 w-4 text-amber-300" />}
           <span>Dark mode</span>
         </span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           role="switch"
           aria-checked={isDark}
           aria-label="Toggle dark mode"
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-white/50 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
             isDark ? 'bg-blue-400' : 'bg-white/30'
           }`}
         >
@@ -81,7 +84,7 @@ export function ThemeToggle({
               isDark ? 'translate-x-5' : 'translate-x-0'
             }`}
           />
-        </button>
+        </Button>
       </div>
     )
   }
@@ -96,14 +99,16 @@ export function ThemeToggle({
             <span className="hidden sm:inline">{isDark ? 'Dark' : 'Light'}</span>
           </span>
         ) : null}
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           role="switch"
           aria-checked={isDark}
           aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
           title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-white/50 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-white/50 ${
             isDark ? 'bg-blue-500' : 'bg-white/25'
           }`}
         >
@@ -118,7 +123,7 @@ export function ThemeToggle({
               <SunIcon className="h-3 w-3 text-amber-500" />
             )}
           </span>
-        </button>
+        </Button>
       </div>
     )
   }
@@ -133,14 +138,16 @@ export function ThemeToggle({
           {isDark ? <MoonIcon className="text-blue-400" /> : <SunIcon className="text-amber-500" />}
           <span>{isDark ? 'Dark' : 'Light'}</span>
         </span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           role="switch"
           aria-checked={isDark}
           aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
           title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-blue-500 ${
             isDark ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
           }`}
         >
@@ -155,7 +162,7 @@ export function ThemeToggle({
               <SunIcon className="h-3 w-3 text-amber-500" />
             )}
           </span>
-        </button>
+        </Button>
       </div>
     )
   }
@@ -169,14 +176,16 @@ export function ThemeToggle({
           <span className="hidden sm:inline">{isDark ? 'Dark' : 'Light'}</span>
         </span>
       ) : null}
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         role="switch"
         aria-checked={isDark}
         aria-label={isDark ? 'Switch off dark mode' : 'Switch on dark mode'}
         title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
         onClick={toggle}
-        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand-500 ${
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 transition-colors duration-200 ease-in-out hover:bg-transparent focus-visible:ring-brand-500 ${
           isDark ? 'bg-brand-600' : 'bg-slate-300 dark:bg-slate-700'
         }`}
       >
@@ -191,7 +200,7 @@ export function ThemeToggle({
             <SunIcon className="h-3 w-3 text-amber-500" />
           )}
         </span>
-      </button>
+      </Button>
     </div>
   )
 }

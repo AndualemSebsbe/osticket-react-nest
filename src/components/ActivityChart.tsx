@@ -1,5 +1,6 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import type { DashboardPlotData } from '../lib/api'
+import { Button } from './ui/button'
 
 export const EVENT_COLORS: Record<string, string> = {
   Open: '#2563eb', // blue
@@ -77,14 +78,16 @@ export function ActivityChart({
           const isVisible = visibleSeries[e] !== false
           const total = plots.totals[e] ?? 0
           return (
-            <button
+            <Button
               key={e}
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => onToggleSeries(e)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition ${
+              className={`inline-flex h-auto items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                 isVisible
-                  ? 'border border-line bg-surface text-ink-800 shadow-sm'
-                  : 'bg-paper text-ink-400 line-through opacity-60'
+                  ? 'border border-line bg-surface text-ink-800 shadow-sm hover:bg-surface'
+                  : 'bg-paper text-ink-400 line-through opacity-60 hover:bg-paper'
               }`}
             >
               <span
@@ -93,7 +96,7 @@ export function ActivityChart({
               />
               <span>{e}</span>
               <span className="font-semibold text-ink-500">({total})</span>
-            </button>
+            </Button>
           )
         })}
       </div>

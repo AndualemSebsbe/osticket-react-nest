@@ -3,6 +3,7 @@ import { useState } from "react";
 import { formatDate } from "../lib/format";
 import { downloadApiTicketAttachment } from "../lib/api";
 import type { Message, MessageKind } from "../types";
+import { Button } from "./ui/button";
 
 function bubble(kind: MessageKind, internal?: boolean) {
   if (internal) return "flex bg-amber-50 border-amber-200";
@@ -69,7 +70,7 @@ export function TicketThread({
               {formatDate(m.createdAt)}
             </time>
           </div>
-          {m.recipients?.length ? <div className="mb-2"><button type="button" className="text-xs text-brand-700 underline" onClick={() => setRecipientMessage(recipientMessage === m.id ? null : m.id)}>View email recipients</button>{recipientMessage === m.id ? <p className="mt-1 break-all text-xs text-ink-500">To: {m.recipients.join(', ')}</p> : null}</div> : null}
+          {m.recipients?.length ? <div className="mb-2"><Button type="button" variant="link" className="h-auto p-0 text-xs text-brand-700 underline" onClick={() => setRecipientMessage(recipientMessage === m.id ? null : m.id)}>View email recipients</Button>{recipientMessage === m.id ? <p className="mt-1 break-all text-xs text-ink-500">To: {m.recipients.join(', ')}</p> : null}</div> : null}
           {/<[a-z][\s\S]*>/i.test(m.body) ? (
             <div
               className="prose dark:prose-invert max-w-none text-sm leading-6 break-words"

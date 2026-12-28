@@ -56,6 +56,7 @@ import {
   type ApiTicketStatus,
   type ApiTicketStatusInput,
 } from '../../lib/api'
+import { Button } from '../../components/ui/button'
 
 type MainTab = 'lists' | 'statuses'
 type EditorTab = 'definition' | 'items' | 'properties' | 'forms'
@@ -778,14 +779,14 @@ export function AdminListsPage() {
         {/* Editor Top Bar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={closeEditor}
               className="inline-flex size-9 items-center justify-center rounded-lg border border-line bg-surface text-ink-600 hover:bg-paper hover:text-ink-900 transition-colors"
               title="Back to Custom Lists"
             >
               <ArrowLeft className="size-4" />
-            </button>
+            </Button>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-bold text-ink-900">
@@ -804,21 +805,21 @@ export function AdminListsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button variant="outline"
               type="button"
               onClick={closeEditor}
               className={btnGhost}
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button variant="default"
               type="button"
               onClick={handleSaveList}
               disabled={saving}
               className={btnPrimary}
             >
               {saving ? 'Saving...' : isNewList ? 'Add List' : 'Save Changes'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -839,7 +840,7 @@ export function AdminListsPage() {
         {/* Tab Navigation */}
         <div className="border-b border-line">
           <nav className="-mb-px flex space-x-6">
-            <button
+            <Button variant="ghost"
               type="button"
               onClick={() => setEditorTab('definition')}
               className={`flex items-center gap-2 border-b-2 py-3 text-sm font-medium transition-colors ${
@@ -850,11 +851,11 @@ export function AdminListsPage() {
             >
               <Settings className="size-4" />
               <span>Definition</span>
-            </button>
+            </Button>
 
             {!isNewList && (
               <>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setEditorTab('items')}
                   className={`flex items-center gap-2 border-b-2 py-3 text-sm font-medium transition-colors ${
@@ -868,9 +869,9 @@ export function AdminListsPage() {
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                     {currentList?.itemCount ?? 0}
                   </span>
-                </button>
+                </Button>
 
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setEditorTab('properties')}
                   className={`flex items-center gap-2 border-b-2 py-3 text-sm font-medium transition-colors ${
@@ -886,9 +887,9 @@ export function AdminListsPage() {
                       {currentList.properties.length}
                     </span>
                   ) : null}
-                </button>
+                </Button>
 
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setEditorTab('forms')}
                   className={`flex items-center gap-2 border-b-2 py-3 text-sm font-medium transition-colors ${
@@ -904,7 +905,7 @@ export function AdminListsPage() {
                       {currentList.formsCount}
                     </span>
                   ) : null}
-                </button>
+                </Button>
               </>
             )}
           </nav>
@@ -982,12 +983,12 @@ export function AdminListsPage() {
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-line">
-                <button type="button" onClick={closeEditor} className={btnGhost}>
+                <Button variant="outline" type="button" onClick={closeEditor} className={btnGhost}>
                   Cancel
-                </button>
-                <button type="submit" disabled={saving} className={btnPrimary}>
+                </Button>
+                <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                   {saving ? 'Saving...' : isNewList ? 'Add List' : 'Save Changes'}
-                </button>
+                </Button>
               </div>
             </form>
           </Card>
@@ -1015,21 +1016,21 @@ export function AdminListsPage() {
                     <span className="text-xs font-semibold text-ink-700">
                       {selectedItemIds.length} selected:
                     </span>
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => handleMassItemAction('enable')}
                       className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
                     >
                       Enable
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => handleMassItemAction('disable')}
                       className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       Disable
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => handleMassItemAction('delete')}
                       title="Delete selected items"
@@ -1037,27 +1038,27 @@ export function AdminListsPage() {
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                     >
                       <Trash2 className="size-4" />
-                    </button>
+                    </Button>
                   </div>
                 )}
 
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setImportModalOpen(true)}
                   className={btnGhost}
                 >
                   <Upload className="mr-1.5 size-4" />
                   Import Items
-                </button>
+                </Button>
 
-                <button
+                <Button variant="default"
                   type="button"
                   onClick={openAddItemModal}
                   className={btnPrimary}
                 >
                   <Plus className="mr-1.5 size-4" />
                   Add New Item
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -1139,7 +1140,7 @@ export function AdminListsPage() {
                           {currentList.sortMode === 'SortCol' && (
                             <TableCell className="px-3 py-3 text-center">
                               <div className="flex items-center justify-center gap-1">
-                                <button
+                                <Button variant="ghost"
                                   type="button"
                                   disabled={idx === 0}
                                   onClick={() => handleMoveItem(idx, 'up')}
@@ -1147,8 +1148,8 @@ export function AdminListsPage() {
                                   title="Move item up"
                                 >
                                   <ArrowUp className="size-3.5" />
-                                </button>
-                                <button
+                                </Button>
+                                <Button variant="ghost"
                                   type="button"
                                   disabled={idx === filteredItems.length - 1}
                                   onClick={() => handleMoveItem(idx, 'down')}
@@ -1156,19 +1157,19 @@ export function AdminListsPage() {
                                   title="Move item down"
                                 >
                                   <ArrowDown className="size-3.5" />
-                                </button>
+                                </Button>
                               </div>
                             </TableCell>
                           )}
 
                           <TableCell className="px-4 py-3 font-medium text-ink-900">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => openEditItemModal(item)}
                               className="hover:text-brand-600 hover:underline text-left"
                             >
                               {item.value}
-                            </button>
+                            </Button>
                           </TableCell>
 
                           <TableCell className="px-4 py-3 text-ink-600 text-xs">
@@ -1182,7 +1183,7 @@ export function AdminListsPage() {
                           </TableCell>
 
                           <TableCell className="px-4 py-3">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => handleToggleItemStatus(item)}
                               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium border transition-colors ${
@@ -1202,7 +1203,7 @@ export function AdminListsPage() {
                                   Disabled
                                 </>
                               )}
-                            </button>
+                            </Button>
                           </TableCell>
 
                           {currentList.properties.map(p => (
@@ -1215,22 +1216,22 @@ export function AdminListsPage() {
 
                           <TableCell className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1">
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => openEditItemModal(item)}
                                 className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
                                 title="Edit item"
                               >
                                 <Edit3 className="size-4" />
-                              </button>
-                              <button
+                              </Button>
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => handleDeleteItem(item.id, item.value)}
                                 className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
                                 title="Delete item"
                               >
                                 <Trash2 className="size-4" />
-                              </button>
+                              </Button>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -1271,10 +1272,10 @@ export function AdminListsPage() {
                   <p className="text-xs text-ink-500 mt-1 mb-4">
                     Items will only consist of a Value and Abbreviation unless custom properties are added.
                   </p>
-                  <button type="button" onClick={handleAddPropertyRow} className={btnGhost}>
+                  <Button variant="outline" type="button" onClick={handleAddPropertyRow} className={btnGhost}>
                     <Plus className="mr-1.5 size-4" />
                     Add First Property
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -1346,14 +1347,14 @@ export function AdminListsPage() {
                               />
                             </TableCell>
                             <TableCell className="px-3 py-2.5 text-center">
-                              <button
+                              <Button variant="ghost"
                                 type="button"
                                 onClick={() => handleDeletePropertyField(idx)}
                                 className="p-1 text-ink-400 hover:text-rose-600 rounded"
                                 title="Delete property"
                               >
                                 <Trash2 className="size-4" />
-                              </button>
+                              </Button>
                             </TableCell>
                           </TableRow>
                         )
@@ -1362,23 +1363,23 @@ export function AdminListsPage() {
                   </Table>
 
                   <div className="flex items-center justify-between pt-3">
-                    <button
+                    <Button variant="outline"
                       type="button"
                       onClick={handleAddPropertyRow}
                       className={btnGhost}
                     >
                       <Plus className="mr-1.5 size-4" />
                       Add Another Property
-                    </button>
+                    </Button>
 
-                    <button
+                    <Button variant="default"
                       type="button"
                       onClick={handleSaveProperties}
                       disabled={saving}
                       className={btnPrimary}
                     >
                       {saving ? 'Saving...' : 'Save Properties'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1464,13 +1465,13 @@ export function AdminListsPage() {
                 <h3 className="text-base font-bold text-ink-900">
                   {editingItem ? 'Edit List Item' : 'Add New List Item'}
                 </h3>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setItemModalOpen(false)}
                   className="rounded-lg p-1 text-ink-400 hover:bg-paper hover:text-ink-700"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
 
               <form onSubmit={handleSaveItem} className="space-y-4">
@@ -1533,16 +1534,16 @@ export function AdminListsPage() {
                 )}
 
                 <div className="flex items-center justify-end gap-2 pt-4 border-t border-line">
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={() => setItemModalOpen(false)}
                     className={btnGhost}
                   >
                     Cancel
-                  </button>
-                  <button type="submit" disabled={saving} className={btnPrimary}>
+                  </Button>
+                  <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                     {saving ? 'Saving...' : editingItem ? 'Save Item' : 'Add Item'}
-                  </button>
+                  </Button>
                 </div>
               </form>
             </div>
@@ -1558,13 +1559,13 @@ export function AdminListsPage() {
                   <FileSpreadsheet className="size-5 text-brand-600" />
                   <h3 className="text-base font-bold text-ink-900">Import List Items</h3>
                 </div>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setImportModalOpen(false)}
                   className="rounded-lg p-1 text-ink-400 hover:bg-paper hover:text-ink-700"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
 
               <p className="text-xs text-ink-600 mb-3">
@@ -1591,21 +1592,21 @@ export function AdminListsPage() {
                     : 'Paste data above'}
                 </span>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     onClick={() => setImportModalOpen(false)}
                     className={btnGhost}
                   >
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="default"
                     type="button"
                     onClick={handleImportSubmit}
                     disabled={saving || !importText.trim()}
                     className={btnPrimary}
                   >
                     {saving ? 'Importing...' : 'Import Items'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -1627,7 +1628,7 @@ export function AdminListsPage() {
         subtitle="Reusable drop-down and type-ahead option lists for custom forms and ticket statuses."
         actions={
           <div className="flex items-center gap-2">
-            <button
+            <Button variant="outline"
               type="button"
               onClick={loadData}
               disabled={loading}
@@ -1635,25 +1636,25 @@ export function AdminListsPage() {
               title="Refresh list"
             >
               <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            </Button>
             {mainTab === 'lists' ? (
-              <button
+              <Button variant="default"
                 type="button"
                 onClick={openNewList}
                 className={btnPrimary}
               >
                 <Plus className="mr-1.5 size-4" />
                 Add New Custom List
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button variant="default"
                 type="button"
                 onClick={openAddStatusModal}
                 className={btnPrimary}
               >
                 <Plus className="mr-1.5 size-4" />
                 Add New Status
-              </button>
+              </Button>
             )}
           </div>
         }
@@ -1676,7 +1677,7 @@ export function AdminListsPage() {
       {/* Top Tab Bar: Custom Lists vs Ticket Statuses */}
       <div className="border-b border-line">
         <nav className="-mb-px flex space-x-6">
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => setMainTab('lists')}
             className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition-colors ${
@@ -1690,9 +1691,9 @@ export function AdminListsPage() {
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
               {lists.length}
             </span>
-          </button>
+          </Button>
 
-          <button
+          <Button variant="ghost"
             type="button"
             onClick={() => setMainTab('statuses')}
             className={`flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition-colors ${
@@ -1706,7 +1707,7 @@ export function AdminListsPage() {
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
               {statuses.length}
             </span>
-          </button>
+          </Button>
         </nav>
       </div>
 
@@ -1747,7 +1748,7 @@ export function AdminListsPage() {
                 <span className="text-xs font-semibold text-ink-700">
                   {selectedListIds.length} selected
                 </span>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={handleMassListDelete}
                   title="Delete selected lists"
@@ -1755,7 +1756,7 @@ export function AdminListsPage() {
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="size-4" />
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -1800,10 +1801,10 @@ export function AdminListsPage() {
                       <p className="text-xs text-ink-500 mt-1 mb-4">
                         Custom lists provide selectable options in custom forms and tickets.
                       </p>
-                      <button type="button" onClick={openNewList} className={btnPrimary}>
+                      <Button variant="default" type="button" onClick={openNewList} className={btnPrimary}>
                         <Plus className="mr-1.5 size-4" />
                         Add First Custom List
-                      </button>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -1833,13 +1834,13 @@ export function AdminListsPage() {
 
                         <TableCell className="px-4 py-3">
                           <div>
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => openList(list.id)}
                               className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
                             >
                               {list.namePlural || list.name}
-                            </button>
+                            </Button>
                             {list.namePlural && list.namePlural !== list.name && (
                               <p className="text-xs text-ink-500">Singular: {list.name}</p>
                             )}
@@ -1892,22 +1893,22 @@ export function AdminListsPage() {
 
                         <TableCell className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => openList(list.id)}
                               className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
                               title="Edit list"
                             >
                               <Edit3 className="size-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => handleDeleteList(list.id, list.name)}
                               className="p-1.5 text-ink-500 hover:text-rose-600 hover:bg-paper rounded-lg transition-colors"
                               title="Delete list"
                             >
                               <Trash2 className="size-4" />
-                            </button>
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1964,7 +1965,7 @@ export function AdminListsPage() {
                 <span className="text-xs font-semibold text-ink-700">
                   {selectedStatusIds.length} selected
                 </span>
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={handleMassStatusDelete}
                   title="Delete selected statuses"
@@ -1972,7 +1973,7 @@ export function AdminListsPage() {
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                 >
                   <Trash2 className="size-4" />
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -2017,10 +2018,10 @@ export function AdminListsPage() {
                       <p className="text-xs text-ink-500 mt-1 mb-4">
                         Ticket statuses control workflow states (Open, Closed, Archived, Deleted).
                       </p>
-                      <button type="button" onClick={openAddStatusModal} className={btnPrimary}>
+                      <Button variant="default" type="button" onClick={openAddStatusModal} className={btnPrimary}>
                         <Plus className="mr-1.5 size-4" />
                         Add Ticket Status
-                      </button>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -2052,13 +2053,13 @@ export function AdminListsPage() {
 
                         <TableCell className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => openEditStatusModal(status)}
                               className="font-semibold text-ink-900 hover:text-brand-600 hover:underline text-left"
                             >
                               {status.name}
-                            </button>
+                            </Button>
                             {status.isSystem && (
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 border border-slate-200">
                                 System
@@ -2106,15 +2107,15 @@ export function AdminListsPage() {
 
                         <TableCell className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <button
+                            <Button variant="ghost"
                               type="button"
                               onClick={() => openEditStatusModal(status)}
                               className="p-1.5 text-ink-500 hover:text-brand-600 hover:bg-paper rounded-lg transition-colors"
                               title="Edit status"
                             >
                               <Edit3 className="size-4" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="ghost"
                               type="button"
                               disabled={status.isSystem || status.ticketCount > 0}
                               onClick={() => handleDeleteStatus(status)}
@@ -2128,7 +2129,7 @@ export function AdminListsPage() {
                               }
                             >
                               <Trash2 className="size-4" />
-                            </button>
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -2155,13 +2156,13 @@ export function AdminListsPage() {
               <h3 className="text-base font-bold text-ink-900">
                 {editingStatus ? 'Edit Ticket Status' : 'Add New Ticket Status'}
               </h3>
-              <button
+              <Button variant="ghost"
                 type="button"
                 onClick={() => setStatusModalOpen(false)}
                 className="rounded-lg p-1 text-ink-400 hover:bg-paper hover:text-ink-700"
               >
                 <X className="size-4" />
-              </button>
+              </Button>
             </div>
 
             <form onSubmit={handleSaveStatus} className="space-y-4">
@@ -2258,16 +2259,16 @@ export function AdminListsPage() {
               </Field>
 
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-line">
-                <button
+                <Button variant="ghost"
                   type="button"
                   onClick={() => setStatusModalOpen(false)}
                   className={btnGhost}
                 >
                   Cancel
-                </button>
-                <button type="submit" disabled={saving} className={btnPrimary}>
+                </Button>
+                <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
                   {saving ? 'Saving...' : editingStatus ? 'Save Status' : 'Add Status'}
-                </button>
+                </Button>
               </div>
             </form>
           </div>

@@ -13,6 +13,7 @@ import { listApiBranches, listApiPublicHelpTopics, type ApiHelpTopicFormField, t
 import { isAdminRole, isStaffRole } from '../../lib/roles'
 import { accountSessionToken, createTicket, syncDirectoryUsersFromApi, upsertRecord } from '../../lib/store'
 import type { Priority, User } from '../../types'
+import { Button } from '../../components/ui/button'
 
 const ALLOWED_EXTENSIONS = new Set([
   'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip',
@@ -310,7 +311,7 @@ export function StaffOpenTicketPage() {
               {userMenuOpen && !clientsLoading ? (
                 <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-xl border border-line bg-paper shadow-lg" onWheel={(e) => e.stopPropagation()}>
                   {userOptions.length > 0 ? userOptions.map((option) => (
-                    <button
+                    <Button variant="ghost"
                       key={`${option.isMyself ? 'myself' : 'client'}-${option.id}`}
                       type="button"
                       className="block w-full px-3 py-2 text-left text-sm text-ink-800 hover:bg-surface"
@@ -318,7 +319,7 @@ export function StaffOpenTicketPage() {
                       onClick={() => selectUserOption(option)}
                     >
                       {option.isMyself ? `Myself (${option.name}${option.email ? ` <${option.email}>` : ''})` : `${option.name} <${option.email}>`}
-                    </button>
+                    </Button>
                   )) : (
                     <div className="px-3 py-2 text-sm text-ink-500">No matching user. You can keep typing to create a new client.</div>
                   )}
@@ -485,7 +486,7 @@ export function StaffOpenTicketPage() {
             >
               <Upload className="mb-2 h-7 w-7 text-ink-400" />
               <p className="text-sm text-ink-600">Drag &amp; drop files here, or</p>
-              <button
+              <Button variant="ghost"
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
@@ -494,7 +495,7 @@ export function StaffOpenTicketPage() {
                 className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700"
               >
                 <Paperclip className="h-4 w-4" /> Attach files
-              </button>
+              </Button>
               <input
                 ref={fileInputRef}
                 id="staff-ticket-attachments"
@@ -520,7 +521,7 @@ export function StaffOpenTicketPage() {
                       <span className="truncate font-medium text-ink-800">{file.name}</span>
                       <span className="shrink-0 text-xs text-ink-400">({formatFileSize(file.size)})</span>
                     </div>
-                    <button
+                    <Button variant="ghost"
                       type="button"
                       onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
                       className="rounded-lg p-1 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
@@ -528,17 +529,17 @@ export function StaffOpenTicketPage() {
                       aria-label={`Remove ${file.name}`}
                     >
                       <X className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
             ) : null}
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
-            <button type="button" className={btnGhost} disabled={saving} onClick={closeModal}>
+            <Button variant="outline" type="button" className={btnGhost} disabled={saving} onClick={closeModal}>
               Cancel
-            </button>
-            <button className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Create ticket'}</button>
+            </Button>
+            <Button variant="default" className={btnPrimary} disabled={saving}>{saving ? 'Saving…' : 'Create ticket'}</Button>
           </div>
         </form>
       </FormModal>
