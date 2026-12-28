@@ -40,13 +40,18 @@ export function RegisterPage() {
       setError('Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).')
       return
     }
+    const employeeId = String(form.get('employeeId') || '').trim()
+    if (!employeeId) {
+      setError('Employee ID is required.')
+      return
+    }
     try {
       await register({
         name: String(form.get('name')),
         email: String(form.get('email')),
         password,
         phone,
-        employeeId: String(form.get('employeeId') || ''),
+        employeeId,
         branchId,
       })
       setSubmitted(true)
@@ -103,7 +108,7 @@ export function RegisterPage() {
         </label>
         <label className="block text-sm font-medium">
           Employee ID
-          <input name="employeeId" maxLength={64} className={inputClass + " mt-1"} />
+          <input required name="employeeId" maxLength={64} className={inputClass + " mt-1"} />
         </label>
         <div className="block text-sm font-medium">
           <span>Branch</span>

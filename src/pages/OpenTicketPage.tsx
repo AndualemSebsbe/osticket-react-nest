@@ -499,7 +499,7 @@ export function OpenTicketPage() {
               <label className="block text-sm font-medium text-ink-800 dark:text-slate-200 mb-1">
                 Priority
               </label>
-              <Select name="priority" value={priority} onValueChange={(value) => setPriority(value as Priority)}>
+              <Select name="priority" value={priority} disabled onValueChange={(value) => setPriority(value as Priority)}>
                 <SelectTrigger aria-label="Priority">
                   <SelectValue placeholder="Select priority" />
                 </SelectTrigger>
