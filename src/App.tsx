@@ -49,6 +49,11 @@ import {
 } from './pages/admin/AdminPages'
 import { AdminHelpTopicsPage } from './pages/admin/AdminHelpTopicsPage'
 import { AdminFormsPage } from './pages/admin/AdminFormsPage'
+import {
+  AdminKbCannedPage,
+  AdminKbCategoriesPage,
+  AdminKbFaqsPage,
+} from './pages/admin/AdminKnowledgebasePages'
 import { StaffDashboardPage } from './pages/staff/StaffDashboardPage'
 import { AdminQueuesPage } from './pages/admin/AdminQueuesPage'
 import {
@@ -194,6 +199,10 @@ export default function App() {
                 <Route path="teams" element={<RequireSuperAdmin><AdminTeamsPage /></RequireSuperAdmin>} />
                 <Route path="roles" element={<RequireSuperAdmin><AdminRolesPage /></RequireSuperAdmin>} />
                 <Route path="departments" element={<RequireSuperAdmin><AdminDepartmentsPage /></RequireSuperAdmin>} />
+                <Route path="kb" element={<Navigate to="/scp/admin/kb/faqs" replace />} />
+                <Route path="kb/faqs" element={<RequireSuperAdmin><AdminKbFaqsPage /></RequireSuperAdmin>} />
+                <Route path="kb/categories" element={<RequireSuperAdmin><AdminKbCategoriesPage /></RequireSuperAdmin>} />
+                <Route path="kb/canned" element={<RequireSuperAdmin><AdminKbCannedPage /></RequireSuperAdmin>} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
