@@ -13,6 +13,7 @@ import {
 } from '../../lib/api'
 import { isAdminRole } from '../../lib/roles'
 import { Button } from '../../components/ui/button'
+import { DatePicker } from '../../components/ui/date-picker'
 
 type TabGroup = 'dept' | 'topic' | 'staff'
 
@@ -335,25 +336,25 @@ export function StaffDashboardPage() {
                 From date:
                 <HelpIcon tipKey="report_timeframe" />
               </span>
-              <input
-                type="date"
+              <DatePicker
                 name="start"
                 className={inputClass + ' mt-1.5 w-44 text-xs font-normal tracking-normal sm:text-sm'}
                 value={startDate}
                 max={endDate || undefined}
-                onChange={(e) => handleStartDateChange(e.target.value)}
+                allowClear={false}
+                onChange={handleStartDateChange}
               />
             </label>
 
             <label className="text-xs font-semibold uppercase tracking-wide text-ink-600">
               To date:
-              <input
-                type="date"
+              <DatePicker
                 name="end"
                 className={inputClass + ' mt-1.5 w-44 text-xs font-normal tracking-normal sm:text-sm'}
                 value={endDate}
                 min={startDate || undefined}
-                onChange={(e) => handleEndDateChange(e.target.value)}
+                allowClear={false}
+                onChange={handleEndDateChange}
               />
             </label>
 

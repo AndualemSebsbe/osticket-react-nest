@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Button } from "../../components/ui/button";
+import { DatePicker } from "../../components/ui/date-picker";
 
 type ActivityFilter =
   | "all"
@@ -2507,25 +2508,27 @@ export function AdminSystemLogsPage() {
           <div className="flex flex-wrap items-end gap-3 sm:gap-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-ink-600">Between:</span>
-              <input
-                type="date"
+              <DatePicker
                 value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
+                max={endDate || undefined}
+                onChange={(value) => {
+                  setStartDate(value);
                   setPage(1);
                 }}
-                className="rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
+                placeholder="Start date"
+                className="min-h-0 w-40 rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 shadow-none sm:py-1.5"
                 title="Start date"
               />
               <span className="text-xs text-ink-400">to</span>
-              <input
-                type="date"
+              <DatePicker
                 value={endDate}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
+                min={startDate || undefined}
+                onChange={(value) => {
+                  setEndDate(value);
                   setPage(1);
                 }}
-                className="rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 outline-none focus:ring-2 focus:ring-brand-500"
+                placeholder="End date"
+                className="min-h-0 w-40 rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 shadow-none sm:py-1.5"
                 title="End date"
               />
             </div>

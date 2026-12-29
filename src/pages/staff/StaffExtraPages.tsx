@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../../components/ui/button'
+import { DateTimePicker } from '../../components/ui/date-picker'
 
 import { Inbox, MessageSquareText, Paperclip, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { RichTextEditor } from '../../components/RichTextEditor'
@@ -312,7 +313,7 @@ export function StaffTasksPage() {
               </Select>
             </Field>
             <Field label="Due">
-              <input name="dueAt" type="datetime-local" required className={inputClass} />
+              <DateTimePicker name="dueAt" required className={inputClass} />
             </Field>
             <div className="sm:col-span-2">
               <AttachmentsCard
@@ -2817,7 +2818,13 @@ export function StaffTaskPage() {
                 </Select>
               </Field>
               <Field label="Due">
-                <input name="dueAt" type="datetime-local" defaultValue={task.dueAt ? task.dueAt.slice(0, 16) : ''} disabled={!permissions.canEdit} className={inputClass} />
+                <DateTimePicker
+                  key={`${task.id}:${task.dueAt || ''}`}
+                  name="dueAt"
+                  defaultValue={task.dueAt ? task.dueAt.slice(0, 16) : ''}
+                  disabled={!permissions.canEdit}
+                  className={inputClass}
+                />
               </Field>
               {canEditAny ? (
                 <div className="flex flex-wrap gap-2 sm:col-span-2">
