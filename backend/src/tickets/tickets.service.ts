@@ -2347,19 +2347,7 @@ export class TicketsService {
         branchId: this.security.clean(data.branchId, 32),
       });
     }
-    const banConfig = await this.prisma.config.findUnique({
-      where: {
-        namespace_key: { namespace: "react_app_state", key: "banlist" },
-      },
-    });
-    const banlist = parse(banConfig?.value);
-    if (
-      Array.isArray(banlist) &&
-      banlist.some(
-        (item: any) =>
-          String(item.email || "").toLowerCase() === email.toLowerCase(),
-      )
-    )
+    if (await this.isEmailBanned(email))
       throw new ForbiddenException("This email address is on the ban list.");
     const userId = await this.ensureUser(name, email);
     const address = await this.prisma.userEmail.findUnique({
@@ -3293,6 +3281,11 @@ export class TicketsService {
     const timestamp = new Date(),
       thread = await this.threadFor(row.ticket_id);
     const internal = staff && body.internal === true;
+    if (!internal && (await this.isEmailBanned(view.requesterEmail))) {
+      throw new BadRequestException(
+        "This requester's email address is in the ban list and must be removed before posting a reply.",
+      );
+    }
     const entry = await this.prisma.$transaction(async (tx) => {
       const created = await tx.threadEntry.create({
         data: {
@@ -4071,6 +4064,24 @@ export class TicketsService {
       await this.notifications.notifyTicketOverdue(row.ticket_id);
     }
     return { ticket: updatedView };
+  }
+
+  private async isEmailBanned(email: string): Promise<boolean> {
+    const normalized = String(email || "").trim().toLowerCase();
+    if (!normalized) return false;
+    const banConfig = await this.prisma.config.findUnique({
+      where: {
+        namespace_key: { namespace: "react_app_state", key: "banlist" },
+      },
+    });
+    const banlist = parse(banConfig?.value);
+    return (
+      Array.isArray(banlist) &&
+      banlist.some(
+        (item: any) =>
+          String(item?.email || "").trim().toLowerCase() === normalized,
+      )
+    );
   }
 
   async banEmail(number: string, staffId?: number) {

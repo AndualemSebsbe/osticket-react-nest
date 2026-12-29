@@ -1522,7 +1522,7 @@ export interface ApiClientUser {
   avatar?: string;
 }
 export function apiClientLogin(email: string, password: string) {
-  return request<{ found: boolean; status?: 'pending' | 'approved' | 'rejected' | 'disabled'; user?: ApiClientUser }>('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+  return request<{ found: boolean; status?: 'pending' | 'approved' | 'rejected' | 'disabled' | 'banned'; user?: ApiClientUser }>('/users/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 }
 export function apiStaffLogin(email: string, password: string) {
   return request<{ user: ApiClientUser & { role: StaffRole }; authorization?: ApiStaffAuthorization | null }>('/staff/login', { method: 'POST', body: JSON.stringify({ email, password }) })
