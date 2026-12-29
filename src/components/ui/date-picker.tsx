@@ -119,19 +119,6 @@ export function DatePicker({
 
   return (
     <div className={cn("relative inline-flex w-full min-w-0", className?.includes("w-") ? "w-auto" : "")}>
-      {name || required ? (
-        <input
-          type="text"
-          name={name}
-          value={currentValue}
-          required={required}
-          disabled={disabled}
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={() => {}}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-        />
-      ) : null}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
@@ -193,6 +180,19 @@ export function DatePicker({
           />
         </PopoverContent>
       </Popover>
+      {name || required ? (
+        <input
+          type="text"
+          name={name}
+          value={currentValue}
+          required={required}
+          disabled={disabled}
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={() => {}}
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+        />
+      ) : null}
     </div>
   )
 }
@@ -249,19 +249,6 @@ export function DateTimePicker({
 
   return (
     <div className={cn("relative inline-flex w-full min-w-0", className?.includes("flex-1") ? "flex-1" : "")}>
-      {name || required ? (
-        <input
-          type="text"
-          name={name}
-          value={currentValue}
-          required={required}
-          disabled={disabled}
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={() => {}}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-        />
-      ) : null}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
@@ -359,6 +346,19 @@ export function DateTimePicker({
           </div>
         </PopoverContent>
       </Popover>
+      {name || required ? (
+        <input
+          type="text"
+          name={name}
+          value={currentValue}
+          required={required}
+          disabled={disabled}
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={() => {}}
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
+        />
+      ) : null}
     </div>
   )
 }

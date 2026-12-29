@@ -440,7 +440,16 @@ export class DashboardService {
   }): Promise<Workload> {
     const where: Record<string, any> = {};
     if (filter?.staffId) {
-      where.staff_id = BigInt(filter.staffId);
+      const teamMembers = await this.prisma.teamMember.findMany({
+        where: { staff_id: BigInt(filter.staffId) },
+        select: { team_id: true },
+      });
+      const teamIds = teamMembers
+        .map((m) => m.team_id)
+        .filter((id) => id > 0n);
+      where.OR = teamIds.length
+        ? [{ staff_id: BigInt(filter.staffId) }, { team_id: { in: teamIds } }]
+        : [{ staff_id: BigInt(filter.staffId) }];
     } else if (filter?.deptId) {
       where.dept_id = BigInt(filter.deptId);
     }
@@ -475,12 +484,19 @@ export class DashboardService {
 
     for (const t of tickets) {
       const state = statusMap.get(t.status_id.toString()) || "open";
+      const isClosedLike =
+        state === "closed" || state === "archived" || state === "deleted";
+
+      if (filter?.staffId && !isClosedLike) {
+        assigned++;
+      }
+
       if (state === "open") {
         open++;
         if (t.isoverdue === 1) overdue++;
         if (t.staff_id === 0n && t.team_id === 0n) {
           if (!filter?.staffId) unassigned++;
-        } else {
+        } else if (!filter?.staffId) {
           assigned++;
         }
         if (t.reopened !== null) reopened++;
@@ -489,7 +505,9 @@ export class DashboardService {
         if (t.isoverdue === 1) overdue++;
         if (t.reopened !== null) reopened++;
       } else if (state === "closed") {
-        closed++;
+        if (!filter?.staffId || t.staff_id === BigInt(filter.staffId)) {
+          closed++;
+        }
       }
     }
 

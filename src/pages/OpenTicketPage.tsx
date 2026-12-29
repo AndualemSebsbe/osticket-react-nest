@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useDialogs } from "../context/DialogContext";
+import { useDb } from "../hooks/useDb";
 import {
   listApiPublicHelpTopics,
   type ApiPublicHelpTopic,
@@ -33,6 +34,7 @@ import { DatePicker } from '../components/ui/date-picker'
 export function OpenTicketPage() {
   const { user } = useAuth();
   const { success: showSuccess, error: showError } = useDialogs();
+  const db = useDb();
   const navigate = useNavigate();
 
   const [topics, setTopics] = useState<ApiPublicHelpTopic[]>([]);
@@ -737,6 +739,7 @@ export function OpenTicketPage() {
           id="client-ticket-attachments"
           files={attachments}
           onFilesChange={setAttachments}
+          maxFileSize={db.settings.maxFileSize}
           onError={setError}
         />
 

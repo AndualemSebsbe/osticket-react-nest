@@ -633,6 +633,7 @@ export function StaffOpenTicketPage() {
               id="staff-ticket-attachments"
               files={attachments}
               onFilesChange={setAttachments}
+              maxFileSize={db.settings.maxFileSize}
             />
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">

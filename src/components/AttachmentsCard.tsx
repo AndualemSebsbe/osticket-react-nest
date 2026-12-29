@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "./ui/button";
+import { useDialogs } from "../context/DialogContext";
 import {
   AttachmentPreviewModal,
   type PreviewAttachmentTarget,
@@ -48,6 +49,14 @@ export const ATTACHMENT_ACCEPT =
 
 export const MAX_ATTACHMENT_FILES = 5;
 export const MAX_ATTACHMENT_FILE_SIZE = 8 * 1024 * 1024; // 8 MB
+
+function formatMaxSizeLabel(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const mb = Math.round((bytes / (1024 * 1024)) * 10) / 10;
+    return `${mb} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -144,6 +153,7 @@ export function AttachmentsCard({
   onDeleteExisting,
   className = "",
 }: AttachmentsCardProps) {
+  const { error: showErrorToast } = useDialogs();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [internalError, setInternalError] = useState("");
@@ -152,16 +162,22 @@ export function AttachmentsCard({
 
   const totalCount = existingAttachments.length + files.length;
   const displayedError = error ?? internalError;
-  const maxSizeMb = Math.round(maxFileSize / (1024 * 1024));
+  const maxSizeLabel = formatMaxSizeLabel(maxFileSize);
   const hintText =
     hint ??
-    `PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to ${maxFiles} files, ${maxSizeMb} MB each`;
+    `PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to ${maxFiles} files, ${maxSizeLabel} each`;
 
   const reportError = (message: string) => {
     if (onError) {
       onError(message);
     } else {
       setInternalError(message);
+    }
+    if (message) {
+      void showErrorToast({
+        title: "Attachment Error",
+        description: message,
+      });
     }
   };
 
@@ -179,7 +195,7 @@ export function AttachmentsCard({
     for (const file of arrayFiles) {
       if (file.size > maxFileSize) {
         reportError(
-          `File "${file.name}" exceeds the maximum limit of ${maxSizeMb} MB.`,
+          `File "${file.name}" exceeds the maximum limit of ${maxSizeLabel}.`,
         );
         return;
       }

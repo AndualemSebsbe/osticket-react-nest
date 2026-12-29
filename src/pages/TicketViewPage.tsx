@@ -18,6 +18,8 @@ export function TicketViewPage() {
   const { user, ready } = useAuth()
   const { success: showSuccess, error: showError } = useDialogs()
   const [replyFiles, setReplyFiles] = useState<File[]>([])
+  const [replyError, setReplyError] = useState('')
+  const [replying, setReplying] = useState(false)
   const [, setTick] = useState(0)
   useEffect(() => subscribe(() => setTick((n) => n + 1)), [])
 
@@ -48,34 +50,40 @@ export function TicketViewPage() {
   const canEdit = isOwner && ticket.status !== 'closed'
   const canReopen = isOwner && ticket.status === 'closed' && db.settings.allowClientReopen
 
-  function onReply(e: FormEvent<HTMLFormElement>) {
+  async function onReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (replying) return
     const author = user?.role === 'client' ? user : db.users.find((u) => u.email.toLowerCase() === guestEmail.toLowerCase())
     if (!author) return
     const form = e.currentTarget
     const data = new FormData(form)
     const files = replyFiles
-    void addReply({
-      ticketId: ticket!.id,
-      author,
-      body: String(data.get('body')),
-      attachments: files.filter((f) => f.name).map((f) => f.name),
-      files: files.filter((f) => f.name),
-    })
-      .then(() => {
-        void showSuccess({
-          title: 'Reply Sent',
-          description: 'Your reply has been posted to the ticket.',
-        })
+    setReplyError('')
+    setReplying(true)
+    try {
+      await addReply({
+        ticketId: ticket!.id,
+        author,
+        body: String(data.get('body')),
+        attachments: files.filter((f) => f.name).map((f) => f.name),
+        files: files.filter((f) => f.name),
       })
-      .catch((error: unknown) => {
-        void showError({
-          title: 'Unable to Post Reply',
-          description: error instanceof Error ? error.message : 'Could not post the reply.',
-        })
+      setReplyFiles([])
+      form.reset()
+      void showSuccess({
+        title: 'Reply Sent',
+        description: 'Your reply has been posted to the ticket.',
       })
-    setReplyFiles([])
-    form.reset()
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Could not post the reply.'
+      setReplyError(msg)
+      void showError({
+        title: 'Unable to Post Reply',
+        description: msg,
+      })
+    } finally {
+      setReplying(false)
+    }
   }
 
   function onReopen() {
@@ -172,10 +180,14 @@ export function TicketViewPage() {
               id="client-reply-attachments"
               files={replyFiles}
               onFilesChange={setReplyFiles}
+              maxFileSize={db.settings.maxFileSize}
+              error={replyError}
+              onError={setReplyError}
+              disabled={replying}
             />
           </div>
-          <Button variant="default" type="submit" className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white">
-            Send reply
+          <Button variant="default" type="submit" disabled={replying} className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {replying ? 'Sending…' : 'Send reply'}
           </Button>
           {ticket.status === 'closed' && db.settings.allowClientReopen ? (
             <p className="mt-2 text-xs text-ink-500">Replying will reopen this ticket.</p>
