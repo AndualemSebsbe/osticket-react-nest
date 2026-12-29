@@ -112,7 +112,7 @@ export class TicketsController {
     const { accessHash, ...ticket } = result.view;
     return { ticket, messages: ticket.messages.filter((m: any) => !m.internal).map((message: any) => ({ ...message, ticketNumber: ticket.number })) };
   }
-  @Get('tickets/:number/attachments/:id') async attachment(@Param('number') number:string,@Param('id') id:string,@Headers('x-user-session') sessionToken:string,@Headers('x-ticket-access') accessToken:string,@Headers('x-ticket-email') email:string,@Res() res:any) {
+  @Get('tickets/:number/attachments/:id') async attachment(@Param('number') number:string,@Param('id') id:string,@Query('inline') inline:string|undefined,@Headers('x-user-session') sessionToken:string,@Headers('x-ticket-access') accessToken:string,@Headers('x-ticket-email') email:string,@Res() res:any) {
     const {view}=await this.tickets.get(number);
     const session=await this.security.readSession(sessionToken);
     const staff=session?await this.auth.validateStaff(session.email):null;
@@ -126,8 +126,12 @@ export class TicketsController {
     const emailAllowed=!filesRequireAuth&&Boolean(normalizedEmail&&(normalizedEmail===view.requesterEmail.toLowerCase()||view.collaborators.some((person:any)=>person.active&&person.email.toLowerCase()===normalizedEmail)));
     if(!staffAllowed&&!clientAllowed&&!accessAllowed&&!emailAllowed) throw new UnauthorizedException(filesRequireAuth ? 'Sign in required to view attachments.' : 'Ticket access required.');
     const file=await this.tickets.getAttachment(number,id,Boolean(staffAllowed));
-    res.setHeader('content-type',file.type);
-    res.setHeader('content-disposition', 'attachment; filename="' + file.name.replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
+    const mime=file.type||'application/octet-stream';
+    const mimeLower=mime.toLowerCase().split(';')[0].trim();
+    const canInline=(inline==='1'||inline==='true')&&((mimeLower.startsWith('image/')&&mimeLower!=='image/svg+xml')||mimeLower==='application/pdf'||mimeLower==='text/plain'||mimeLower==='text/csv');
+    res.setHeader('content-type',mime);
+    res.setHeader('content-disposition', `${canInline ? 'inline' : 'attachment'}; filename="` + file.name.replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
+    res.setHeader('x-content-type-options', 'nosniff');
     return res.send(file.data);
   }
   @Post('tickets/:number/replies') @UseInterceptors(AnyFilesInterceptor({limits:{files:5,fileSize:25*1024*1024}})) async reply(@Param('number') number:string,@Body() body:any,@UploadedFiles() files:any[],@Headers('x-user-session') session:string,@Headers('x-ticket-access') access:string) { const data=typeof body.reply==='string'?JSON.parse(body.reply):body; return this.tickets.reply(number,data,session,access,(files||[]).map(file=>({originalname:file.originalname,mimetype:file.mimetype,buffer:file.buffer,size:file.size}))); }

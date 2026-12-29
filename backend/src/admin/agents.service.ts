@@ -357,7 +357,7 @@ export class AgentsService {
         },
       });
   
-      // Replace dept access if provided
+      // Replace dept access if provided, or prune stale extended access to the new primary department
       if (input.deptAccess !== undefined) {
         await tx.staffDeptAccess.deleteMany({ where: { staff_id: staffId } });
         if (input.deptAccess.length) {
@@ -371,6 +371,10 @@ export class AgentsService {
             skipDuplicates: true,
           });
         }
+      } else if (input.deptId !== undefined) {
+        await tx.staffDeptAccess.deleteMany({
+          where: { staff_id: staffId, dept_id: toNum(input.deptId) },
+        });
       }
   
       // Replace team memberships if provided

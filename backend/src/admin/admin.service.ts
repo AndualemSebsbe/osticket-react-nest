@@ -136,7 +136,7 @@ export class AdminService {
       extendedMembers: access
         .filter(a => a.dept_id === Number(d.id))
         .map(a => ({ ...staffRows.find(s => s.id === String(a.staff_id)), primary: false, roleId: String(a.role_id), alerts: Boolean(a.flags & 1) }))
-        .filter(x => x.id),
+        .filter(x => x.id && x.departmentId !== String(d.id)),
     }));
     return { ...lookups, departments: rows };
   }
@@ -660,6 +660,9 @@ export class AdminService {
         const [firstname, ...last] = name.split(' ');
         const passwd = data.password ? (() => { const salt = randomBytes(16); return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(String(data.password), salt, 64).toString('base64url'); })() : undefined;
         const s = await this.prisma.staff.update({ where: { staff_id: Number(rawId) }, data: { ...(name ? { firstname, lastname: last.join(' ') } : {}), email, phone: data.phone, dept_id: data.deptId ? Number(data.deptId) : undefined, role_id: data.roleId ? Number(data.roleId) : undefined, isactive: data.active === undefined ? undefined : flag(data.active), isadmin: role ? (role === 'admin' ? 1 : 0) : undefined, passwd, extra: JSON.stringify(extra), updated } });
+        if (data.deptId) {
+          await this.prisma.staffDeptAccess.deleteMany({ where: { staff_id: s.staff_id, dept_id: Number(data.deptId) } });
+        }
         if (shouldRevoke) await this.security.revokeAllForAccount('staff', s.staff_id, old.email || undefined);
         return { saved: true, id: String(s.staff_id) };
       }

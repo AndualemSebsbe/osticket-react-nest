@@ -1,9 +1,17 @@
 ﻿import { NavLink } from "react-router-dom";
 import { useState } from "react";
+import { Download, Eye } from "lucide-react";
 import { formatDate } from "../lib/format";
-import { downloadApiTicketAttachment } from "../lib/api";
+import {
+  downloadApiTicketAttachment,
+  fetchApiTicketAttachmentBlob,
+} from "../lib/api";
 import { useDb } from "../hooks/useDb";
 import { UserAvatar } from "./UserAvatar";
+import {
+  AttachmentPreviewModal,
+  type PreviewAttachmentTarget,
+} from "./AttachmentPreviewModal";
 import type { Message as TicketMessage, MessageKind } from "../types";
 import {
   Message,
@@ -48,6 +56,8 @@ export function TicketThread({
   const [recipientMessage, setRecipientMessage] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState("");
   const [downloading, setDownloading] = useState("");
+  const [previewTarget, setPreviewTarget] =
+    useState<PreviewAttachmentTarget | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -56,6 +66,7 @@ export function TicketThread({
     : messages.filter((m) => !m.internal);
 
   return (
+    <>
     <MessageGroup role="list">
       {visible.map((m) => {
         const editable = Boolean(onEditMessage && canEditMessage?.(m));
@@ -178,39 +189,66 @@ export function TicketThread({
                   <ul className="mt-3 flex flex-wrap gap-2">
                     {m.attachments.map((name, index) => {
                       const file = m.attachmentFiles?.[index];
+                      const fileRef = file?.id || `name:${name}`;
+                      const busyKey = file?.id || name;
+                      const triggerDownload = () => {
+                        if (downloading === busyKey) return;
+                        setDownloading(busyKey);
+                        setAttachmentError("");
+                        void downloadApiTicketAttachment(
+                          ticketNumber,
+                          fileRef,
+                          name,
+                          attachmentEmail,
+                        )
+                          .catch((error: unknown) =>
+                            setAttachmentError(
+                              error instanceof Error
+                                ? error.message
+                                : "Could not download attachment.",
+                            ),
+                          )
+                          .finally(() => setDownloading(""));
+                      };
                       return (
                         <li
                           key={file?.id || `${name}-${index}`}
-                          className="rounded-lg bg-black/5 px-2 py-1 text-xs dark:bg-white/10 dark:text-slate-300"
+                          className="inline-flex items-center gap-1 rounded-lg bg-black/5 px-2 py-1 text-xs dark:bg-white/10 dark:text-slate-300"
                         >
-                          <a
-                            href={`/api/v1/tickets/${encodeURIComponent(ticketNumber)}/attachments/${encodeURIComponent(file?.id || `name:${name}`)}`}
-                            download={name}
-                            aria-disabled={downloading === (file?.id || name)}
-                            className="text-brand-700 underline aria-disabled:opacity-50 dark:text-brand-300"
-                            onClick={(event) => {
-                              event.preventDefault();
-                              const fileRef = file?.id || `name:${name}`;
-                              if (downloading === (file?.id || name)) return;
-                              setDownloading(file?.id || name);
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-brand-700 hover:underline dark:text-brand-300"
+                            title={`Preview ${name}`}
+                            onClick={() => {
                               setAttachmentError("");
-                              void downloadApiTicketAttachment(
-                                ticketNumber,
-                                fileRef,
+                              setPreviewTarget({
                                 name,
-                                attachmentEmail,
-                              )
-                                .catch((error: unknown) =>
-                                  setAttachmentError(
-                                    error instanceof Error
-                                      ? error.message
-                                      : "Could not download attachment.",
+                                load: () =>
+                                  fetchApiTicketAttachmentBlob(
+                                    ticketNumber,
+                                    fileRef,
+                                    attachmentEmail,
                                   ),
-                                )
-                                .finally(() => setDownloading(""));
+                                onDownload: triggerDownload,
+                              });
                             }}
                           >
-                            {name}
+                            <Eye className="h-3.5 w-3.5 shrink-0" />
+                            <span>{name}</span>
+                          </button>
+                          <a
+                            href={`/api/v1/tickets/${encodeURIComponent(ticketNumber)}/attachments/${encodeURIComponent(fileRef)}`}
+                            download={name}
+                            aria-label={`Download ${name}`}
+                            title={`Download ${name}`}
+                            aria-disabled={downloading === busyKey}
+                            className="ml-0.5 rounded p-0.5 text-ink-500 hover:bg-black/10 hover:text-brand-700 aria-disabled:opacity-50 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-brand-300"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              triggerDownload();
+                            }}
+                          >
+                            <Download className="h-3 w-3" />
                           </a>
                         </li>
                       );
@@ -243,6 +281,11 @@ export function TicketThread({
         );
       })}
     </MessageGroup>
+    <AttachmentPreviewModal
+      target={previewTarget}
+      onClose={() => setPreviewTarget(null)}
+    />
+    </>
   );
 }
 

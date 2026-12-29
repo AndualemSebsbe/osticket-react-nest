@@ -1,6 +1,7 @@
 import { DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
+  Eye,
   FileArchive,
   FileImage,
   FileSpreadsheet,
@@ -11,6 +12,10 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "./ui/button";
+import {
+  AttachmentPreviewModal,
+  type PreviewAttachmentTarget,
+} from "./AttachmentPreviewModal";
 import {
   Attachment,
   AttachmentAction,
@@ -114,6 +119,7 @@ export interface AttachmentsCardProps {
   onError?: (message: string) => void;
   disabled?: boolean;
   existingAttachments?: ExistingAttachment[];
+  onPreviewExisting?: (att: ExistingAttachment) => void;
   onDownloadExisting?: (att: ExistingAttachment) => void;
   onDeleteExisting?: (att: ExistingAttachment) => void;
   className?: string;
@@ -133,6 +139,7 @@ export function AttachmentsCard({
   onError,
   disabled = false,
   existingAttachments = [],
+  onPreviewExisting,
   onDownloadExisting,
   onDeleteExisting,
   className = "",
@@ -140,6 +147,8 @@ export function AttachmentsCard({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [internalError, setInternalError] = useState("");
+  const [localPreview, setLocalPreview] =
+    useState<PreviewAttachmentTarget | null>(null);
 
   const totalCount = existingAttachments.length + files.length;
   const displayedError = error ?? internalError;
@@ -295,7 +304,18 @@ export function AttachmentsCard({
                 {getFileIcon(att.name, att.mimeType)}
               </AttachmentMedia>
               <AttachmentContent>
-                <AttachmentTitle>{att.name}</AttachmentTitle>
+                {onPreviewExisting ? (
+                  <button
+                    type="button"
+                    onClick={() => onPreviewExisting(att)}
+                    className="truncate text-left font-medium text-ink-800 hover:text-brand-700 hover:underline dark:text-slate-100 dark:hover:text-brand-300"
+                    title={`Preview ${att.name}`}
+                  >
+                    {att.name}
+                  </button>
+                ) : (
+                  <AttachmentTitle>{att.name}</AttachmentTitle>
+                )}
                 {(typeof att.size === "number" || att.mimeType) && (
                   <AttachmentDescription>
                     {[
@@ -307,8 +327,19 @@ export function AttachmentsCard({
                   </AttachmentDescription>
                 )}
               </AttachmentContent>
-              {(onDownloadExisting || onDeleteExisting) && (
+              {(onPreviewExisting || onDownloadExisting || onDeleteExisting) && (
                 <AttachmentActions>
+                  {onPreviewExisting && (
+                    <AttachmentAction
+                      title="Preview attachment"
+                      aria-label={`Preview ${att.name}`}
+                      disabled={disabled}
+                      onClick={() => onPreviewExisting(att)}
+                      className="hover:text-brand-700"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </AttachmentAction>
+                  )}
                   {onDownloadExisting && (
                     <AttachmentAction
                       title="Download attachment"
@@ -342,12 +373,41 @@ export function AttachmentsCard({
                 <PendingFilePreview file={file} />
               </AttachmentMedia>
               <AttachmentContent>
-                <AttachmentTitle>{file.name}</AttachmentTitle>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLocalPreview({
+                      name: file.name,
+                      mimeType: file.type,
+                      size: file.size,
+                      load: async () => ({ blob: file, mimeType: file.type }),
+                    })
+                  }
+                  className="truncate text-left font-medium text-ink-800 hover:text-brand-700 hover:underline dark:text-slate-100 dark:hover:text-brand-300"
+                  title={`Preview ${file.name}`}
+                >
+                  {file.name}
+                </button>
                 <AttachmentDescription>
                   {formatFileSize(file.size)} · ready to upload
                 </AttachmentDescription>
               </AttachmentContent>
               <AttachmentActions>
+                <AttachmentAction
+                  title="Preview file"
+                  aria-label={`Preview ${file.name}`}
+                  onClick={() =>
+                    setLocalPreview({
+                      name: file.name,
+                      mimeType: file.type,
+                      size: file.size,
+                      load: async () => ({ blob: file, mimeType: file.type }),
+                    })
+                  }
+                  className="hover:text-brand-700"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                </AttachmentAction>
                 <AttachmentAction
                   title="Remove file"
                   aria-label={`Remove ${file.name}`}
@@ -362,6 +422,10 @@ export function AttachmentsCard({
           ))}
         </AttachmentGroup>
       )}
+      <AttachmentPreviewModal
+        target={localPreview}
+        onClose={() => setLocalPreview(null)}
+      />
     </div>
   );
 }
