@@ -7,10 +7,11 @@ import {
   type ChangeEvent,
 } from "react";
 import { Button } from "../../components/ui/button";
-import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { DateTimePicker } from '../../components/ui/date-picker'
 
 import {
+  Download,
+  Eye,
   Inbox,
   MessageSquareText,
   Paperclip,
@@ -21,6 +22,10 @@ import {
 } from "lucide-react";
 import { RichTextEditor } from "../../components/RichTextEditor";
 import { AttachmentsCard } from "../../components/AttachmentsCard";
+import {
+  AttachmentPreviewModal,
+  type PreviewAttachmentTarget,
+} from "../../components/AttachmentPreviewModal";
 import {
   CANNED_VARIABLE_GROUPS,
   buildSampleCannedContext,
@@ -79,6 +84,7 @@ import {
   deleteApiOrganization,
   deleteApiTask,
   downloadApiTaskAttachment,
+  fetchApiTaskAttachmentBlob,
   getApiTask,
   getApiTaskOptions,
   listApiDirectoryUsers,
@@ -2084,6 +2090,8 @@ export function StaffCannedPage() {
     NonNullable<CannedResponse["attachments"]>
   >([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [previewTarget, setPreviewTarget] =
+    useState<PreviewAttachmentTarget | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -2727,6 +2735,45 @@ export function StaffCannedPage() {
                 ? "PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to 5 files (8 MB each, 15 MB combined) stored in database"
                 : "Uploading and removing canned response attachments is restricted to superadmins."
             }
+            onPreviewExisting={(att) => {
+              if (!editing) return;
+              const match = existingAttachments.find(
+                (item) => item.id === att.id,
+              );
+              if (!match) return;
+              setPreviewTarget({
+                name: match.name,
+                mimeType: match.mimeType,
+                size: match.size,
+                load: async () => {
+                  const file = await fetchApiCannedAttachmentFile(
+                    editing.id,
+                    match,
+                  );
+                  return { blob: file, mimeType: file.type };
+                },
+                onDownload: () => {
+                  void fetchApiCannedAttachmentFile(editing.id, match)
+                    .then((file) => {
+                      const url = URL.createObjectURL(file);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = file.name;
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                      URL.revokeObjectURL(url);
+                    })
+                    .catch((err) => {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not download attachment.",
+                      );
+                    });
+                },
+              });
+            }}
             onDownloadExisting={(att) => {
               if (!editing) return;
               const match = existingAttachments.find(
@@ -2860,6 +2907,10 @@ export function StaffCannedPage() {
           </div>
         </form>
       </FormModal>
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 }
@@ -3755,6 +3806,8 @@ export function StaffTaskPage() {
   const [tab, setTab] = useState<"reply" | "note">("reply");
   const [files, setFiles] = useState<File[]>([]);
   const [showCollaborators, setShowCollaborators] = useState(false);
+  const [previewTarget, setPreviewTarget] =
+    useState<PreviewAttachmentTarget | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -4269,32 +4322,62 @@ export function StaffTaskPage() {
                   </p>
                   {message.attachments.length ? (
                     <ul className="mt-3 flex flex-wrap gap-2">
-                      {message.attachments.map((attachment) => (
-                        <li key={attachment.id}>
-                          <Button
-                            variant="outline"
-                            type="button"
-                            className={btnGhost + " text-xs"}
-                            onClick={() => {
-                              void downloadApiTaskAttachment(
-                                task.id,
-                                attachment.id,
-                                attachment.name,
-                              ).catch(async (err: unknown) => {
-                                await alert(
-                                  err instanceof Error
-                                    ? err.message
-                                    : "Could not download the attachment.",
-                                );
-                              });
-                            }}
+                      {message.attachments.map((attachment) => {
+                        const triggerDownload = () => {
+                          void downloadApiTaskAttachment(
+                            task.id,
+                            attachment.id,
+                            attachment.name,
+                          ).catch(async (err: unknown) => {
+                            await alert(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not download the attachment.",
+                            );
+                          });
+                        };
+                        return (
+                          <li
+                            key={attachment.id}
+                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-paper px-2 py-1 text-xs"
                           >
-                            {attachment.name} (
-                            {Math.max(1, Math.round(attachment.size / 1024))}{" "}
-                            KB)
-                          </Button>
-                        </li>
-                      ))}
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 text-brand-700 hover:underline dark:text-brand-300"
+                              title={`Preview ${attachment.name}`}
+                              onClick={() => {
+                                setPreviewTarget({
+                                  name: attachment.name,
+                                  mimeType: attachment.type,
+                                  size: attachment.size,
+                                  load: () =>
+                                    fetchApiTaskAttachmentBlob(
+                                      task.id,
+                                      attachment.id,
+                                    ),
+                                  onDownload: triggerDownload,
+                                });
+                              }}
+                            >
+                              <Eye className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {attachment.name} (
+                                {Math.max(1, Math.round(attachment.size / 1024))}{" "}
+                                KB)
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              title={`Download ${attachment.name}`}
+                              aria-label={`Download ${attachment.name}`}
+                              className="ml-0.5 rounded p-0.5 text-ink-500 hover:bg-black/10 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-brand-300"
+                              onClick={triggerDownload}
+                            >
+                              <Download className="h-3 w-3" />
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </li>
@@ -4456,6 +4539,10 @@ export function StaffTaskPage() {
             description: "Task collaborators have been updated.",
           });
         }}
+      />
+      <AttachmentPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
       />
     </div>
   );

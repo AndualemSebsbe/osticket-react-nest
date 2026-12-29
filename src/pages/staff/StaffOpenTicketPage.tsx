@@ -289,7 +289,6 @@ export function StaffOpenTicketPage() {
       return;
     }
     const formData = new FormData(form);
-    const assigneeId = String(formData.get("assigneeId") || "");
     if (assigneeId && assigneeId !== user.id) {
       const deptContext = topic?.deptId ? { deptId: topic.deptId } : null;
       if (
@@ -312,12 +311,12 @@ export function StaffOpenTicketPage() {
         branchId: contactBranchId,
         branchName:
           branches.find((branch) => branch.id === contactBranchId)?.name || "",
-        topicId: String(formData.get("topicId")),
+        topicId,
         subject: subject.trim() || String(formData.get("subject") || ""),
         body: body.trim() || String(formData.get("body") || ""),
-        priority: String(formData.get("priority")) as Priority,
+        priority,
         source: "phone",
-        assigneeId: selectedAssigneeId || undefined,
+        assigneeId: assigneeId || undefined,
         slaId: slaId || undefined,
         fromEmail: String(
           formData.get("fromEmail") || db.settings.defaultFromEmail,

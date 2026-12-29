@@ -1291,6 +1291,15 @@ export async function postApiTaskMessage(id: string, input: { message: string; i
 export function saveApiTaskCollaborators(id: string, collaborators: Array<{ userId?: string; name: string; email: string; active: boolean }>) {
   return request<{ task: ApiTask }>('/tasks/' + encodeURIComponent(id) + '/collaborators', { method: 'PUT', headers: currentSessionHeaders(), body: JSON.stringify({ collaborators }) })
 }
+export async function fetchApiTaskAttachmentBlob(taskId: string, attachmentId: string): Promise<{ blob: Blob; mimeType: string }> {
+  const response = await fetch('/api/v1/tasks/' + encodeURIComponent(taskId) + '/attachments/' + encodeURIComponent(attachmentId) + '?inline=1', { headers: currentSessionHeaders(), credentials: 'include' })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new ApiRequestError(data.message || data.error || 'Could not load attachment.', response.status)
+  }
+  const blob = await response.blob()
+  return { blob, mimeType: response.headers.get('content-type') || blob.type || 'application/octet-stream' }
+}
 export async function downloadApiTaskAttachment(taskId: string, attachmentId: string, fileName: string) {
   const response = await fetch('/api/v1/tasks/' + encodeURIComponent(taskId) + '/attachments/' + encodeURIComponent(attachmentId), { headers: currentSessionHeaders(), credentials: 'include' })
   if (!response.ok) {
@@ -1812,6 +1821,20 @@ export async function apiLookupTicketByEmail(number: string, email: string) {
 
 export async function apiCheckMyTicketStatus(ticketNumber: string) {
   return request<{ ticket: ApiPersistedTicket & { messages: ApiPersistedMessage[] }; messages: ApiPersistedMessage[] }>('/users/tickets/status?number=' + encodeURIComponent(ticketNumber))
+}
+
+export async function fetchApiTicketAttachmentBlob(number: string, attachmentId: string, email?: string): Promise<{ blob: Blob; mimeType: string }> {
+  const headers = new Headers(currentSessionHeaders())
+  const accessToken = localStorage.getItem('ctms-api-access-' + number)
+  if (accessToken) headers.set('x-ticket-access', accessToken)
+  if (email) headers.set('x-ticket-email', email)
+  const response = await fetch('/api/v1/tickets/' + encodeURIComponent(number) + '/attachments/' + encodeURIComponent(attachmentId) + '?inline=1', { headers, credentials: 'include' })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new ApiRequestError(data.error || 'Could not load attachment.', response.status)
+  }
+  const blob = await response.blob()
+  return { blob, mimeType: response.headers.get('content-type') || blob.type || 'application/octet-stream' }
 }
 
 export async function downloadApiTicketAttachment(number: string, attachmentId: string, fileName: string, email?: string) {
@@ -3751,6 +3774,20 @@ export function deleteApiKbFaqAttachment(faqId: string, attachmentId: string) {
   )
 }
 
+export async function fetchApiKbFaqAttachmentBlob(faqId: string, attachmentId: string): Promise<{ blob: Blob; mimeType: string }> {
+  const res = await fetch(
+    `/api/v1/admin/kb/faqs/${encodeURIComponent(faqId)}/attachments/${encodeURIComponent(attachmentId)}?inline=1`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: currentSessionHeaders(),
+    },
+  )
+  if (!res.ok) throw new Error('Could not load attachment.')
+  const blob = await res.blob()
+  return { blob, mimeType: res.headers.get('content-type') || blob.type || 'application/octet-stream' }
+}
+
 export async function downloadApiKbFaqAttachment(faqId: string, attachmentId: string, filename: string) {
   const res = await fetch(
     `/api/v1/admin/kb/faqs/${encodeURIComponent(faqId)}/attachments/${encodeURIComponent(attachmentId)}`,
@@ -3873,6 +3910,20 @@ export function deleteApiKbCannedAttachment(cannedId: string, attachmentId: stri
       headers: currentSessionHeaders(),
     },
   )
+}
+
+export async function fetchApiKbCannedAttachmentBlob(cannedId: string, attachmentId: string): Promise<{ blob: Blob; mimeType: string }> {
+  const res = await fetch(
+    `/api/v1/admin/kb/canned/${encodeURIComponent(cannedId)}/attachments/${encodeURIComponent(attachmentId)}?inline=1`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: currentSessionHeaders(),
+    },
+  )
+  if (!res.ok) throw new Error('Could not load attachment.')
+  const blob = await res.blob()
+  return { blob, mimeType: res.headers.get('content-type') || blob.type || 'application/octet-stream' }
 }
 
 export async function downloadApiKbCannedAttachment(cannedId: string, attachmentId: string, filename: string) {

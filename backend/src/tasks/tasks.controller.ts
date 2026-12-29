@@ -100,11 +100,26 @@ export class TasksController {
   }
 
   @Get(':id/attachments/:attachmentId')
-  async attachment(@Headers('x-user-session') token: string, @Param('id') id: string, @Param('attachmentId') attachmentId: string, @Res() res: any) {
+  async attachment(
+    @Headers('x-user-session') token: string,
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @Query('inline') inline: string | undefined,
+    @Res() res: any,
+  ) {
     const account = await this.staffAccount(token);
     const file = await this.tasks.attachment(account.staffId, id, attachmentId);
-    res.setHeader('content-type', file.type);
-    res.setHeader('content-disposition', 'attachment; filename="' + String(file.name || 'attachment').replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
+    const mime = file.type || 'application/octet-stream';
+    const mimeLower = mime.toLowerCase().split(';')[0].trim();
+    const canInline =
+      (inline === '1' || inline === 'true') &&
+      ((mimeLower.startsWith('image/') && mimeLower !== 'image/svg+xml') ||
+        mimeLower === 'application/pdf' ||
+        mimeLower === 'text/plain' ||
+        mimeLower === 'text/csv');
+    res.setHeader('content-type', mime);
+    res.setHeader('content-disposition', `${canInline ? 'inline' : 'attachment'}; filename="` + String(file.name || 'attachment').replace(/[^a-zA-Z0-9._ -]/g, '_') + '"');
+    res.setHeader('x-content-type-options', 'nosniff');
     return res.send(file.data);
   }
 }

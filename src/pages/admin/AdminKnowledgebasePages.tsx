@@ -11,6 +11,10 @@ import {
   Trash2,
 } from 'lucide-react'
 import { AttachmentsCard } from '../../components/AttachmentsCard'
+import {
+  AttachmentPreviewModal,
+  type PreviewAttachmentTarget,
+} from '../../components/AttachmentPreviewModal'
 import { FormModal } from '../../components/FormModal'
 import { RichTextEditor } from '../../components/RichTextEditor'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
@@ -34,6 +38,8 @@ import {
   deleteApiKbFaqAttachment,
   downloadApiKbCannedAttachment,
   downloadApiKbFaqAttachment,
+  fetchApiKbCannedAttachmentBlob,
+  fetchApiKbFaqAttachmentBlob,
   getApiKbOptions,
   listApiKbCanned,
   listApiKbCategories,
@@ -177,6 +183,7 @@ function AttachmentsPanel({
   attachments,
   pendingFiles,
   onPendingChange,
+  onPreview,
   onDownload,
   onDeleteExisting,
   busy,
@@ -184,6 +191,7 @@ function AttachmentsPanel({
   attachments: ApiKbAttachment[]
   pendingFiles: File[]
   onPendingChange: (files: File[]) => void
+  onPreview?: (att: ApiKbAttachment) => void
   onDownload: (att: ApiKbAttachment) => void
   onDeleteExisting: (att: ApiKbAttachment) => void
   busy: boolean
@@ -193,6 +201,14 @@ function AttachmentsPanel({
       files={pendingFiles}
       onFilesChange={onPendingChange}
       existingAttachments={attachments}
+      onPreviewExisting={
+        onPreview
+          ? (att) => {
+              const match = attachments.find((item) => item.id === att.id)
+              if (match) onPreview(match)
+            }
+          : undefined
+      }
       onDownloadExisting={(att) => {
         const match = attachments.find((item) => item.id === att.id)
         if (match) onDownload(match)
@@ -232,6 +248,7 @@ export function AdminKbFaqsPage() {
   const [publishedValue, setPublishedValue] = useState('1')
   const [existingAttachments, setExistingAttachments] = useState<ApiKbAttachment[]>([])
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [previewTarget, setPreviewTarget] = useState<PreviewAttachmentTarget | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -719,6 +736,20 @@ export function AdminKbFaqsPage() {
             pendingFiles={pendingFiles}
             onPendingChange={setPendingFiles}
             busy={saving}
+            onPreview={(att) => {
+              if (!editing) return
+              setPreviewTarget({
+                name: att.name,
+                mimeType: att.mimeType,
+                size: att.size,
+                load: () => fetchApiKbFaqAttachmentBlob(editing.id, att.id),
+                onDownload: () => {
+                  void downloadApiKbFaqAttachment(editing.id, att.id, att.name).catch((err) => {
+                    setError(err instanceof Error ? err.message : 'Could not download file.')
+                  })
+                },
+              })
+            }}
             onDownload={(att) => {
               if (!editing) return
               void downloadApiKbFaqAttachment(editing.id, att.id, att.name).catch((err) => {
@@ -742,6 +773,7 @@ export function AdminKbFaqsPage() {
           </div>
         </form>
       </FormModal>
+      <AttachmentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   )
 }
@@ -1143,6 +1175,7 @@ export function AdminKbCannedPage() {
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [existingAttachments, setExistingAttachments] = useState<ApiKbAttachment[]>([])
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [previewTarget, setPreviewTarget] = useState<PreviewAttachmentTarget | null>(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -1702,6 +1735,20 @@ export function AdminKbCannedPage() {
             pendingFiles={pendingFiles}
             onPendingChange={setPendingFiles}
             busy={saving}
+            onPreview={(att) => {
+              if (!editing) return
+              setPreviewTarget({
+                name: att.name,
+                mimeType: att.mimeType,
+                size: att.size,
+                load: () => fetchApiKbCannedAttachmentBlob(editing.id, att.id),
+                onDownload: () => {
+                  void downloadApiKbCannedAttachment(editing.id, att.id, att.name).catch((err) => {
+                    setError(err instanceof Error ? err.message : 'Could not download file.')
+                  })
+                },
+              })
+            }}
             onDownload={(att) => {
               if (!editing) return
               void downloadApiKbCannedAttachment(editing.id, att.id, att.name).catch((err) => {
@@ -1725,6 +1772,7 @@ export function AdminKbCannedPage() {
           </div>
         </form>
       </FormModal>
+      <AttachmentPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   )
 }

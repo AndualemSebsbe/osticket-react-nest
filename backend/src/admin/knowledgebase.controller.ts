@@ -32,11 +32,27 @@ function mapUploadedFiles(files: any[]): UploadedKbFile[] {
   }));
 }
 
-function sendAttachment(res: any, file: { filename: string; mimeType: string; size: number; buffer: Buffer }) {
+function isInlinePreviewable(mimeType: string) {
+  const mime = String(mimeType || '').toLowerCase().split(';')[0].trim();
+  return (
+    (mime.startsWith('image/') && mime !== 'image/svg+xml') ||
+    mime === 'application/pdf' ||
+    mime === 'text/plain' ||
+    mime === 'text/csv'
+  );
+}
+
+function sendAttachment(
+  res: any,
+  file: { filename: string; mimeType: string; size: number; buffer: Buffer },
+  inline = false,
+) {
   const safeName = file.filename.replace(/["\r\n]/g, '_');
-  res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+  const mime = file.mimeType || 'application/octet-stream';
+  const disposition = inline && isInlinePreviewable(mime) ? 'inline' : 'attachment';
+  res.setHeader('Content-Type', mime);
   res.setHeader('Content-Length', String(file.size));
-  res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(file.buffer);
 }
@@ -100,10 +116,11 @@ export class KnowledgebaseController {
   async downloadFaqAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
+    @Query('inline') inline: string | undefined,
     @Res() res: any,
   ) {
     const file = await this.kb.downloadFaqAttachment(id, attachmentId);
-    sendAttachment(res, file);
+    sendAttachment(res, file, inline === '1' || inline === 'true');
   }
 
   @Delete('faqs/:id/attachments/:attachmentId')
@@ -189,10 +206,11 @@ export class KnowledgebaseController {
   async downloadCannedAttachment(
     @Param('id') id: string,
     @Param('attachmentId') attachmentId: string,
+    @Query('inline') inline: string | undefined,
     @Res() res: any,
   ) {
     const file = await this.kb.downloadCannedAttachment(id, attachmentId);
-    sendAttachment(res, file);
+    sendAttachment(res, file, inline === '1' || inline === 'true');
   }
 
   @Delete('canned/:id/attachments/:attachmentId')
