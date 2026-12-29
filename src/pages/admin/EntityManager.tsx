@@ -42,7 +42,7 @@ export function EntityManager<K extends keyof Database>({
   onUpdate?: (record: Record<string, unknown>) => Promise<Record<string, unknown>>
   onDelete?: (id: string) => Promise<void>
 }) {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
@@ -77,12 +77,19 @@ export function EntityManager<K extends keyof Database>({
     setSaving(true)
     setSaveError('')
     try {
-      if (editing === 'new' && onCreate) next = { ...next, ...await onCreate(next) }
-      else if (editing !== 'new' && onUpdate) next = { ...next, ...await onUpdate(next) }
+      const isNew = editing === 'new'
+      if (isNew && onCreate) next = { ...next, ...await onCreate(next) }
+      else if (!isNew && onUpdate) next = { ...next, ...await onUpdate(next) }
       upsertRecord(collection, next as never)
       setEditing(null)
+      void showSuccess({
+        title: isNew ? `${title} Created` : `${title} Saved`,
+        description: `Record has been ${isNew ? 'created' : 'updated'} successfully.`,
+      })
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Could not save this record.')
+      const msg = error instanceof Error ? error.message : 'Could not save this record.'
+      setSaveError(msg)
+      void showError({ title: `Unable to Save ${title}`, description: msg })
     } finally {
       setSaving(false)
     }
@@ -99,8 +106,14 @@ export function EntityManager<K extends keyof Database>({
     try {
       if (onDelete) await onDelete(id)
       removeRecord(collection, id)
+      void showSuccess({
+        title: `${title} Deleted`,
+        description: 'Record has been deleted.',
+      })
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Could not delete this record.')
+      const msg = error instanceof Error ? error.message : 'Could not delete this record.'
+      setSaveError(msg)
+      void showError({ title: `Unable to Delete ${title}`, description: msg })
     } finally {
       setSaving(false)
     }

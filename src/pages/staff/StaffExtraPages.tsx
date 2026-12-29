@@ -123,7 +123,7 @@ import {
 import type { CannedResponse, Faq } from "../../types";
 export function StaffTasksPage() {
   const { user } = useAuth();
-  const { alert } = useDialogs();
+  const { success: showSuccess, error: showError } = useDialogs();
   const [options, setOptions] = useState<ApiTaskOptions | null>(null);
   const [result, setResult] = useState<ApiTaskListResult | null>(null);
   const [queue, setQueue] =
@@ -202,12 +202,17 @@ export function StaffTasksPage() {
       };
       const dueRaw = String(form.get("dueAt") || "").trim();
       if (!dueRaw) {
-        await alert("Due date is required.");
+        void showError({
+          title: "Missing Mandatory Fields",
+          description: "Due date is required.",
+          missingFields: ["Due Date"],
+        });
         return;
       }
+      const taskTitle = String(form.get("title") || "").trim();
       await createApiTask(
         {
-          title: String(form.get("title") || ""),
+          title: taskTitle,
           description: String(form.get("description") || ""),
           deptId: norm(form.get("deptId")),
           assigneeId: norm(form.get("assigneeId")),
@@ -222,10 +227,18 @@ export function StaffTasksPage() {
       setAdding(false);
       setPage(1);
       await refresh();
+      void showSuccess({
+        title: "Task Created",
+        description: taskTitle
+          ? `Task “${taskTitle}” has been created.`
+          : "Task has been created.",
+      });
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not create the task.",
-      );
+      void showError({
+        title: "Unable to Create Task",
+        description:
+          err instanceof Error ? err.message : "Could not create the task.",
+      });
     } finally {
       setBusy("");
     }
@@ -234,13 +247,20 @@ export function StaffTasksPage() {
   async function toggleStatus(task: ApiTask) {
     setBusy(task.id);
     try {
-      if (task.status === "open") await closeApiTask(task.id);
+      const wasOpen = task.status === "open";
+      if (wasOpen) await closeApiTask(task.id);
       else await reopenApiTask(task.id);
       await refresh();
+      void showSuccess({
+        title: wasOpen ? "Task Closed" : "Task Reopened",
+        description: `Task #${task.number || task.id} has been ${wasOpen ? "closed" : "reopened"}.`,
+      });
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not update the task.",
-      );
+      void showError({
+        title: "Unable to Update Task",
+        description:
+          err instanceof Error ? err.message : "Could not update the task.",
+      });
     } finally {
       setBusy("");
     }
@@ -252,10 +272,16 @@ export function StaffTasksPage() {
     try {
       await updateApiTask(task.id, { assigneeId: user.id });
       await refresh();
+      void showSuccess({
+        title: "Task Claimed",
+        description: `You claimed task #${task.number || task.id}.`,
+      });
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not claim the task.",
-      );
+      void showError({
+        title: "Unable to Claim Task",
+        description:
+          err instanceof Error ? err.message : "Could not claim the task.",
+      });
     } finally {
       setBusy("");
     }
@@ -829,7 +855,7 @@ export function StaffTasksPage() {
 export function StaffUsersPage() {
   const db = useDb();
   const { user: currentUser } = useAuth();
-  const { alert, confirm, prompt } = useDialogs();
+  const { alert, confirm, prompt, success: showSuccess, error: showError } = useDialogs();
   const canManageUsers = isAdminRole(currentUser?.role);
   const canViewOrgs = currentUser?.role === "superadmin";
   const [clients, setClients] = useState<any[]>([]);
@@ -957,12 +983,17 @@ export function StaffUsersPage() {
       await refreshUsers();
       setError("");
       setAdding(false);
+      void showSuccess({
+        title: "User Created",
+        description: `User “${String(form.get("name") || "").trim()}” has been saved.`,
+      });
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not save user to PostgreSQL.",
-      );
+          : "Could not save user to PostgreSQL.";
+      setError(msg);
+      void showError({ title: "Unable to Save User", description: msg });
     }
   }
 
@@ -1335,6 +1366,7 @@ export function StaffUsersPage() {
 
 export function StaffOrgsPage() {
   const db = useDb();
+  const { success: showSuccess, error: showError } = useDialogs();
   const [organizations, setOrganizations] = useState<ApiOrganization[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
@@ -1407,12 +1439,20 @@ export function StaffOrgsPage() {
       });
       setError("");
       setAdding(false);
+      void showSuccess({
+        title: "Organization Created",
+        description: `Organization “${result.organization.name}” has been created.`,
+      });
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not save organization to PostgreSQL.",
-      );
+          : "Could not save organization to PostgreSQL.";
+      setError(msg);
+      void showError({
+        title: "Unable to Create Organization",
+        description: msg,
+      });
     }
   }
   async function onDelete(org: ApiOrganization) {
@@ -1426,10 +1466,15 @@ export function StaffOrgsPage() {
       setOrganizations((items) => items.filter((item) => item.id !== org.id));
       removeRecord("organizations", org.id);
       setError("");
+      void showSuccess({
+        title: "Organization Deleted",
+        description: `Organization “${org.name}” has been deleted.`,
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not delete organization.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not delete organization.";
+      setError(msg);
+      void showError({ title: "Unable to Delete Organization", description: msg });
     }
   }
   return (
@@ -1656,7 +1701,7 @@ function OrgForm({
 
 export function StaffKbManagePage() {
   const db = useDb();
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Faq | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1696,16 +1741,22 @@ export function StaffKbManagePage() {
     setSaving(true);
     setError("");
     try {
+      const isEdit = Boolean(editing);
       const saved = editing
         ? await updateApiFaqArticle(editing.id, payload)
         : await createApiFaqArticle(payload);
       upsertFaq(saved);
       setAdding(false);
       setEditing(null);
+      void showSuccess({
+        title: isEdit ? "FAQ Updated" : "FAQ Created",
+        description: `FAQ article has been ${isEdit ? "updated" : "created"}.`,
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save the FAQ article.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not save the FAQ article.";
+      setError(msg);
+      void showError({ title: "Unable to Save FAQ", description: msg });
     } finally {
       setSaving(false);
     }
@@ -1724,12 +1775,17 @@ export function StaffKbManagePage() {
     try {
       await deleteApiFaqArticle(id);
       removeFaq(id);
+      void showSuccess({
+        title: "FAQ Deleted",
+        description: "FAQ article has been deleted.",
+      });
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not delete the FAQ article.",
-      );
+          : "Could not delete the FAQ article.";
+      setError(msg);
+      void showError({ title: "Unable to Delete FAQ", description: msg });
     } finally {
       setSaving(false);
     }
@@ -2007,13 +2063,12 @@ function isCannedHtmlEmpty(html: string): boolean {
 export function StaffCannedPage() {
   const db = useDb();
   const { user } = useAuth();
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CannedResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const [query, setQuery] = useState("");
   const [deptFilter, setDeptFilter] = useState("all");
@@ -2111,7 +2166,6 @@ export function StaffCannedPage() {
   function openCreate() {
     setEditing(null);
     setError("");
-    setNotice("");
     setDeptIdValue(
       user?.role === "admin" && user?.deptId ? String(user.deptId) : "0",
     );
@@ -2127,7 +2181,6 @@ export function StaffCannedPage() {
   function openEdit(canned: CannedResponse) {
     setEditing(canned);
     setError("");
-    setNotice("");
     setDeptIdValue(
       user?.role === "admin" && user?.deptId
         ? String(user.deptId)
@@ -2183,9 +2236,9 @@ export function StaffCannedPage() {
     };
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       let savedCanned: CannedResponse;
+      const isEdit = Boolean(editing);
       if (editing) {
         const res = await updateApiCannedResponse(editing.id, payload);
         savedCanned = res.canned;
@@ -2194,12 +2247,10 @@ export function StaffCannedPage() {
             item.id === savedCanned.id ? savedCanned : item,
           ),
         );
-        setNotice("Canned response updated.");
       } else {
         const res = await createApiCannedResponse(payload);
         savedCanned = res.canned;
         replaceCanned([...(db.canned as CannedResponse[]), savedCanned]);
-        setNotice("Canned response created.");
       }
       if (user?.role === "superadmin" && pendingFiles.length > 0) {
         await uploadApiKbCannedAttachments(savedCanned.id, pendingFiles);
@@ -2210,10 +2261,15 @@ export function StaffCannedPage() {
       setExistingAttachments([]);
       setModalOpen(false);
       setEditing(null);
+      void showSuccess({
+        title: isEdit ? "Canned Response Updated" : "Canned Response Created",
+        description: `Canned response “${payload.title}” has been ${isEdit ? "updated" : "created"}.`,
+      });
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Could not save canned response.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not save canned response.";
+      setError(msg);
+      void showError({ title: "Unable to Save Canned Response", description: msg });
     } finally {
       setSaving(false);
     }
@@ -2228,20 +2284,26 @@ export function StaffCannedPage() {
     if (!ok) return;
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       await deleteApiCannedResponse(canned.id);
       replaceCanned(
         (db.canned as CannedResponse[]).filter((item) => item.id !== canned.id),
       );
       setSelectedIds((prev) => prev.filter((id) => id !== canned.id));
-      setNotice("Canned response deleted.");
+      void showSuccess({
+        title: "Canned Response Deleted",
+        description: `Canned response “${canned.title}” has been deleted.`,
+      });
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not delete canned response.",
-      );
+          : "Could not delete canned response.";
+      setError(msg);
+      void showError({
+        title: "Unable to Delete Canned Response",
+        description: msg,
+      });
     } finally {
       setSaving(false);
     }
@@ -2257,7 +2319,6 @@ export function StaffCannedPage() {
     if (!ok) return;
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       for (const id of selectedIds) {
         await deleteApiCannedResponse(id);
@@ -2269,13 +2330,20 @@ export function StaffCannedPage() {
         ),
       );
       setSelectedIds([]);
-      setNotice("Selected canned responses deleted.");
+      void showSuccess({
+        title: "Canned Responses Deleted",
+        description: `${deletedSet.size} canned response(s) deleted.`,
+      });
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not delete selected responses.",
-      );
+          : "Could not delete selected responses.";
+      setError(msg);
+      void showError({
+        title: "Unable to Delete Canned Responses",
+        description: msg,
+      });
     } finally {
       setSaving(false);
     }
@@ -2329,11 +2397,6 @@ export function StaffCannedPage() {
           className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"
         >
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
         </p>
       ) : null}
 
@@ -3683,12 +3746,11 @@ export function StaffTaskPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { alert, confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [task, setTask] = useState<ApiTask | null>(null);
   const [options, setOptions] = useState<ApiTaskOptions | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
   const [tab, setTab] = useState<"reply" | "note">("reply");
   const [files, setFiles] = useState<File[]>([]);
@@ -3723,12 +3785,6 @@ export function StaffTaskPage() {
     };
   }, [id]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 4000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
   async function reload() {
     if (!id) return;
     const detail = await getApiTask(id);
@@ -3737,14 +3793,25 @@ export function StaffTaskPage() {
     if (token) await hydrateTasksFromApi(token).catch(() => undefined);
   }
 
-  async function run(action: () => Promise<unknown>, fallback: string) {
+  async function run(
+    action: () => Promise<unknown>,
+    fallback: string,
+    successTitle = "Task Updated",
+    successDescription = "Task has been updated.",
+  ) {
     setBusy("action");
     try {
       await action();
       await reload();
-      setToast("Task updated.");
+      void showSuccess({
+        title: successTitle,
+        description: successDescription,
+      });
     } catch (err) {
-      await alert(err instanceof Error ? err.message : fallback);
+      void showError({
+        title: "Unable to Update Task",
+        description: err instanceof Error ? err.message : fallback,
+      });
     } finally {
       setBusy("");
     }
@@ -3775,20 +3842,28 @@ export function StaffTaskPage() {
     if (ticketId !== (task.ticketId || "")) patch.ticketId = ticketId;
     if (dueAt !== (task.dueAt || "")) patch.dueAt = dueAt;
     if (Object.keys(patch).length === 0) {
-      setToast("No changes to save.");
+      void showError({
+        title: "No Changes",
+        description: "No changes to save.",
+      });
       return;
     }
     setBusy("save");
     try {
       const result = await updateApiTask(task.id, patch);
       setTask(result.task);
-      setToast("Task saved.");
+      void showSuccess({
+        title: "Task Saved",
+        description: `Task #${result.task.number || result.task.id} has been updated.`,
+      });
       const token = accountSessionToken();
       if (token) await hydrateTasksFromApi(token).catch(() => undefined);
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not save the task.",
-      );
+      void showError({
+        title: "Unable to Save Task",
+        description:
+          err instanceof Error ? err.message : "Could not save the task.",
+      });
     } finally {
       setBusy("");
     }
@@ -3820,13 +3895,21 @@ export function StaffTaskPage() {
       setTask(result.task);
       formElement.reset();
       setFiles([]);
-      setToast(tab === "note" ? "Note added." : "Reply posted.");
+      void showSuccess({
+        title: tab === "note" ? "Note Added" : "Reply Posted",
+        description:
+          tab === "note"
+            ? "Internal note added to the task."
+            : "Reply posted to the task.",
+      });
       const token = accountSessionToken();
       if (token) await hydrateTasksFromApi(token).catch(() => undefined);
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not post the message.",
-      );
+      void showError({
+        title: "Unable to Post Message",
+        description:
+          err instanceof Error ? err.message : "Could not post the message.",
+      });
     } finally {
       setBusy("");
     }
@@ -3847,11 +3930,17 @@ export function StaffTaskPage() {
       await deleteApiTask(task.id);
       const token = accountSessionToken();
       if (token) await hydrateTasksFromApi(token).catch(() => undefined);
+      void showSuccess({
+        title: "Task Deleted",
+        description: `Task #${task.number || task.id} has been deleted.`,
+      });
       navigate("/scp/tasks");
     } catch (err) {
-      await alert(
-        err instanceof Error ? err.message : "Could not delete the task.",
-      );
+      void showError({
+        title: "Unable to Delete Task",
+        description:
+          err instanceof Error ? err.message : "Could not delete the task.",
+      });
       setBusy("");
     }
   }
@@ -3915,6 +4004,8 @@ export function StaffTaskPage() {
                   void run(
                     () => updateApiTask(task.id, { assigneeId: user.id }),
                     "Could not claim the task.",
+                    "Task Claimed",
+                    `You claimed task #${task.number || task.id}.`,
                   )
                 }
               >
@@ -3934,6 +4025,8 @@ export function StaffTaskPage() {
                         ? closeApiTask(task.id)
                         : reopenApiTask(task.id),
                     "Could not change the task status.",
+                    task.status === "open" ? "Task Closed" : "Task Reopened",
+                    `Task #${task.number || task.id} has been ${task.status === "open" ? "closed" : "reopened"}.`,
                   )
                 }
               >
@@ -4358,19 +4451,12 @@ export function StaffTaskPage() {
           const result = await saveApiTaskCollaborators(task.id, entries);
           setTask(result.task);
           setShowCollaborators(false);
-          setToast("Collaborators saved.");
+          void showSuccess({
+            title: "Collaborators Saved",
+            description: "Task collaborators have been updated.",
+          });
         }}
       />
-
-      {toast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-[60] rounded-xl bg-emerald-700 px-4 py-3 text-sm font-medium text-white shadow-lg"
-        >
-          {toast}
-        </div>
-      ) : null}
     </div>
   );
 }

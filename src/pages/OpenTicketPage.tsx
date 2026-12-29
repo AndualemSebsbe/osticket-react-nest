@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useDialogs } from "../context/DialogContext";
 import {
   listApiPublicHelpTopics,
   type ApiPublicHelpTopic,
@@ -31,6 +32,7 @@ import { DatePicker } from '../components/ui/date-picker'
 
 export function OpenTicketPage() {
   const { user } = useAuth();
+  const { success: showSuccess, error: showError } = useDialogs();
   const navigate = useNavigate();
 
   const [topics, setTopics] = useState<ApiPublicHelpTopic[]>([]);
@@ -300,6 +302,11 @@ export function OpenTicketPage() {
         formValues: customValues,
       });
 
+      void showSuccess({
+        title: "Ticket Created",
+        description: `Ticket #${ticket.number} has been submitted.`,
+      });
+
       if (thankYouPage) {
         navigate(
           `/thanks?email=${encodeURIComponent(user.email)}&number=${encodeURIComponent(ticket.number)}`,
@@ -313,7 +320,9 @@ export function OpenTicketPage() {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create ticket. Please try again.");
+      const msg = err instanceof Error ? err.message : "Failed to create ticket. Please try again.";
+      setError(msg);
+      void showError({ title: "Unable to Create Ticket", description: msg });
     } finally {
       setSaving(false);
     }

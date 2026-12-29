@@ -242,7 +242,7 @@ function OverdueElapsed({ since }: { since: string }) {
 }
 
 export function StaffTicketPage() {
-  const { alert: showAlert, confirm } = useDialogs();
+  const { alert: showAlert, confirm, success: showSuccess, error: showError } = useDialogs();
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -275,7 +275,6 @@ export function StaffTicketPage() {
   >("staff");
   const [referTargetId, setReferTargetId] = useState("");
   const [showCollaborators, setShowCollaborators] = useState(false);
-  const [toast, setToast] = useState("");
   const [ticketLoadError, setTicketLoadError] = useState("");
   const [ticketLoading, setTicketLoading] = useState(
     Boolean(id && /^\d+$/.test(id) && !ticket),
@@ -359,11 +358,13 @@ export function StaffTicketPage() {
         if (!active) void releaseTicketLock(id, user);
       } catch (error) {
         if (active)
-          setToast(
-            error instanceof Error
-              ? error.message
-              : "Could not lock the ticket.",
-          );
+          void showError({
+            title: "Unable to Lock Ticket",
+            description:
+              error instanceof Error
+                ? error.message
+                : "Could not lock the ticket.",
+          });
       } finally {
         if (active) setTicketLoading(false);
       }
@@ -383,20 +384,16 @@ export function StaffTicketPage() {
       })
       .catch((error: unknown) => {
         if (active)
-          setToast(
-            error instanceof Error ? error.message : "Could not load branches.",
-          );
+          void showError({
+            title: "Unable to Load Branches",
+            description:
+              error instanceof Error ? error.message : "Could not load branches.",
+          });
       });
     return () => {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timeout = window.setTimeout(() => setToast(""), 3000);
-    return () => window.clearTimeout(timeout);
-  }, [toast]);
 
   if (!user)
     return (
@@ -663,11 +660,12 @@ export function StaffTicketPage() {
     )
       return;
     try {
+      const isInternal = data.get("internal") === "on";
       await addReply({
         ticketId: current.id,
         author: actor,
         body: String(data.get("body")),
-        internal: data.get("internal") === "on",
+        internal: isInternal,
         close: wantsClose,
         pending: data.get("action") === "pending",
         attachments: attachments.map((file) => file.name),
@@ -681,11 +679,21 @@ export function StaffTicketPage() {
       setBody("");
       setAttachments([]);
       setAttachmentError("");
+      void showSuccess({
+        title: isInternal ? "Internal Note Posted" : "Reply Sent",
+        description: wantsClose
+          ? "Response posted and ticket closed."
+          : isInternal
+            ? "Internal note added to the ticket thread."
+            : "Reply sent to the ticket thread.",
+      });
     } catch (error) {
       if (await handleError(error, "reply to this ticket")) return;
-      setToast(
-        error instanceof Error ? error.message : "Could not post the reply.",
-      );
+      void showError({
+        title: "Unable to Post Reply",
+        description:
+          error instanceof Error ? error.message : "Could not post the reply.",
+      });
     }
   }
 
@@ -707,14 +715,21 @@ export function StaffTicketPage() {
         updated.ticket.branchName || "",
         actor,
       );
-      setToast("Ticket branch updated.");
+      void showSuccess({
+        title: "Branch Updated",
+        description: updated.ticket.branchName
+          ? `Ticket branch updated to “${updated.ticket.branchName}”.`
+          : "Ticket branch updated.",
+      });
     } catch (error) {
       if (await handleError(error, "change the ticket branch")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update the ticket branch.",
-      );
+      void showError({
+        title: "Unable to Update Branch",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update the ticket branch.",
+      });
     } finally {
       setBranchSaving(false);
     }
@@ -747,7 +762,10 @@ export function StaffTicketPage() {
         return;
     }
     if (closes && !current.assigneeId) {
-      setToast("Assign this ticket before resolving or closing it.");
+      void showError({
+        title: "Assignee Required",
+        description: "Assign this ticket before resolving or closing it.",
+      });
       return;
     }
     setStatusSaving(true);
@@ -760,24 +778,30 @@ export function StaffTicketPage() {
               : { status: status.name },
           )
         : undefined;
+      const nextStatusName = updated?.ticket?.statusName || status.name;
       setTicketStatus(
         current.id,
         {
           ...status,
           id: updated?.ticket?.statusId || status.id,
-          name: updated?.ticket?.statusName || status.name,
+          name: nextStatusName,
           state: updated?.ticket?.status || status.state,
         },
         actor,
       );
-      setToast("Ticket status updated.");
+      void showSuccess({
+        title: "Status Updated",
+        description: `Ticket status changed to “${nextStatusName}”.`,
+      });
     } catch (error) {
       if (await handleError(error, "change this ticket status")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update the ticket status.",
-      );
+      void showError({
+        title: "Unable to Update Status",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update the ticket status.",
+      });
     } finally {
       setStatusSaving(false);
     }
@@ -813,7 +837,10 @@ export function StaffTicketPage() {
             ),
           );
         if (!canStillAccess) {
-          setToast("Ticket transferred.");
+          void showSuccess({
+            title: "Ticket Transferred",
+            description: `Ticket transferred to “${dept.name}”.`,
+          });
           navigate("/scp/tickets");
           return;
         }
@@ -821,14 +848,19 @@ export function StaffTicketPage() {
       } else {
         setTicketDepartment(current.id, dept.id, dept.name, actor);
       }
-      setToast("Ticket transferred.");
+      void showSuccess({
+        title: "Ticket Transferred",
+        description: `Ticket transferred to “${dept.name}”.`,
+      });
     } catch (error) {
       if (await handleError(error, "transfer this ticket")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not transfer the ticket.",
-      );
+      void showError({
+        title: "Unable to Transfer Ticket",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not transfer the ticket.",
+      });
     } finally {
       setDeptSaving(false);
     }
@@ -868,13 +900,18 @@ export function StaffTicketPage() {
         assignee?.name,
         actor,
       );
-      setToast(
-        assignee
+      void showSuccess({
+        title: assignee
           ? assigningSelf
-            ? "Ticket claimed."
-            : "Ticket assigned."
-          : "Ticket released.",
-      );
+            ? "Ticket Claimed"
+            : "Ticket Assigned"
+          : "Ticket Released",
+        description: assignee
+          ? assigningSelf
+            ? `You claimed ticket #${current.number}.`
+            : `Ticket assigned to ${assignee.name}.`
+          : "Ticket has been released.",
+      });
     } catch (error) {
       if (
         await handleError(
@@ -883,9 +920,11 @@ export function StaffTicketPage() {
         )
       )
         return;
-      setToast(
-        error instanceof Error ? error.message : "Could not assign the ticket.",
-      );
+      void showError({
+        title: "Unable to Assign Ticket",
+        description:
+          error instanceof Error ? error.message : "Could not assign the ticket.",
+      });
     } finally {
       setAssigneeSaving(false);
     }
@@ -899,14 +938,19 @@ export function StaffTicketPage() {
       if (/^\d+$/.test(current.id))
         await updateApiTicket(current.number, { priority });
       setTicketPriority(current.id, priority, actor);
-      setToast("Ticket priority updated.");
+      void showSuccess({
+        title: "Priority Updated",
+        description: `Ticket priority changed to ${priority}.`,
+      });
     } catch (error) {
       if (await handleError(error, "edit this ticket")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update the ticket priority.",
-      );
+      void showError({
+        title: "Unable to Update Priority",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update the ticket priority.",
+      });
     } finally {
       setPrioritySaving(false);
     }
@@ -919,18 +963,21 @@ export function StaffTicketPage() {
     try {
       await updateApiTicket(current.number, { slaId: slaId || "0" });
       await hydrateTicketDetailFromApi(current.number);
-      setToast(
-        slaId
+      void showSuccess({
+        title: slaId ? "SLA Plan Updated" : "SLA Plan Removed",
+        description: slaId
           ? "SLA plan updated and the deadline recalculated."
-          : "SLA plan removed.",
-      );
+          : "SLA plan removed from this ticket.",
+      });
     } catch (error) {
       if (await handleError(error, "edit this ticket")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update the SLA plan.",
-      );
+      void showError({
+        title: "Unable to Update SLA Plan",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update the SLA plan.",
+      });
     } finally {
       setSlaSaving(false);
     }
@@ -944,18 +991,21 @@ export function StaffTicketPage() {
       const iso = value ? new Date(value).toISOString() : null;
       await updateApiTicket(current.number, { dueAt: iso });
       await hydrateTicketDetailFromApi(current.number);
-      setToast(
-        value
-          ? "Due date updated."
+      void showSuccess({
+        title: value ? "Due Date Updated" : "Due Date Cleared",
+        description: value
+          ? "Ticket due date has been updated."
           : "Explicit due date cleared; the SLA deadline applies.",
-      );
+      });
     } catch (error) {
       if (await handleError(error, "edit this ticket")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update the due date.",
-      );
+      void showError({
+        title: "Unable to Update Due Date",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update the due date.",
+      });
     } finally {
       setDueSaving(false);
     }
@@ -979,7 +1029,10 @@ export function StaffTicketPage() {
       .map((v) => v.trim())
       .filter(Boolean);
     if (numbers.length === 0) {
-      setToast("Enter a ticket number to merge.");
+      void showError({
+        title: "Ticket Number Required",
+        description: "Enter a ticket number to merge.",
+      });
       return;
     }
     try {
@@ -995,14 +1048,18 @@ export function StaffTicketPage() {
       setMergeMoveTasks(false);
       setMergeParticipants("all");
       setMergeType("combine");
-      setToast(
-        mergeDeleteChild
+      void showSuccess({
+        title: "Tickets Merged",
+        description: mergeDeleteChild
           ? "Ticket merged and child ticket deleted."
           : "Ticket merged successfully.",
-      );
+      });
     } catch (err) {
       if (await handleError(err, "merge tickets")) return;
-      setToast(err instanceof Error ? err.message : "Merge failed.");
+      void showError({
+        title: "Unable to Merge Tickets",
+        description: err instanceof Error ? err.message : "Merge failed.",
+      });
     }
   }
 
@@ -1017,7 +1074,10 @@ export function StaffTicketPage() {
       : current;
     const secondaryNumber = isMergedChild ? current.number : otherNumber || "";
     if (!primaryTicket || !secondaryNumber) {
-      setToast("Select a merged ticket to unmerge.");
+      void showError({
+        title: "Select a Ticket",
+        description: "Select a merged ticket to unmerge.",
+      });
       return;
     }
     if (
@@ -1030,10 +1090,16 @@ export function StaffTicketPage() {
       return;
     try {
       await unmergeTickets(primaryTicket.id, secondaryNumber, actor);
-      setToast("Ticket unmerged successfully.");
+      void showSuccess({
+        title: "Ticket Unmerged",
+        description: "Ticket unmerged successfully.",
+      });
     } catch (err) {
       if (await handleError(err, "unmerge tickets")) return;
-      setToast(err instanceof Error ? err.message : "Unmerge failed.");
+      void showError({
+        title: "Unable to Unmerge Ticket",
+        description: err instanceof Error ? err.message : "Unmerge failed.",
+      });
     }
   }
 
@@ -1044,10 +1110,16 @@ export function StaffTicketPage() {
       await linkTickets(current.id, linkNumber, actor);
       setLinkNumber("");
       setShowLink(false);
-      setToast("Ticket linked successfully.");
+      void showSuccess({
+        title: "Ticket Linked",
+        description: "Ticket linked successfully.",
+      });
     } catch (err) {
       if (await handleError(err, "link tickets")) return;
-      setToast(err instanceof Error ? err.message : "Link failed.");
+      void showError({
+        title: "Unable to Link Ticket",
+        description: err instanceof Error ? err.message : "Link failed.",
+      });
     }
   }
 
@@ -1056,10 +1128,16 @@ export function StaffTicketPage() {
       return;
     try {
       await unlinkTicket(current.id, otherNumber, actor);
-      setToast("Ticket unlinked.");
+      void showSuccess({
+        title: "Ticket Unlinked",
+        description: "Ticket unlinked.",
+      });
     } catch (err) {
       if (await handleError(err, "unlink tickets")) return;
-      setToast(err instanceof Error ? err.message : "Unlink failed.");
+      void showError({
+        title: "Unable to Unlink Ticket",
+        description: err instanceof Error ? err.message : "Unlink failed.",
+      });
     }
   }
 
@@ -1069,7 +1147,10 @@ export function StaffTicketPage() {
     )
       return;
     if (!referTargetId) {
-      setToast("Choose a referral target.");
+      void showError({
+        title: "Referral Target Required",
+        description: "Choose a referral target.",
+      });
       return;
     }
     try {
@@ -1080,10 +1161,17 @@ export function StaffTicketPage() {
       );
       setReferTargetId("");
       setShowRefer(false);
-      setToast("Ticket referred.");
+      void showSuccess({
+        title: "Ticket Referred",
+        description: "Ticket referred successfully.",
+      });
     } catch (err) {
       if (await handleError(err, "refer this ticket")) return;
-      setToast(err instanceof Error ? err.message : "Could not refer ticket.");
+      void showError({
+        title: "Unable to Refer Ticket",
+        description:
+          err instanceof Error ? err.message : "Could not refer ticket.",
+      });
     }
   }
 
@@ -1091,15 +1179,20 @@ export function StaffTicketPage() {
     e.preventDefault();
     if (!taskTitle.trim() || !db.settings.tasksEnabled) return;
     if (!taskDueAt) {
-      setToast("Due date is required.");
+      void showError({
+        title: "Missing Mandatory Fields",
+        description: "Due date is required.",
+        missingFields: ["Due Date"],
+      });
       return;
     }
     if (!(await requirePermission("task.create", current, "create tasks")))
       return;
     try {
+      const createdTitle = taskTitle.trim();
       await createTask({
-        title: taskTitle.trim(),
-        description: taskDescription.trim() || taskTitle.trim(),
+        title: createdTitle,
+        description: taskDescription.trim() || createdTitle,
         deptId: taskDeptId || current.deptId,
         ticketId: current.id,
         assigneeId:
@@ -1112,20 +1205,39 @@ export function StaffTicketPage() {
       setTaskDescription("");
       setTaskAssigneeId("");
       setTaskDueAt("");
-      setToast("Task created.");
+      void showSuccess({
+        title: "Task Created",
+        description: `Task “${createdTitle}” has been created.`,
+      });
     } catch (error) {
       if (await handleError(error, "create tasks")) return;
-      setToast(
-        error instanceof Error ? error.message : "Could not create the task.",
-      );
+      void showError({
+        title: "Unable to Create Task",
+        description:
+          error instanceof Error ? error.message : "Could not create the task.",
+      });
     }
   }
 
-  async function runAction(action: () => Promise<unknown>, fallback: string) {
+  async function runAction(
+    action: () => Promise<unknown>,
+    fallback: string,
+    successTitle?: string,
+    successDescription?: string,
+  ) {
     try {
       await action();
+      if (successTitle) {
+        void showSuccess({
+          title: successTitle,
+          description: successDescription,
+        });
+      }
     } catch (error) {
-      setToast(error instanceof Error ? error.message : fallback);
+      void showError({
+        title: "Action Failed",
+        description: error instanceof Error ? error.message : fallback,
+      });
     }
   }
 
@@ -1144,12 +1256,18 @@ export function StaffTicketPage() {
       return;
     try {
       await deleteTicket(current.id, actor);
+      void showSuccess({
+        title: "Ticket Deleted",
+        description: `Ticket #${current.number} has been deleted.`,
+      });
       navigate("/scp/tickets");
     } catch (error) {
       if (await handleError(error, "delete this ticket")) return;
-      setToast(
-        error instanceof Error ? error.message : "Could not delete ticket.",
-      );
+      void showError({
+        title: "Unable to Delete Ticket",
+        description:
+          error instanceof Error ? error.message : "Could not delete ticket.",
+      });
     }
   }
 
@@ -1166,14 +1284,22 @@ export function StaffTicketPage() {
     setIsOverdue(nextOverdue);
     try {
       await markOverdue(current.id, actor, nextOverdue);
+      void showSuccess({
+        title: nextOverdue ? "Marked Overdue" : "Overdue Cleared",
+        description: nextOverdue
+          ? `Ticket #${current.number} is now marked overdue.`
+          : `Overdue flag cleared for ticket #${current.number}.`,
+      });
     } catch (error) {
       setIsOverdue(!nextOverdue);
       if (await handleError(error, "mark this ticket overdue")) return;
-      setToast(
-        error instanceof Error
-          ? error.message
-          : "Could not update overdue status.",
-      );
+      void showError({
+        title: "Unable to Update Overdue Status",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Could not update overdue status.",
+      });
     }
   }
 
@@ -1232,6 +1358,8 @@ export function StaffTicketPage() {
               void runAction(
                 () => releaseTicket(current.id, actor),
                 "Could not release the ticket.",
+                "Ticket Released",
+                "Ticket has been released.",
               );
             }}
           >
@@ -1257,6 +1385,8 @@ export function StaffTicketPage() {
                 void runAction(
                   () => reopenTicket(current.id, actor),
                   "Could not reopen the ticket.",
+                  "Ticket Reopened",
+                  "Ticket has been reopened.",
                 );
             }}
           >
@@ -1315,17 +1445,24 @@ export function StaffTicketPage() {
               ))
             )
               return;
-            void banEmailFromTicket(current.id, actor).catch(
-              async (error: unknown) => {
+            void banEmailFromTicket(current.id, actor)
+              .then(() => {
+                void showSuccess({
+                  title: "Email Banned",
+                  description: "Requester email has been banned.",
+                });
+              })
+              .catch(async (error: unknown) => {
                 if (await handleError(error, "ban this ticket requester"))
                   return;
-                setToast(
-                  error instanceof Error
-                    ? error.message
-                    : "Could not ban requester email.",
-                );
-              },
-            );
+                void showError({
+                  title: "Unable to Ban Email",
+                  description:
+                    error instanceof Error
+                      ? error.message
+                      : "Could not ban requester email.",
+                });
+              });
           }}
         >
           Ban email
@@ -1697,14 +1834,19 @@ export function StaffTicketPage() {
                 return;
               try {
                 await editTicketMessage(current.id, m.id, nextBody, actor);
-                setToast("Message updated.");
+                void showSuccess({
+                  title: "Message Updated",
+                  description: "Thread entry has been updated.",
+                });
               } catch (error) {
                 if (await handleError(error, "edit thread entries")) return;
-                setToast(
-                  error instanceof Error
-                    ? error.message
-                    : "Could not edit message.",
-                );
+                void showError({
+                  title: "Unable to Update Message",
+                  description:
+                    error instanceof Error
+                      ? error.message
+                      : "Could not edit message.",
+                });
               }
             }}
           />
@@ -2037,6 +2179,8 @@ export function StaffTicketPage() {
                             actor,
                           ),
                         "Could not update the ticket topic.",
+                        "Help Topic Updated",
+                        `Ticket help topic changed to “${topic.name}”.`,
                       );
                   }}
                 >
@@ -2217,6 +2361,8 @@ export function StaffTicketPage() {
                             actor,
                           ),
                         "Could not update the ticket subject.",
+                        "Subject Updated",
+                        "Ticket subject has been updated.",
                       );
                   }}
                 />
@@ -2353,30 +2499,12 @@ export function StaffTicketPage() {
         onClose={() => setShowCollaborators(false)}
         onSave={async (entries) => {
           await setTicketCollaborators(current.id, entries, actor);
-          setToast("Collaborators saved successfully.");
+          void showSuccess({
+            title: "Collaborators Saved",
+            description: "Ticket collaborators have been updated.",
+          });
         }}
       />
-      {toast ? (
-        <div
-          role={
-            /assign this ticket before|could not|failed|cannot|error|no authorization|select a|choose a/i.test(
-              toast,
-            )
-              ? "alert"
-              : "status"
-          }
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-[60] rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg ${
-            /assign this ticket before|could not|failed|cannot|error|no authorization|select a|choose a/i.test(
-              toast,
-            )
-              ? "bg-rose-700"
-              : "bg-emerald-700"
-          }`}
-        >
-          {toast}
-        </div>
-      ) : null}
     </div>
   );
 }

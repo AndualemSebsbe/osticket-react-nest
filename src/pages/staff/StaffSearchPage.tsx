@@ -91,7 +91,7 @@ function timestamp(value: string) {
 }
 
 export function StaffSearchPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiAdvancedSearchOptions | null>(null)
   const [optionsError, setOptionsError] = useState('')
   const [savedSearches, setSavedSearches] = useState<ApiSavedSearch[]>([])
@@ -112,7 +112,6 @@ export function StaffSearchPage() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let active = true
@@ -169,7 +168,6 @@ export function StaffSearchPage() {
   async function performSearch(input: ApiAdvancedSearchInput) {
     setLoading(true)
     setError('')
-    setNotice('')
     try {
       const result = await searchApiTickets(input)
       setResults(result)
@@ -206,7 +204,6 @@ export function StaffSearchPage() {
     setResults(null)
     setPage(1)
     setError('')
-    setNotice('')
     setTab('criteria')
   }
 
@@ -285,7 +282,6 @@ export function StaffSearchPage() {
     }
     setSaving(true)
     setError('')
-    setNotice('')
     const input: ApiSavedSearchInput = {
       title: title.trim(),
       q,
@@ -298,15 +294,21 @@ export function StaffSearchPage() {
       exportConfig,
     }
     try {
+      const isEdit = Boolean(activeSavedId)
       const search = activeSavedId
         ? await updateApiSavedSearch(activeSavedId, input)
         : await createApiSavedSearch(input)
       setActiveSavedId(search.id)
       setTitle(search.title)
       setSavedSearches((current) => current.some((item) => item.id === search.id) ? current.map((item) => item.id === search.id ? search : item) : [...current, search])
-      setNotice(activeSavedId ? 'Saved search updated.' : 'Saved search created.')
+      void showSuccess({
+        title: isEdit ? 'Saved Search Updated' : 'Saved Search Created',
+        description: `Search “${search.title}” has been ${isEdit ? 'updated' : 'saved'}.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save this search.')
+      const msg = err instanceof Error ? err.message : 'Could not save this search.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Search', description: msg })
     } finally {
       setSaving(false)
     }
@@ -323,21 +325,30 @@ export function StaffSearchPage() {
       await deleteApiSavedSearch(search.id)
       setSavedSearches((current) => current.filter((item) => item.id !== search.id))
       if (activeSavedId === search.id) newSearch()
-      setNotice('Saved search deleted.')
+      void showSuccess({
+        title: 'Saved Search Deleted',
+        description: `Saved search “${search.title}” has been deleted.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete this search.')
+      const msg = err instanceof Error ? err.message : 'Could not delete this search.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Search', description: msg })
     }
   }
 
   async function saveDefaults() {
     setSaving(true)
     setError('')
-    setNotice('')
     try {
       await saveApiSearchSettings({ columns, sort, pageSize, quickFilter })
-      setNotice('Default search display settings saved.')
+      void showSuccess({
+        title: 'Settings Saved',
+        description: 'Default search display settings saved.',
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save display settings.')
+      const msg = err instanceof Error ? err.message : 'Could not save display settings.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Settings', description: msg })
     } finally {
       setSaving(false)
     }
@@ -477,7 +488,6 @@ export function StaffSearchPage() {
 
       {optionsError ? <p className="mb-4 text-sm text-rose-600">{optionsError}</p> : null}
       {error ? <p className="mb-4 text-sm text-rose-600">{error}</p> : null}
-      {notice ? <p className="mb-4 text-sm text-emerald-700">{notice}</p> : null}
 
       <div className="grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <aside className="space-y-4">

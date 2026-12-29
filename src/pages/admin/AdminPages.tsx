@@ -174,7 +174,7 @@ export function AdminDashboardPage() {
 }
 
 export function AdminBranchesPage() {
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [branches, setBranches] = useState<ApiBranch[]>([]);
   const [editing, setEditing] = useState<ApiBranch | "new" | null>(null);
   const [loading, setLoading] = useState(true);
@@ -214,8 +214,9 @@ export function AdminBranchesPage() {
     setSaving(true);
     setError("");
     try {
+      const isNew = editing === "new";
       const saved =
-        editing === "new"
+        isNew
           ? await createApiBranch(payload)
           : await updateApiBranch(editing.id, payload);
       setBranches((current) =>
@@ -224,10 +225,15 @@ export function AdminBranchesPage() {
         ),
       );
       setEditing(null);
+      void showSuccess({
+        title: isNew ? "Branch Created" : "Branch Saved",
+        description: `Branch “${saved.name}” has been ${isNew ? "created" : "updated"}.`,
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save the branch.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not save the branch.";
+      setError(msg);
+      void showError({ title: "Unable to Save Branch", description: msg });
     } finally {
       setSaving(false);
     }
@@ -247,10 +253,15 @@ export function AdminBranchesPage() {
     try {
       await deleteApiBranch(id);
       setBranches((current) => current.filter((item) => item.id !== id));
+      void showSuccess({
+        title: "Branch Deleted",
+        description: "Branch has been deleted.",
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not delete the branch.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not delete the branch.";
+      setError(msg);
+      void showError({ title: "Unable to Delete Branch", description: msg });
     } finally {
       setSaving(false);
     }
@@ -427,7 +438,7 @@ function VerificationStatusBadge({
 
 export function AdminUserVerificationPage() {
   const { user: actor } = useAuth();
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [filter, setFilter] = useState<"pending" | "all">("pending");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
@@ -498,12 +509,17 @@ export function AdminUserVerificationPage() {
         ),
       );
       setError("");
+      void showSuccess({
+        title: status === "approved" ? "Account Approved" : "Account Rejected",
+        description: `${person.name} (${person.email}) has been ${status}.`,
+      });
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Could not update account verification.",
-      );
+          : "Could not update account verification.";
+      setError(msg);
+      void showError({ title: "Verification Failed", description: msg });
     }
   }
 
@@ -809,7 +825,7 @@ export function AdminCategoriesPage() {
 }
 
 export function AdminSlasPage() {
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [slas, setSlas] = useState<ApiSlaPlan[]>([]);
   const [schedules, setSchedules] = useState<
     Array<{ id: string; name: string; timezone: string; description: string }>
@@ -863,8 +879,9 @@ export function AdminSlasPage() {
     setSaving(true);
     setError("");
     try {
+      const isNew = editing === "new";
       const saved =
-        editing === "new"
+        isNew
           ? await createApiSlaPlan(payload, token)
           : await updateApiSlaPlan(editing.id, payload, token);
       setSlas((rows) =>
@@ -873,10 +890,15 @@ export function AdminSlasPage() {
         ),
       );
       setEditing(null);
+      void showSuccess({
+        title: isNew ? "SLA Plan Created" : "SLA Plan Saved",
+        description: `SLA plan “${saved.name}” has been ${isNew ? "created" : "updated"}.`,
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save the SLA plan.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not save the SLA plan.";
+      setError(msg);
+      void showError({ title: "Unable to Save SLA Plan", description: msg });
     } finally {
       setSaving(false);
     }
@@ -897,10 +919,15 @@ export function AdminSlasPage() {
     try {
       await deleteApiSlaPlan(id, token);
       setSlas((rows) => rows.filter((row) => row.id !== id));
+      void showSuccess({
+        title: "SLA Plan Deleted",
+        description: "SLA plan has been deleted.",
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not delete the SLA plan.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not delete the SLA plan.";
+      setError(msg);
+      void showError({ title: "Unable to Delete SLA Plan", description: msg });
     } finally {
       setSaving(false);
     }
@@ -1149,7 +1176,7 @@ export function AdminSlasPage() {
 }
 
 export function AdminSchedulesPage() {
-  const { confirm, prompt } = useDialogs();
+  const { confirm, prompt, success: showSuccess, error: showError } = useDialogs();
   const token = accountSessionToken() || "";
   const [data, setData] = useState<ApiSchedulesResponse>({
     schedules: [],
@@ -1201,12 +1228,19 @@ export function AdminSchedulesPage() {
     setSaving(true);
     setError("");
     try {
-      if (editing === "new") await createApiSchedule(payload, token);
+      const isNew = editing === "new";
+      if (isNew) await createApiSchedule(payload, token);
       else if (editing) await updateApiSchedule(editing.id, payload, token);
       setEditing(null);
       await refresh();
+      void showSuccess({
+        title: isNew ? "Schedule Created" : "Schedule Saved",
+        description: `Schedule “${payload.name}” has been ${isNew ? "created" : "updated"}.`,
+      });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the schedule.");
+      const msg = e instanceof Error ? e.message : "Could not save the schedule.";
+      setError(msg);
+      void showError({ title: "Unable to Save Schedule", description: msg });
     } finally {
       setSaving(false);
     }
@@ -1225,10 +1259,15 @@ export function AdminSchedulesPage() {
     try {
       await deleteApiSchedule(id, token);
       await refresh();
+      void showSuccess({
+        title: "Schedule Deleted",
+        description: "Schedule has been deleted.",
+      });
     } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not delete the schedule.",
-      );
+      const msg =
+        e instanceof Error ? e.message : "Could not delete the schedule.";
+      setError(msg);
+      void showError({ title: "Unable to Delete Schedule", description: msg });
     } finally {
       setSaving(false);
     }
@@ -2374,12 +2413,12 @@ function SuperAdminAccountPanel({
   roles: Array<{ id: string; name: string }>;
   onChanged?: () => void;
 }) {
+  const { success: showSuccess, error: showError } = useDialogs();
   const [staff, setStaff] = useState<ApiStaffAccount[]>([]);
   const [editing, setEditing] = useState<ApiStaffAccount | "new" | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   async function load() {
     try {
@@ -2449,14 +2488,22 @@ function SuperAdminAccountPanel({
         },
         token,
       );
-      setSuccess(isNew ? "Administrator created." : "Administrator updated.");
+      const msg = isNew ? "Administrator created." : "Administrator updated.";
       setEditing(null);
       await load();
       onChanged?.();
+      void showSuccess({
+        title: isNew ? "Administrator Created" : "Administrator Saved",
+        description: msg,
+      });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not save administrator.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not save administrator.";
+      setError(msg);
+      void showError({
+        title: "Unable to Save Administrator",
+        description: msg,
+      });
     } finally {
       setSaving(false);
     }
@@ -2479,7 +2526,6 @@ function SuperAdminAccountPanel({
           onClick={() => {
             setEditing("new");
             setError("");
-            setSuccess("");
           }}
         >
           + Add administrator
@@ -2489,11 +2535,6 @@ function SuperAdminAccountPanel({
       {error && (
         <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
           {error}
-        </p>
-      )}
-      {success && (
-        <p className="mt-3 rounded-xl bg-green-50 px-3 py-2 text-sm text-green-800">
-          {success}
         </p>
       )}
 
@@ -2555,7 +2596,6 @@ function SuperAdminAccountPanel({
                       onClick={() => {
                         setEditing(person);
                         setError("");
-                        setSuccess("");
                       }}
                     >
                       <Pencil className="h-4 w-4" />
@@ -2713,7 +2753,7 @@ function SuperAdminAccountPanel({
 }
 
 export function AdminAgentsPage() {
-  const { confirm } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const { user } = useAuth();
   const isSuperAdmin = isSuperAdminRole(user?.role);
   const [agents, setAgents] = useState<ApiAgent[]>([]);
@@ -2725,7 +2765,6 @@ export function AdminAgentsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   // Filter
   const [filterDept, setFilterDept] = useState("");
@@ -2955,15 +2994,19 @@ export function AdminAgentsPage() {
     try {
       if (isNew) {
         await createApiAgent(payload, token);
-        setSuccess("Agent created successfully.");
       } else {
         await updateApiAgent(current!.id, payload, token);
-        setSuccess("Agent updated successfully.");
       }
       setEditing(null);
       await load();
+      void showSuccess({
+        title: isNew ? "Agent Created" : "Agent Saved",
+        description: `Agent “${payload.name}” has been ${isNew ? "created" : "updated"}.`,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save agent.");
+      const msg = err instanceof Error ? err.message : "Could not save agent.";
+      setError(msg);
+      void showError({ title: "Unable to Save Agent", description: msg });
     } finally {
       setSaving(false);
     }
@@ -2981,11 +3024,16 @@ export function AdminAgentsPage() {
       return;
     try {
       await deleteApiAgent(agent.id, token);
-      setSuccess("Agent deleted.");
       setEditing(null);
       await load();
+      void showSuccess({
+        title: "Agent Deleted",
+        description: `Agent “${agent.name}” has been deleted.`,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete agent.");
+      const msg = err instanceof Error ? err.message : "Could not delete agent.";
+      setError(msg);
+      void showError({ title: "Unable to Delete Agent", description: msg });
     }
   }
 
@@ -3002,14 +3050,18 @@ export function AdminAgentsPage() {
         : undefined;
     try {
       const res = await massAgentAction(massAction, ids, opts, token);
-      setSuccess(
-        `${res.updated ?? res.deleted ?? ids.length} agent(s) ${massAction === "delete" ? "deleted" : "updated"}.`,
-      );
+      const msg = `${res.updated ?? res.deleted ?? ids.length} agent(s) ${massAction === "delete" ? "deleted" : "updated"}.`;
       setSelected(new Set());
       setMassAction(null);
       await load();
+      void showSuccess({
+        title: massAction === "delete" ? "Agents Deleted" : "Agents Updated",
+        description: msg,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Mass action failed.");
+      const msg = err instanceof Error ? err.message : "Mass action failed.";
+      setError(msg);
+      void showError({ title: "Unable to Update Agents", description: msg });
     }
   }
 
@@ -3213,14 +3265,6 @@ export function AdminAgentsPage() {
         <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}{" "}
           <Button variant="ghost" className="ml-2 underline" onClick={() => setError("")}>
-            dismiss
-          </Button>
-        </div>
-      )}
-      {success && (
-        <div className="mb-4 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">
-          {success}{" "}
-          <Button variant="ghost" className="ml-2 underline" onClick={() => setSuccess("")}>
             dismiss
           </Button>
         </div>
