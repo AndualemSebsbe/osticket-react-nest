@@ -8,12 +8,31 @@ export function useTicketPermissions() {
   const { authorization, user, refreshAuthorization } = useAuth() as any
   const dialogs = useDialogs()
 
-  const showDenied = useCallback(async (action: string) => {
+  const showDenied = useCallback(async (action: string, ticket?: (TicketPermissionContext & { department?: string; deptName?: string }) | null) => {
+    const ticketDeptId = String(ticket?.departmentId || ticket?.deptId || '')
+    const isSuperAdmin = user?.role === 'superadmin' || Boolean(authorization?.isSuperAdmin)
+    const hasDeptAccess =
+      !ticketDeptId ||
+      isSuperAdmin ||
+      !Array.isArray(authorization?.departments) ||
+      authorization.departments.some((d: { id: string }) => String(d.id) === ticketDeptId)
+
+    if (!hasDeptAccess) {
+      const deptLabel = ticket?.department || ticket?.deptName
+      await dialogs.alert({
+        title: 'Access Restricted',
+        description: deptLabel
+          ? `This ticket has been transferred to the ${deptLabel} department. You no longer have authorization to ${action}.`
+          : `This ticket has been transferred to another department. You no longer have authorization to ${action}.`,
+      })
+      return
+    }
+
     await dialogs.alert({
       title: 'Authorization required',
       description: `You have no authorization to ${action}. You need authorization from a superadmin.`,
     })
-  }, [dialogs])
+  }, [authorization, dialogs, user?.role])
 
   const can = useCallback((permission: StaffPermission, ticket?: TicketPermissionContext | null, authOverride?: any) => {
     const effectiveAuth = authOverride ?? authorization
@@ -22,19 +41,23 @@ export function useTicketPermissions() {
     return canTicketPermission(effectiveAuth, permission, ticket, user?.id)
   }, [authorization, user?.id, user?.role])
 
-  const requirePermission = useCallback(async (permission: StaffPermission, ticket?: TicketPermissionContext | null, action?: string) => {
+  const requirePermission = useCallback(async (permission: StaffPermission, ticket?: (TicketPermissionContext & { department?: string; deptName?: string }) | null, action?: string) => {
     if (can(permission, ticket)) return true
     // Role/permission may have been updated recently; refresh once before denying.
     const refreshed = typeof refreshAuthorization === 'function' ? await refreshAuthorization() : null
     if (refreshed && can(permission, ticket, refreshed)) return true
-    await showDenied(action || ticketPermissionLabel(permission))
+    await showDenied(action || ticketPermissionLabel(permission), ticket)
     return false
   }, [can, refreshAuthorization, showDenied])
 
   const handleError = useCallback(async (error: unknown, fallbackAction: string) => {
     if (error instanceof ApiRequestError && (error as ApiRequestError).status === 403) {
       const message = (error as ApiRequestError).message || `You have no authorization to ${fallbackAction}. You need authorization from a superadmin.`
-      await dialogs.alert({ title: 'Authorization required', description: message })
+      const isTransferred = /transferred to (the .+ department|another department)/i.test(message)
+      await dialogs.alert({
+        title: isTransferred ? 'Access Restricted' : 'Authorization required',
+        description: message,
+      })
       return true
     }
     return false

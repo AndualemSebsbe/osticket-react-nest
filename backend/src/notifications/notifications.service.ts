@@ -163,8 +163,45 @@ export class NotificationsService {
     if (Number(row.staff_id) > 0) {
       staffIds = [Number(row.staff_id)];
     } else {
-      const active = await this.prisma.staff.findMany({ where: { isactive: 1 }, select: { staff_id: true } });
-      staffIds = active.map((item) => Number(item.staff_id));
+      const deptId = Number(row.dept_id || 0);
+      const [superAdmins, deptStaff, deptAccess] = await Promise.all([
+        this.prisma.staff.findMany({
+          where: { isactive: 1, issuperadmin: 1 },
+          select: { staff_id: true },
+        }),
+        deptId > 0
+          ? this.prisma.staff.findMany({
+              where: { isactive: 1, issuperadmin: 0, dept_id: deptId },
+              select: { staff_id: true },
+            })
+          : Promise.resolve([]),
+        deptId > 0
+          ? this.prisma.staffDeptAccess.findMany({
+              where: { dept_id: deptId },
+              select: { staff_id: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      const ids = new Set<number>([
+        ...superAdmins.map((s) => Number(s.staff_id)),
+        ...deptStaff.map((s) => Number(s.staff_id)),
+      ]);
+      const accessIds = deptAccess
+        .map((a) => Number(a.staff_id))
+        .filter((id) => id > 0 && !ids.has(id));
+      if (accessIds.length) {
+        const activeDeptAgents = await this.prisma.staff.findMany({
+          where: {
+            staff_id: { in: accessIds },
+            isactive: 1,
+            isadmin: 0,
+            issuperadmin: 0,
+          },
+          select: { staff_id: true },
+        });
+        for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+      }
+      staffIds = [...ids];
     }
     return {
       clients: [...clientIds].map((id) => BigInt(id)),
@@ -174,58 +211,81 @@ export class NotificationsService {
 
   private async slaNotificationStaffIds(
     row: {
+      dept_id?: bigint | number | null;
       staff_id?: bigint | number | null;
       team_id?: bigint | number | null;
     },
-    includeSuperAdmins: boolean,
+    includeSuperAdmins = true,
   ): Promise<number[]> {
     const ids = new Set<number>();
+    const deptId = Number(row.dept_id || 0);
     const assignedStaffId = Number(row.staff_id || 0);
     const assignedTeamId = Number(row.team_id || 0);
-    const superAdminFilter = includeSuperAdmins ? {} : { issuperadmin: 0 };
-    const adminWhere = includeSuperAdmins
-      ? { isactive: 1, OR: [{ isadmin: 1 }, { issuperadmin: 1 }] }
-      : { isactive: 1, isadmin: 1, issuperadmin: 0 };
+
+    const [superAdmins, deptAdmins] = await Promise.all([
+      includeSuperAdmins
+        ? this.prisma.staff.findMany({
+            where: { isactive: 1, issuperadmin: 1 },
+            select: { staff_id: true },
+          })
+        : Promise.resolve([]),
+      deptId > 0
+        ? this.prisma.staff.findMany({
+            where: { isactive: 1, isadmin: 1, issuperadmin: 0, dept_id: deptId },
+            select: { staff_id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    for (const staff of superAdmins) ids.add(Number(staff.staff_id));
+    for (const admin of deptAdmins) ids.add(Number(admin.staff_id));
 
     if (assignedStaffId > 0) {
-      const [assigned, admins] = await Promise.all([
-        this.prisma.staff.findFirst({
-          where: { staff_id: assignedStaffId, isactive: 1, ...superAdminFilter },
-          select: { staff_id: true },
-        }),
-        this.prisma.staff.findMany({
-          where: adminWhere,
-          select: { staff_id: true },
-        }),
-      ]);
+      const assigned = await this.prisma.staff.findFirst({
+        where: { staff_id: assignedStaffId, isactive: 1 },
+        select: { staff_id: true },
+      });
       if (assigned) ids.add(Number(assigned.staff_id));
-      for (const admin of admins) ids.add(Number(admin.staff_id));
     } else if (assignedTeamId > 0) {
-      const [teamMembers, admins] = await Promise.all([
-        this.prisma.teamMember.findMany({
-          where: { team_id: BigInt(assignedTeamId) },
-          select: { staff_id: true },
-        }),
-        this.prisma.staff.findMany({
-          where: adminWhere,
-          select: { staff_id: true },
-        }),
-      ]);
+      const teamMembers = await this.prisma.teamMember.findMany({
+        where: { team_id: BigInt(assignedTeamId) },
+        select: { staff_id: true },
+      });
       const memberIds = teamMembers.map((member) => Number(member.staff_id)).filter((id) => id > 0);
       if (memberIds.length) {
         const activeMembers = await this.prisma.staff.findMany({
-          where: { staff_id: { in: memberIds }, isactive: 1, ...superAdminFilter },
+          where: { staff_id: { in: memberIds }, isactive: 1 },
           select: { staff_id: true },
         });
         for (const member of activeMembers) ids.add(Number(member.staff_id));
       }
-      for (const admin of admins) ids.add(Number(admin.staff_id));
-    } else {
-      const active = await this.prisma.staff.findMany({
-        where: { isactive: 1, ...superAdminFilter },
-        select: { staff_id: true },
-      });
-      for (const staff of active) ids.add(Number(staff.staff_id));
+    } else if (deptId > 0) {
+      const [deptStaff, deptAccess] = await Promise.all([
+        this.prisma.staff.findMany({
+          where: { isactive: 1, issuperadmin: 0, dept_id: deptId },
+          select: { staff_id: true },
+        }),
+        this.prisma.staffDeptAccess.findMany({
+          where: { dept_id: deptId },
+          select: { staff_id: true },
+        }),
+      ]);
+      for (const staff of deptStaff) ids.add(Number(staff.staff_id));
+      const accessIds = deptAccess
+        .map((access) => Number(access.staff_id))
+        .filter((id) => id > 0 && !ids.has(id));
+      if (accessIds.length) {
+        const activeDeptAgents = await this.prisma.staff.findMany({
+          where: {
+            staff_id: { in: accessIds },
+            isactive: 1,
+            isadmin: 0,
+            issuperadmin: 0,
+          },
+          select: { staff_id: true },
+        });
+        for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+      }
     }
 
     return [...ids];
@@ -682,7 +742,7 @@ export class NotificationsService {
       if (String(status?.state || status?.name || '').toLowerCase() === 'closed') return 0;
       const sla = Number(row.sla_id) > 0 ? await this.prisma.sla.findUnique({ where: { id: Number(row.sla_id) } }) : null;
       if (sla && (Number(sla.flags) & 4)) return 0;
-      const staffIds = await this.slaNotificationStaffIds(row, false);
+      const staffIds = await this.slaNotificationStaffIds(row, true);
       if (!staffIds.length) return 0;
       const data = await this.prisma.ticketCdata.findUnique({ where: { ticket_id: ticketId } });
       const number = clean(row.number) || String(ticketId);

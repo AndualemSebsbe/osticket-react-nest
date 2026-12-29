@@ -201,6 +201,12 @@ export function hasDeptTicketPermission(actor: TicketActor, deptId: number, perm
 
 export function assertTicketPermission(actor: TicketActor, ticket: TicketLike, permission: TicketPermission, action: string): void {
   if (!hasTicketPermission(actor, ticket, permission)) {
+    const deptId = toInt(ticket.dept_id);
+    if (!actor.isSuperAdmin && deptId > 0 && !actor.deptIds.has(deptId) && !isTicketAssignedToActor(actor, ticket)) {
+      throw new ForbiddenException(
+        `This ticket has been transferred to another department. You no longer have authorization to ${action}.`,
+      );
+    }
     throw new ForbiddenException(ticketPermissionDenied(action));
   }
 }
