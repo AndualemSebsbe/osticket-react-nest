@@ -18,6 +18,7 @@ import {
 } from "../../components/ui/select";
 import { RichTextEditor } from "../../components/RichTextEditor";
 import { useAuth } from "../../context/AuthContext";
+import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
 import { useDb } from "../../hooks/useDb";
 import { useStaffTicketOptions } from "../../hooks/useStaffTicketOptions";
@@ -41,6 +42,7 @@ import { Button } from "../../components/ui/button";
 export function StaffOpenTicketPage() {
   const db = useDb();
   const { user } = useAuth();
+  const { success: showSuccess, error: showError } = useDialogs();
   const agents = useAgents();
   const ticketOptions = useStaffTicketOptions();
   const { can, requirePermission, handleError } = useTicketPermissions();
@@ -322,10 +324,16 @@ export function StaffOpenTicketPage() {
         ),
         attachments,
       });
+      void showSuccess({
+        title: "Ticket Created",
+        description: `Ticket #${ticket.number} has been created.`,
+      });
       navigate(`/scp/tickets/${ticket.id}`);
     } catch (err) {
       if (await handleError(err, "create a ticket")) return;
-      setError(err instanceof Error ? err.message : "Could not create ticket.");
+      const msg = err instanceof Error ? err.message : "Could not create ticket.";
+      setError(msg);
+      void showError({ title: "Unable to Create Ticket", description: msg });
     } finally {
       setSaving(false);
     }

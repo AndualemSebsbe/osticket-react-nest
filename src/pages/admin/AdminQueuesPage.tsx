@@ -134,7 +134,7 @@ function QueueEditorForm({
 
 export function AdminQueuesPage() {
   const db=useDb()
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess } = useDialogs()
   const [editing,setEditing]=useState<TicketQueue|null>(null)
   async function removeQueue(id: string) {
     if (!(await confirm({
@@ -143,9 +143,14 @@ export function AdminQueuesPage() {
       confirmLabel: 'Delete',
     }))) return
     removeRecord('queues', id)
+    void showSuccess({
+      title: 'Queue Deleted',
+      description: 'Custom queue has been deleted.',
+    })
   }
   function save(e:FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const isNew = !editing?.id
     const form=new FormData(e.currentTarget)
     const criteria:QueueCriterion[]=[]
     for(const field of ['status','priority','deptId','assignee','overdue','source'] as const) {
@@ -155,6 +160,10 @@ export function AdminQueuesPage() {
     const queue:TicketQueue={id:editing?.id??newId(),title:String(form.get('title')).trim(),sort:editing?.sort??db.queues.length+1,enabled:form.get('enabled')==='on',criteria,sortBy:String(form.get('sortBy')) as TicketQueue['sortBy'],notes:String(form.get('notes')||'')}
     upsertRecord('queues',queue)
     setEditing(null)
+    void showSuccess({
+      title: isNew ? 'Queue Created' : 'Queue Saved',
+      description: `Queue “${queue.title}” has been ${isNew ? 'created' : 'updated'}.`,
+    })
   }
   function criteriaSummary(q: TicketQueue) {
     if (!q.criteria.length) return 'No filters'

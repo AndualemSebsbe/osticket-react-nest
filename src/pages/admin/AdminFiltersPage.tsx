@@ -139,13 +139,12 @@ function StatusBadge({ active }: { active: boolean }) {
 }
 
 export function AdminFiltersPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [filters, setFilters] = useState<ApiTicketFilter[]>([])
   const [options, setOptions] = useState<ApiFilterOptions>(emptyOptions)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   // List controls
   const [search, setSearch] = useState('')
@@ -234,7 +233,6 @@ export function AdminFiltersPage() {
     setEditing(filter)
     setTab('rules')
     setError('')
-    setNotice('')
     setNewActionType('')
     setFreeTextRules(new Set())
     if (filter === 'new') {
@@ -361,16 +359,19 @@ export function AdminFiltersPage() {
     })
     if (!ok) return
     setError('')
-    setNotice('')
     try {
       const res = await massApiFilterAction(action, ids, token)
       await reload()
       setSelected(new Set())
-      setNotice(
-        `Successfully ${action === 'enable' ? 'enabled' : action === 'disable' ? 'disabled' : 'deleted'} ${res.count} ticket filter${res.count === 1 ? '' : 's'}.`,
-      )
+      const msg = `Successfully ${action === 'enable' ? 'enabled' : action === 'disable' ? 'disabled' : 'deleted'} ${res.count} ticket filter${res.count === 1 ? '' : 's'}.`
+      void showSuccess({
+        title: action === 'delete' ? 'Filters Deleted' : 'Filters Updated',
+        description: msg,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Mass action failed.')
+      const msg = err instanceof Error ? err.message : 'Mass action failed.'
+      setError(msg)
+      void showError({ title: 'Unable to Update Filters', description: msg })
     }
   }
 
@@ -383,7 +384,6 @@ export function AdminFiltersPage() {
     })
     if (!ok) return
     setError('')
-    setNotice('')
     try {
       await deleteApiFilter(filter.id, token)
       await reload()
@@ -395,9 +395,12 @@ export function AdminFiltersPage() {
       if (editing && editing !== 'new' && editing.id === filter.id) {
         setEditing(null)
       }
-      setNotice(`Deleted ticket filter "${filter.name}".`)
+      const msg = `Deleted ticket filter "${filter.name}".`
+      void showSuccess({ title: 'Filter Deleted', description: msg })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete ticket filter.')
+      const msg = err instanceof Error ? err.message : 'Could not delete ticket filter.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Filter', description: msg })
     }
   }
 
@@ -455,7 +458,6 @@ export function AdminFiltersPage() {
     event.preventDefault()
     if (!editing) return
     setError('')
-    setNotice('')
 
     const trimmedName = name.trim()
     if (!trimmedName) {
@@ -503,17 +505,22 @@ export function AdminFiltersPage() {
 
     setSaving(true)
     try {
-      if (editing === 'new') {
+      const isNew = editing === 'new'
+      if (isNew) {
         await createApiFilter(payload, token)
-        setNotice(`Ticket filter "${trimmedName}" created.`)
       } else {
         await updateApiFilter(editing.id, payload, token)
-        setNotice(`Ticket filter "${trimmedName}" updated.`)
       }
       await reload()
       setEditing(null)
+      void showSuccess({
+        title: isNew ? 'Filter Created' : 'Filter Saved',
+        description: `Ticket filter “${trimmedName}” has been ${isNew ? 'created' : 'updated'}.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save ticket filter.')
+      const msg = err instanceof Error ? err.message : 'Could not save ticket filter.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Filter', description: msg })
     } finally {
       setSaving(false)
     }
@@ -1353,13 +1360,6 @@ export function AdminFiltersPage() {
         <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
-        </div>
-      ) : null}
-
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
         </div>
       ) : null}
 

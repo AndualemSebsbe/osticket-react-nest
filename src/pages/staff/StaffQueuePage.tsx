@@ -2,14 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
-  Check,
   Clock,
-  Info,
   Inbox,
   RefreshCw,
   Search,
   Ticket,
-  X,
 } from "lucide-react";
 import { PriorityBadge, StatusBadge } from "../../components/Badges";
 import {
@@ -34,6 +31,7 @@ import {
   TableRow,
 } from "../../components/ui/table";
 import { useAuth } from "../../context/AuthContext";
+import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
 import { useDb } from "../../hooks/useDb";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
@@ -56,12 +54,6 @@ import type { Priority, TicketStatus } from "../../types";
 import { Button } from "../../components/ui/button";
 
 type QueueTab = { id: string; title: string; sort: number };
-
-type Toast = {
-  id: string;
-  message: string;
-  type: "success" | "error" | "info";
-};
 
 const PAGE_SIZES = [10, 25, 50, 100, 200];
 const QUEUE_FLAG_DISABLED = 0x0004;
@@ -133,6 +125,7 @@ export function StaffQueuePage() {
 
   const db = useDb();
   const { user } = useAuth();
+  const { success: showSuccess, error: showError } = useDialogs();
   const { can } = useTicketPermissions();
   const agents = useAgents();
   const canFilterDepartments = user?.role === "superadmin";
@@ -154,7 +147,6 @@ export function StaffQueuePage() {
   const [exporting, setExporting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [bulkAssign, setBulkAssign] = useState("__pick__");
-  const [toasts, setToasts] = useState<Toast[]>([]);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -163,16 +155,14 @@ export function StaffQueuePage() {
     message: string,
     type: "success" | "error" | "info" = "info",
   ) => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts((current) => [...current, { id, message, type }]);
-    window.setTimeout(
-      () => setToasts((current) => current.filter((toast) => toast.id !== id)),
-      5000,
-    );
-  };
-
-  const dismissToast = (id: string) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
+    if (type === "error") {
+      void showError({ title: "Action Failed", description: message });
+    } else {
+      void showSuccess({
+        title: type === "success" ? "Changes Saved" : "Notice",
+        description: message,
+      });
+    }
   };
 
   useEffect(() => {
@@ -570,51 +560,6 @@ export function StaffQueuePage() {
 
   return (
     <div>
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className="flex w-full max-w-xs items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg"
-          style={{
-            borderColor:
-              toast.type === "error"
-                ? "#fca5a5"
-                : toast.type === "success"
-                  ? "#86efac"
-                  : "#93c5fd",
-            backgroundColor:
-              toast.type === "error"
-                ? "#fff7f7"
-                : toast.type === "success"
-                  ? "#f7fdf8"
-                  : "#eff6ff",
-            color:
-              toast.type === "error"
-                ? "#991b1b"
-                : toast.type === "success"
-                  ? "#166534"
-                  : "#1d4ed8",
-          }}
-        >
-          {toast.type === "error" ? (
-            <AlertTriangle className="h-5 w-5 shrink-0" />
-          ) : toast.type === "success" ? (
-            <Check className="h-5 w-5 shrink-0" />
-          ) : (
-            <Info className="h-5 w-5 shrink-0" />
-          )}
-          <p className="min-w-0 break-words">{toast.message}</p>
-          <Button
-            variant="ghost"
-            type="button"
-            onClick={() => dismissToast(toast.id)}
-            className="ml-auto shrink-0 rounded-md p-1 opacity-60 hover:opacity-100"
-            aria-label="Dismiss"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      ))}
-
       <PageHeader
         title="Ticket queues"
         subtitle="Open, answered, mine, overdue, closed, reopened, unassigned, and pending tickets."

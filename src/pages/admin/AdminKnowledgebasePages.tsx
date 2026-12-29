@@ -212,13 +212,12 @@ function AttachmentsPanel({
 // ===========================================================================
 
 export function AdminKbFaqsPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiKbOptions>(EMPTY_OPTIONS)
   const [faqs, setFaqs] = useState<ApiKbFaq[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -264,7 +263,6 @@ export function AdminKbFaqsPage() {
   function openCreate() {
     setEditing(null)
     setError('')
-    setNotice('')
     setCategoryIdValue(options.categories[0]?.id || '')
     setPublishedValue('1')
     setSelectedTopicIds([])
@@ -276,7 +274,6 @@ export function AdminKbFaqsPage() {
   function openEdit(faq: ApiKbFaq) {
     setEditing(faq)
     setError('')
-    setNotice('')
     setCategoryIdValue(faq.categoryId)
     setPublishedValue(String(faq.ispublished))
     setSelectedTopicIds(faq.topicIds || [])
@@ -324,13 +321,20 @@ export function AdminKbFaqsPage() {
         await uploadApiKbFaqAttachments(res.faq.id, pendingFiles)
       }
 
+      const isEdit = Boolean(editing)
       setModalOpen(false)
       setEditing(null)
       setPendingFiles([])
-      setNotice(editing ? 'FAQ article updated.' : 'FAQ article created.')
+      const msg = isEdit ? 'FAQ article updated.' : 'FAQ article created.'
       await loadData()
+      void showSuccess({
+        title: isEdit ? 'FAQ Updated' : 'FAQ Created',
+        description: msg,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save FAQ article.')
+      const msg = err instanceof Error ? err.message : 'Could not save FAQ article.'
+      setError(msg)
+      void showError({ title: 'Unable to Save FAQ', description: msg })
     } finally {
       setSaving(false)
     }
@@ -347,10 +351,15 @@ export function AdminKbFaqsPage() {
     setError('')
     try {
       await deleteApiKbFaq(faq.id)
-      setNotice('FAQ article deleted.')
       await loadData()
+      void showSuccess({
+        title: 'FAQ Deleted',
+        description: `FAQ article “${faq.question}” has been deleted.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete FAQ article.')
+      const msg = err instanceof Error ? err.message : 'Could not delete FAQ article.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete FAQ', description: msg })
     } finally {
       setSaving(false)
     }
@@ -371,10 +380,13 @@ export function AdminKbFaqsPage() {
     try {
       await massActionApiKbFaqs(action, selectedIds)
       setSelectedIds([])
-      setNotice(`Applied "${action}" to selected FAQs.`)
+      const msg = `Applied "${action}" to selected FAQs.`
       await loadData()
+      void showSuccess({ title: 'FAQs Updated', description: msg })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not complete bulk action.')
+      const msg = err instanceof Error ? err.message : 'Could not complete bulk action.'
+      setError(msg)
+      void showError({ title: 'Unable to Update FAQs', description: msg })
     } finally {
       setSaving(false)
     }
@@ -427,11 +439,6 @@ export function AdminKbFaqsPage() {
       {error ? (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
         </p>
       ) : null}
 
@@ -744,12 +751,11 @@ export function AdminKbFaqsPage() {
 // ===========================================================================
 
 export function AdminKbCategoriesPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [categories, setCategories] = useState<ApiKbCategory[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const [query, setQuery] = useState('')
   const [visibilityFilter, setVisibilityFilter] = useState('all')
@@ -786,7 +792,6 @@ export function AdminKbCategoriesPage() {
   function openCreate() {
     setEditing(null)
     setError('')
-    setNotice('')
     setParentIdValue('__none__')
     setVisibilityValue('1')
     setModalOpen(true)
@@ -795,7 +800,6 @@ export function AdminKbCategoriesPage() {
   function openEdit(cat: ApiKbCategory) {
     setEditing(cat)
     setError('')
-    setNotice('')
     setParentIdValue(cat.parentId || '__none__')
     setVisibilityValue(String(cat.ispublic))
     setModalOpen(true)
@@ -815,6 +819,7 @@ export function AdminKbCategoriesPage() {
     setSaving(true)
     setError('')
     try {
+      const isEdit = Boolean(editing)
       if (editing) {
         await updateApiKbCategory(editing.id, payload)
       } else {
@@ -822,10 +827,16 @@ export function AdminKbCategoriesPage() {
       }
       setModalOpen(false)
       setEditing(null)
-      setNotice(editing ? 'Category updated.' : 'Category created.')
+      const msg = isEdit ? 'Category updated.' : 'Category created.'
       await loadData()
+      void showSuccess({
+        title: isEdit ? 'Category Updated' : 'Category Created',
+        description: msg,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save category.')
+      const msg = err instanceof Error ? err.message : 'Could not save category.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Category', description: msg })
     } finally {
       setSaving(false)
     }
@@ -842,10 +853,15 @@ export function AdminKbCategoriesPage() {
     setError('')
     try {
       await deleteApiKbCategory(cat.id)
-      setNotice('Category deleted.')
       await loadData()
+      void showSuccess({
+        title: 'Category Deleted',
+        description: `Category “${cat.name}” has been deleted.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete category.')
+      const msg = err instanceof Error ? err.message : 'Could not delete category.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Category', description: msg })
     } finally {
       setSaving(false)
     }
@@ -866,10 +882,13 @@ export function AdminKbCategoriesPage() {
     try {
       await massActionApiKbCategories(action, selectedIds)
       setSelectedIds([])
-      setNotice(`Applied "${action}" to selected categories.`)
+      const msg = `Applied "${action}" to selected categories.`
       await loadData()
+      void showSuccess({ title: 'Categories Updated', description: msg })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not complete bulk action.')
+      const msg = err instanceof Error ? err.message : 'Could not complete bulk action.'
+      setError(msg)
+      void showError({ title: 'Unable to Update Categories', description: msg })
     } finally {
       setSaving(false)
     }
@@ -897,11 +916,6 @@ export function AdminKbCategoriesPage() {
       {error ? (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
         </p>
       ) : null}
 
@@ -1106,13 +1120,12 @@ export function AdminKbCategoriesPage() {
 // ===========================================================================
 
 export function AdminKbCannedPage() {
-  const { confirm } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiKbOptions>(EMPTY_OPTIONS)
   const [items, setItems] = useState<ApiKbCannedResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const [query, setQuery] = useState('')
   const [deptFilter, setDeptFilter] = useState('all')
@@ -1160,7 +1173,6 @@ export function AdminKbCannedPage() {
   function openCreate() {
     setEditing(null)
     setError('')
-    setNotice('')
     setDeptIdValue('0')
     setEnabledValue('1')
     setResponseHtml('')
@@ -1174,7 +1186,6 @@ export function AdminKbCannedPage() {
   function openEdit(item: ApiKbCannedResponse) {
     setEditing(item)
     setError('')
-    setNotice('')
     setDeptIdValue(item.deptId || '0')
     setEnabledValue(String(item.isenabled))
     setResponseHtml(item.response || '')
@@ -1202,7 +1213,6 @@ export function AdminKbCannedPage() {
     const nextEnabled = item.enabled ? 0 : 1
     setTogglingId(item.id)
     setError('')
-    setNotice('')
     try {
       const res = await updateApiKbCanned(item.id, {
         deptId: item.deptId || '0',
@@ -1213,9 +1223,15 @@ export function AdminKbCannedPage() {
         notes: item.notes || '',
       })
       setItems((prev) => prev.map((row) => (row.id === item.id ? res.canned : row)))
-      setNotice(`"${item.title}" ${nextEnabled === 1 ? 'enabled' : 'disabled'}.`)
+      const msg = `"${item.title}" ${nextEnabled === 1 ? 'enabled' : 'disabled'}.`
+      void showSuccess({
+        title: nextEnabled === 1 ? 'Canned Response Enabled' : 'Canned Response Disabled',
+        description: msg,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update canned response status.')
+      const msg = err instanceof Error ? err.message : 'Could not update canned response status.'
+      setError(msg)
+      void showError({ title: 'Unable to Update Canned Response', description: msg })
     } finally {
       setTogglingId(null)
     }
@@ -1225,6 +1241,11 @@ export function AdminKbCannedPage() {
     e.preventDefault()
     if (isHtmlContentEmpty(responseHtml)) {
       setError('Response body is required.')
+      void showError({
+        title: 'Missing Mandatory Fields',
+        description: 'Response body is required.',
+        missingFields: ['Response Body'],
+      })
       return
     }
     const form = new FormData(e.currentTarget)
@@ -1240,6 +1261,7 @@ export function AdminKbCannedPage() {
     setSaving(true)
     setError('')
     try {
+      const isEdit = Boolean(editing)
       const res = editing
         ? await updateApiKbCanned(editing.id, payload)
         : await createApiKbCanned(payload)
@@ -1251,10 +1273,15 @@ export function AdminKbCannedPage() {
       setModalOpen(false)
       setEditing(null)
       setPendingFiles([])
-      setNotice(editing ? 'Canned response updated.' : 'Canned response created.')
       await loadData()
+      void showSuccess({
+        title: isEdit ? 'Canned Response Updated' : 'Canned Response Created',
+        description: `Canned response “${payload.title}” has been ${isEdit ? 'updated' : 'created'}.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save canned response.')
+      const msg = err instanceof Error ? err.message : 'Could not save canned response.'
+      setError(msg)
+      void showError({ title: 'Unable to Save Canned Response', description: msg })
     } finally {
       setSaving(false)
     }
@@ -1271,10 +1298,15 @@ export function AdminKbCannedPage() {
     setError('')
     try {
       await deleteApiKbCanned(item.id)
-      setNotice('Canned response deleted.')
       await loadData()
+      void showSuccess({
+        title: 'Canned Response Deleted',
+        description: `Canned response “${item.title}” has been deleted.`,
+      })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete canned response.')
+      const msg = err instanceof Error ? err.message : 'Could not delete canned response.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Canned Response', description: msg })
     } finally {
       setSaving(false)
     }
@@ -1295,10 +1327,13 @@ export function AdminKbCannedPage() {
     try {
       await massActionApiKbCanned(action, selectedIds)
       setSelectedIds([])
-      setNotice(`Applied "${action}" to selected canned responses.`)
+      const msg = `Applied "${action}" to selected canned responses.`
       await loadData()
+      void showSuccess({ title: 'Canned Responses Updated', description: msg })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not complete bulk action.')
+      const msg = err instanceof Error ? err.message : 'Could not complete bulk action.'
+      setError(msg)
+      void showError({ title: 'Unable to Update Canned Responses', description: msg })
     } finally {
       setSaving(false)
     }
@@ -1344,11 +1379,6 @@ export function AdminKbCannedPage() {
       {error ? (
         <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          {notice}
         </p>
       ) : null}
 

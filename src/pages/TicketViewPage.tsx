@@ -16,7 +16,7 @@ export function TicketViewPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const { user, ready } = useAuth()
-  const { alert } = useDialogs()
+  const { success: showSuccess, error: showError } = useDialogs()
   const [replyFiles, setReplyFiles] = useState<File[]>([])
   const [, setTick] = useState(0)
   useEffect(() => subscribe(() => setTick((n) => n + 1)), [])
@@ -61,18 +61,38 @@ export function TicketViewPage() {
       body: String(data.get('body')),
       attachments: files.filter((f) => f.name).map((f) => f.name),
       files: files.filter((f) => f.name),
-    }).catch(async (error: unknown) => {
-      await alert(error instanceof Error ? error.message : 'Could not post the reply.')
     })
+      .then(() => {
+        void showSuccess({
+          title: 'Reply Sent',
+          description: 'Your reply has been posted to the ticket.',
+        })
+      })
+      .catch((error: unknown) => {
+        void showError({
+          title: 'Unable to Post Reply',
+          description: error instanceof Error ? error.message : 'Could not post the reply.',
+        })
+      })
     setReplyFiles([])
     form.reset()
   }
 
   function onReopen() {
     if (!user || !canReopen) return
-    void reopenTicket(ticket!.id, user).catch(async (error: unknown) => {
-      await alert(error instanceof Error ? error.message : 'Could not reopen the ticket.')
-    })
+    void reopenTicket(ticket!.id, user)
+      .then(() => {
+        void showSuccess({
+          title: 'Ticket Reopened',
+          description: `Ticket #${ticket!.number} has been reopened.`,
+        })
+      })
+      .catch((error: unknown) => {
+        void showError({
+          title: 'Unable to Reopen Ticket',
+          description: error instanceof Error ? error.message : 'Could not reopen the ticket.',
+        })
+      })
   }
 
   return (
