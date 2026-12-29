@@ -641,28 +641,30 @@ export class TicketsService {
     const accessRow = await this.effectivePermissionTicket(row);
     const scope = await this.ticketScope(staffId);
     if (scope.isSuperadmin) return row;
-    // Ticket notifications are addressed to specific staff members. Keep their
-    // links usable even when the ticket is unassigned or outside their normal
-    // queue scope (for example, an overdue notification sent to active staff).
-    const notification = await this.prisma.notification.findFirst({
-      where: {
-        recipient_type: "staff",
-        recipient_id: BigInt(staffId),
-        OR: [
-          { ticket_id: row.ticket_id },
-          ...(row.number ? [{ ticket_number: row.number }] : []),
-          { ticket_id: accessRow.ticket_id },
-          ...(accessRow.number ? [{ ticket_number: accessRow.number }] : []),
-        ],
-      },
-      select: { id: true },
-    });
-    if (notification) return row;
-    if (scope.isAdmin) {
-      if (!scope.deptIds.has(Number(accessRow.dept_id))) {
+
+    const inDept = scope.deptIds.has(Number(accessRow.dept_id));
+    const throwTransferredOrDenied = async () => {
+      if (!inDept) {
+        const dept = Number(accessRow.dept_id) > 0
+          ? await this.prisma.department.findUnique({
+              where: { id: accessRow.dept_id },
+              select: { name: true },
+            })
+          : null;
         throw new ForbiddenException(
-          "That ticket is outside your department jurisdiction.",
+          dept?.name
+            ? `This ticket has been transferred to the ${dept.name} department. You no longer have authorization to access it.`
+            : "This ticket has been transferred to another department. You no longer have authorization to access it.",
         );
+      }
+      throw new ForbiddenException(
+        "This ticket is assigned to another agent. You do not have authorization to access it.",
+      );
+    };
+
+    if (scope.isAdmin) {
+      if (!inDept) {
+        await throwTransferredOrDenied();
       }
       return row;
     }
@@ -671,12 +673,10 @@ export class TicketsService {
       (Number(accessRow.team_id) !== 0 && scope.teamIds.has(Number(accessRow.team_id)));
     const allowed = scope.assignedOnly
       ? mine
-      : mine ||
-        (Number(accessRow.staff_id) === 0 && scope.deptIds.has(Number(accessRow.dept_id)));
-    if (!allowed)
-      throw new ForbiddenException(
-        "That ticket is outside your department jurisdiction.",
-      );
+      : mine || (Number(accessRow.staff_id) === 0 && inDept);
+    if (!allowed) {
+      await throwTransferredOrDenied();
+    }
     return row;
   }
 

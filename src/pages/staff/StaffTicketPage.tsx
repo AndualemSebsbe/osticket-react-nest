@@ -21,6 +21,7 @@ import { useDb } from "../../hooks/useDb";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import type { RelatedTicket } from "../../types";
 import {
+  ApiRequestError,
   fetchApiCannedAttachmentFile,
   listApiBranches,
   listApiCannedResponses,
@@ -241,7 +242,7 @@ function OverdueElapsed({ since }: { since: string }) {
 }
 
 export function StaffTicketPage() {
-  const { confirm } = useDialogs();
+  const { alert: showAlert, confirm } = useDialogs();
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -249,7 +250,7 @@ export function StaffTicketPage() {
   const agents = useAgents();
   const departments = useStaffDepartments();
   const ticketOptions = useStaffTicketOptions();
-  const { can, requirePermission, handleError } = useTicketPermissions();
+  const { authorization, can, requirePermission, handleError } = useTicketPermissions();
   const ticket = id ? getTicket(id) : undefined;
   const [body, setBody] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -335,12 +336,21 @@ export function StaffTicketPage() {
         try {
           await hydrateTicketDetailFromApi(id, { isOpen: true });
         } catch (error) {
-          if (active)
-            setTicketLoadError(
+          if (active) {
+            const message =
               error instanceof Error
                 ? error.message
-                : "Could not load the ticket.",
-            );
+                : "Could not load the ticket.";
+            setTicketLoadError(message);
+            if (error instanceof ApiRequestError && error.status === 403) {
+              setTicketLoading(false);
+              void showAlert({
+                title: "Access Restricted",
+                description: message,
+              });
+              return;
+            }
+          }
         }
       }
       if (!active) return;
@@ -397,7 +407,7 @@ export function StaffTicketPage() {
         cta="Back to queue"
       />
     );
-  if (!ticket) {
+  if (!ticket || ticketLoadError) {
     if (ticketLoading)
       return (
         <EmptyState
@@ -409,7 +419,7 @@ export function StaffTicketPage() {
       );
     return (
       <EmptyState
-        title={ticketLoadError ? "Could not load ticket" : "Ticket not found"}
+        title={ticketLoadError ? "Access Restricted" : "Ticket not found"}
         body={
           ticketLoadError ||
           "This ticket may have been deleted or is no longer available."
@@ -794,6 +804,19 @@ export function StaffTicketPage() {
           assigneeEmail: "",
         });
         setTicketDepartment(current.id, dept.id, dept.name, actor);
+        const canStillAccess =
+          user?.role === "superadmin" ||
+          Boolean(authorization?.isSuperAdmin) ||
+          Boolean(
+            authorization?.departments?.some(
+              (d: { id: string }) => String(d.id) === String(dept.id),
+            ),
+          );
+        if (!canStillAccess) {
+          setToast("Ticket transferred.");
+          navigate("/scp/tickets");
+          return;
+        }
         await hydrateTicketDetailFromApi(current.number);
       } else {
         setTicketDepartment(current.id, dept.id, dept.name, actor);
