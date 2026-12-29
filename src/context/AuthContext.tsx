@@ -12,7 +12,7 @@ interface AuthValue {
   can: (permission: TicketPermission, ticket?: TicketPermissionContext | null) => boolean
   refreshAuthorization: () => Promise<ApiStaffAuthorization | null>
   login: (email: string, password: string) => Promise<{ user?: User; error?: string }>
-  loginClient: (email: string, password: string) => Promise<{ user?: User; error?: string }>
+  loginClient: (email: string, password: string) => Promise<{ user?: User; error?: string; banned?: boolean }>
   register: (input: { name: string; email: string; password: string; phone?: string; employeeId?: string; branchId?: string }) => Promise<User>
   logout: () => void
   updateUser: (patch: Partial<User>) => void
@@ -205,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (result.status === 'pending') return { error: 'Your account is waiting for administrator verification.' }
             if (result.status === 'rejected') return { error: 'Your account was not approved. Contact the help desk administrator.' }
             if (result.status === 'disabled') return { error: 'This client account is disabled. Contact the help desk administrator.' }
+            if (result.status === 'banned') return { banned: true, error: 'Your email address has been banned from this platform.' }
             if (result.status !== 'approved' || !result.user) return { error: 'The account service could not verify this account.' }
             const next = establishApiSession({ ...result.user, role: 'client' })
             setReady(true)
