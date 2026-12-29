@@ -2419,6 +2419,9 @@ function SuperAdminAccountPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [primaryDeptId, setPrimaryDeptId] = useState("");
+  const [primaryRoleId, setPrimaryRoleId] = useState("");
 
   async function load() {
     try {
@@ -2453,25 +2456,31 @@ function SuperAdminAccountPanel({
     const phone = String(form.get("phone") || "").trim();
     const title = String(form.get("title") || "").trim();
     const password = String(form.get("password") || "");
-    const deptIdRaw = String(form.get("deptId") || "");
-    const roleIdRaw = String(form.get("roleId") || "");
-    const deptId = deptIdRaw === "__none__" ? "" : deptIdRaw;
-    const roleId = roleIdRaw === "__none__" ? "" : roleIdRaw;
-    if (
-      !name ||
-      !email ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-      !deptId ||
-      !roleId ||
-      ((isNew || password) && password.length < 8)
-    ) {
-      setError(
-        "Enter the administrator’s name, valid email, primary department, primary role, and a password of at least 8 characters.",
-      );
+    const deptId = primaryDeptId;
+    const roleId = primaryRoleId;
+    const missingFields = findMissingFields([
+      { label: "Name", value: name },
+      { label: "Email", value: email },
+      { label: "Primary department", value: deptId },
+      { label: "Primary role", value: roleId },
+      ...(isNew ? [{ label: "Password", value: password }] : []),
+    ]);
+    const validationErrors: string[] = [];
+    if (missingFields.length > 0) {
+      validationErrors.push(`Missing required fields: ${missingFields.join(", ")}.`);
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      validationErrors.push("Enter a valid email address.");
+    }
+    if (password.length > 0 && password.length < 8) {
+      validationErrors.push("Password must be at least 8 characters.");
+    }
+    if (validationErrors.length > 0) {
+      setFormError(validationErrors.join(" "));
       return;
     }
     setSaving(true);
-    setError("");
+    setFormError("");
     try {
       await saveApiStaff(
         {
@@ -2490,6 +2499,7 @@ function SuperAdminAccountPanel({
       );
       const msg = isNew ? "Administrator created." : "Administrator updated.";
       setEditing(null);
+      setFormError("");
       await load();
       onChanged?.();
       void showSuccess({
@@ -2499,7 +2509,7 @@ function SuperAdminAccountPanel({
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Could not save administrator.";
-      setError(msg);
+      setFormError(msg);
       void showError({
         title: "Unable to Save Administrator",
         description: msg,
@@ -2525,7 +2535,9 @@ function SuperAdminAccountPanel({
           className={btnPrimary}
           onClick={() => {
             setEditing("new");
-            setError("");
+            setPrimaryDeptId("");
+            setPrimaryRoleId("");
+            setFormError("");
           }}
         >
           + Add administrator
@@ -2595,7 +2607,9 @@ function SuperAdminAccountPanel({
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-paper hover:text-brand-700"
                       onClick={() => {
                         setEditing(person);
-                        setError("");
+                        setPrimaryDeptId(person.deptId || "");
+                        setPrimaryRoleId(person.roleId || "");
+                        setFormError("");
                       }}
                     >
                       <Pencil className="h-4 w-4" />
@@ -2611,7 +2625,10 @@ function SuperAdminAccountPanel({
       <FormModal
         open={Boolean(editing)}
         onOpenChange={(open) => {
-          if (!open && !saving) setEditing(null);
+          if (!open && !saving) {
+            setEditing(null);
+            setFormError("");
+          }
         }}
         title={
           editing === "new"
@@ -2628,13 +2645,21 @@ function SuperAdminAccountPanel({
             noValidate
             onSubmit={(e) => void onSave(e)}
           >
-            {error && (
-              <p
+            {formError && (
+              <div
                 role="alert"
                 className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800"
               >
-                {error}
-              </p>
+                {formError}{" "}
+                <Button
+                  variant="ghost"
+                  type="button"
+                  className="ml-2 underline"
+                  onClick={() => setFormError("")}
+                >
+                  dismiss
+                </Button>
+              </div>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name *">
@@ -2685,9 +2710,10 @@ function SuperAdminAccountPanel({
               </Field>
               <Field label="Primary department *">
                 <Select
-                  name="deptId"
-                  required
-                  defaultValue={editing === "new" ? "__none__" : (editing.deptId || "__none__")}
+                  value={primaryDeptId || "__none__"}
+                  onValueChange={(value) =>
+                    setPrimaryDeptId(value === "__none__" ? "" : value)
+                  }
                 >
                   <SelectTrigger className={inputClass}>
                     <SelectValue placeholder="— Select Department —" />
@@ -2704,9 +2730,10 @@ function SuperAdminAccountPanel({
               </Field>
               <Field label="Primary role *">
                 <Select
-                  name="roleId"
-                  required
-                  defaultValue={editing === "new" ? "__none__" : (editing.roleId || "__none__")}
+                  value={primaryRoleId || "__none__"}
+                  onValueChange={(value) =>
+                    setPrimaryRoleId(value === "__none__" ? "" : value)
+                  }
                 >
                   <SelectTrigger className={inputClass}>
                     <SelectValue placeholder="— Select Role —" />
@@ -2737,7 +2764,10 @@ function SuperAdminAccountPanel({
                 type="button"
                 className={btnGhost}
                 disabled={saving}
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setFormError("");
+                }}
               >
                 Cancel
               </Button>
@@ -2790,8 +2820,11 @@ export function AdminAgentsPage() {
   // Edit form
   const [editing, setEditing] = useState<ApiAgent | "new" | null>(null);
   const [activeTab, setActiveTab] = useState<AgentTab>("account");
+  const [formError, setFormError] = useState("");
 
   // Access/teams form state
+  const [primaryDeptId, setPrimaryDeptId] = useState("");
+  const [primaryRoleId, setPrimaryRoleId] = useState("");
   const [deptAccess, setDeptAccess] = useState<ApiDeptAccess[]>([]);
   const [teamMemberships, setTeamMemberships] = useState<ApiTeamMembership[]>(
     [],
@@ -2908,9 +2941,12 @@ export function AdminAgentsPage() {
 
   function openEdit(agent: ApiAgent) {
     setEditing(agent);
+    setPrimaryDeptId(agent.deptId || "");
+    setPrimaryRoleId(agent.roleId || "");
     setDeptAccess(agent.deptAccess ? [...agent.deptAccess] : []);
     setTeamMemberships(agent.teams ? [...agent.teams] : []);
     setActiveTab("account");
+    setFormError("");
     setAddAccessDept("");
     setAddAccessRole("");
     setAddTeamId("");
@@ -2918,9 +2954,12 @@ export function AdminAgentsPage() {
 
   function openNew() {
     setEditing("new");
+    setPrimaryDeptId("");
+    setPrimaryRoleId("");
     setDeptAccess([]);
     setTeamMemberships([]);
     setActiveTab("account");
+    setFormError("");
     setAddAccessDept("");
     setAddAccessRole("");
     setAddTeamId("");
@@ -2937,29 +2976,41 @@ export function AdminAgentsPage() {
     const lastName = String(form.get("lastname") || "").trim();
     const email = String(form.get("email") || "").trim();
     const username = String(form.get("username") || "").trim();
-    const deptIdRaw = String(form.get("deptId") || "");
-    const roleIdRaw = String(form.get("roleId") || "");
-    const deptId = deptIdRaw === "__none__" ? "" : deptIdRaw;
-    const roleId = roleIdRaw === "__none__" ? "" : roleIdRaw;
-    if (
-      !firstName ||
-      !lastName ||
-      !email ||
-      !username ||
-      !deptId ||
-      !roleId ||
-      (pwVal.length > 0 && pwVal.length < 8) ||
-      (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    ) {
-      setError(
-        "Enter the agent’s name, valid email, username, primary department and primary role. A custom password must be at least 8 characters; leave it blank to use the default.",
+    const deptId = primaryDeptId;
+    const roleId = primaryRoleId;
+    const emailInvalid = Boolean(email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const passwordInvalid = pwVal.length > 0 && pwVal.length < 8;
+    const missingFields = findMissingFields([
+      { label: "First Name", value: firstName },
+      { label: "Last Name", value: lastName },
+      { label: "Email Address", value: email },
+      { label: "Username", value: username },
+      { label: "Primary Department", value: deptId },
+      { label: "Primary Role", value: roleId },
+    ]);
+    const validationErrors: string[] = [];
+    if (missingFields.length > 0) {
+      validationErrors.push(`Missing required fields: ${missingFields.join(", ")}.`);
+    }
+    if (emailInvalid) {
+      validationErrors.push("Enter a valid email address.");
+    }
+    if (passwordInvalid) {
+      validationErrors.push(
+        isNew
+          ? "Custom password must be at least 8 characters (leave it blank to use the default)."
+          : "New password must be at least 8 characters (leave it blank to keep the current password).",
       );
+    }
+    if (validationErrors.length > 0) {
+      setFormError(validationErrors.join(" "));
       setActiveTab(
         !firstName ||
           !lastName ||
           !email ||
+          emailInvalid ||
           !username ||
-          (pwVal.length > 0 && pwVal.length < 8)
+          passwordInvalid
           ? "account"
           : "access",
       );
@@ -2991,6 +3042,7 @@ export function AdminAgentsPage() {
       teams: teamMemberships,
     };
     setSaving(true);
+    setFormError("");
     try {
       if (isNew) {
         await createApiAgent(payload, token);
@@ -2998,6 +3050,7 @@ export function AdminAgentsPage() {
         await updateApiAgent(current!.id, payload, token);
       }
       setEditing(null);
+      setFormError("");
       await load();
       void showSuccess({
         title: isNew ? "Agent Created" : "Agent Saved",
@@ -3005,7 +3058,7 @@ export function AdminAgentsPage() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not save agent.";
-      setError(msg);
+      setFormError(msg);
       void showError({ title: "Unable to Save Agent", description: msg });
     } finally {
       setSaving(false);
@@ -3025,6 +3078,7 @@ export function AdminAgentsPage() {
     try {
       await deleteApiAgent(agent.id, token);
       setEditing(null);
+      setFormError("");
       await load();
       void showSuccess({
         title: "Agent Deleted",
@@ -3032,7 +3086,8 @@ export function AdminAgentsPage() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not delete agent.";
-      setError(msg);
+      if (editing) setFormError(msg);
+      else setError(msg);
       void showError({ title: "Unable to Delete Agent", description: msg });
     }
   }
@@ -3425,7 +3480,10 @@ export function AdminAgentsPage() {
       <FormModal
         open={Boolean(editing)}
         onOpenChange={(open) => {
-          if (!open && !saving) setEditing(null);
+          if (!open && !saving) {
+            setEditing(null);
+            setFormError("");
+          }
         }}
         title={
           editing === "new"
@@ -3440,13 +3498,16 @@ export function AdminAgentsPage() {
             noValidate
             onSubmit={(e) => void onSave(e)}
           >
-            {error && (
-              <div className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                {error}{" "}
+            {formError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800"
+              >
+                {formError}{" "}
                 <Button variant="ghost"
                   type="button"
                   className="ml-2 underline"
-                  onClick={() => setError("")}
+                  onClick={() => setFormError("")}
                 >
                   dismiss
                 </Button>
@@ -3695,8 +3756,10 @@ export function AdminAgentsPage() {
                 <div className="flex flex-wrap gap-3">
                   <Field label="Primary Department *">
                     <Select
-                      name="deptId"
-                      defaultValue={currentAgent?.deptId || "__none__"}
+                      value={primaryDeptId || "__none__"}
+                      onValueChange={(value) =>
+                        setPrimaryDeptId(value === "__none__" ? "" : value)
+                      }
                     >
                       <SelectTrigger className={`${inputClass} w-56`}>
                         <SelectValue placeholder="— Select Department —" />
@@ -3713,8 +3776,10 @@ export function AdminAgentsPage() {
                   </Field>
                   <Field label="Primary Role *">
                     <Select
-                      name="roleId"
-                      defaultValue={currentAgent?.roleId || "__none__"}
+                      value={primaryRoleId || "__none__"}
+                      onValueChange={(value) =>
+                        setPrimaryRoleId(value === "__none__" ? "" : value)
+                      }
                     >
                       <SelectTrigger className={`${inputClass} w-48`}>
                         <SelectValue placeholder="— Select Role —" />
@@ -4034,7 +4099,10 @@ export function AdminAgentsPage() {
                 type="button"
                 className={btnGhost}
                 disabled={saving}
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setFormError("");
+                }}
               >
                 Cancel
               </Button>
