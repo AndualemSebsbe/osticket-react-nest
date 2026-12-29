@@ -27,6 +27,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from '../components/ui/button'
+import { DatePicker } from '../components/ui/date-picker'
 
 export function OpenTicketPage() {
   const { user } = useAuth();
@@ -634,10 +635,9 @@ export function OpenTicketPage() {
                               placeholder={placeholderText}
                             />
                           ) : field.type === "date" || field.type === "datetime" ? (
-                            <input
-                              type="date"
+                            <DatePicker
                               value={currentValue}
-                              onChange={(e) => handleCustomFieldChange(form.formId, field.id, e.target.value, field.name)}
+                              onChange={(value) => handleCustomFieldChange(form.formId, field.id, value, field.name)}
                               className={`${inputClass} ${fieldError ? "border-rose-500 ring-1 ring-rose-500" : ""}`}
                             />
                           ) : (

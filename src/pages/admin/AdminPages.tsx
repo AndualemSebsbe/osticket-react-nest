@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from '../../components/ui/button'
+import { DatePicker } from '../../components/ui/date-picker'
 import { Pencil, Trash2 } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { FormModal } from "../../components/FormModal";
@@ -1637,22 +1638,20 @@ export function AdminSchedulesPage() {
                   </Select>
                 </Field>
                 <Field label="Starts on">
-                  <input
+                  <DatePicker
                     required
-                    type="date"
                     value={entryDraft.startsOn}
-                    onChange={(e) =>
-                      setEntryDraft({ ...entryDraft, startsOn: e.target.value })
+                    onChange={(value) =>
+                      setEntryDraft({ ...entryDraft, startsOn: value })
                     }
                     className={inputClass}
                   />
                 </Field>
                 <Field label="Stops repeating on">
-                  <input
-                    type="date"
+                  <DatePicker
                     value={entryDraft.stopsOn}
-                    onChange={(e) =>
-                      setEntryDraft({ ...entryDraft, stopsOn: e.target.value })
+                    onChange={(value) =>
+                      setEntryDraft({ ...entryDraft, stopsOn: value })
                     }
                     className={inputClass}
                   />
