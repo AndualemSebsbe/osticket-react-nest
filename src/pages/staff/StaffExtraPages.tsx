@@ -7,6 +7,8 @@ import {
   type ChangeEvent,
 } from "react";
 import { Button } from "../../components/ui/button";
+import { FormEvent, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { DateTimePicker } from '../../components/ui/date-picker'
 
 import {
   Inbox,
@@ -437,12 +439,7 @@ export function StaffTasksPage() {
               </Select>
             </Field>
             <Field label="Due">
-              <input
-                name="dueAt"
-                type="datetime-local"
-                required
-                className={inputClass}
-              />
+              <DateTimePicker name="dueAt" required className={inputClass} />
             </Field>
             <div className="sm:col-span-2">
               <AttachmentsCard
@@ -4119,10 +4116,10 @@ export function StaffTaskPage() {
                 </Select>
               </Field>
               <Field label="Due">
-                <input
+                <DateTimePicker
+                  key={`${task.id}:${task.dueAt || ''}`}
                   name="dueAt"
-                  type="datetime-local"
-                  defaultValue={task.dueAt ? task.dueAt.slice(0, 16) : ""}
+                  defaultValue={task.dueAt ? task.dueAt.slice(0, 16) : ''}
                   disabled={!permissions.canEdit}
                   className={inputClass}
                 />

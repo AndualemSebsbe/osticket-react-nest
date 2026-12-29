@@ -10,6 +10,7 @@ import { PriorityBadge, StatusBadge } from "../../components/Badges";
 import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
 import { Button } from "../../components/ui/button";
+import { DateTimePicker } from "../../components/ui/date-picker";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
@@ -2109,13 +2110,11 @@ export function StaffTicketPage() {
             {isAdminRole(actor.role) ? (
               <label className="mt-3 block text-sm font-medium">
                 Due date (overrides SLA)
-                <input
-                  type="datetime-local"
+                <DateTimePicker
                   className={inputClass + " mt-1"}
                   value={dueInput}
                   disabled={dueSaving || !canOverrideDeadline}
-                  onChange={(e) => {
-                    const value = e.target.value;
+                  onChange={(value) => {
                     setDueInput(value);
                     if (!value || value.length >= 16) void onDueChange(value);
                   }}
@@ -2331,10 +2330,9 @@ export function StaffTicketPage() {
                     </select>
                   ) : null}
                   <div className="flex gap-2">
-                    <input
-                      type="datetime-local"
+                    <DateTimePicker
                       value={taskDueAt}
-                      onChange={(e) => setTaskDueAt(e.target.value)}
+                      onChange={setTaskDueAt}
                       required
                       aria-label="Task due date"
                       className={inputClass + " flex-1"}

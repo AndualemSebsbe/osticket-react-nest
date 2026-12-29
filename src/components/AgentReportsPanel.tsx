@@ -13,6 +13,7 @@ import { ActivityChart } from "./ActivityChart";
 import { UserAvatar } from "./UserAvatar";
 import { Card, inputClass } from "./ui";
 import { Button } from "./ui/button";
+import { DatePicker } from "./ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "./ui/table";
 import { useAuth } from "../context/AuthContext";
@@ -492,11 +493,11 @@ export function AgentReportsPanel() {
                 <CalendarDays className="h-3.5 w-3.5" />
                 From date
               </span>
-              <input
-                type="date"
+              <DatePicker
                 value={startDate}
                 max={preset === "today" ? undefined : endDate || undefined}
-                onChange={(e) => handleStartDateChange(e.target.value)}
+                onChange={handleStartDateChange}
+                allowClear={false}
                 className={`${inputClass} w-44 text-sm font-normal`}
               />
             </label>
@@ -505,11 +506,11 @@ export function AgentReportsPanel() {
                 <CalendarDays className="h-3.5 w-3.5" />
                 To date
               </span>
-              <input
-                type="date"
+              <DatePicker
                 value={preset === "today" ? startDate : endDate}
                 min={preset === "today" ? undefined : startDate || undefined}
-                onChange={(e) => handleEndDateChange(e.target.value)}
+                onChange={handleEndDateChange}
+                allowClear={false}
                 className={`${inputClass} w-44 text-sm font-normal`}
               />
             </label>

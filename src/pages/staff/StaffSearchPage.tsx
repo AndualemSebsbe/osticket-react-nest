@@ -35,6 +35,7 @@ import {
 import { formatDate } from '../../lib/format'
 import type { Priority, TicketStatus } from '../../types'
 import { Button } from '../../components/ui/button'
+import { DatePicker } from '../../components/ui/date-picker'
 
 type Tab = 'criteria' | 'columns' | 'settings'
 
@@ -440,8 +441,18 @@ export function StaffSearchPage() {
     if (field.type === 'date') {
       return (
         <div className={renderSecond ? 'grid gap-2 sm:grid-cols-2' : ''}>
-          <input type="date" className={inputClass} value={String(criterion.value ?? '')} onChange={(event) => updateCriterion(criteria.indexOf(criterion), { value: event.target.value })} />
-          {renderSecond ? <input type="date" className={inputClass} value={String(criterion.value2 ?? '')} onChange={(event) => updateCriterion(criteria.indexOf(criterion), { value2: event.target.value })} /> : null}
+          <DatePicker
+            className={inputClass}
+            value={String(criterion.value ?? '')}
+            onChange={(value) => updateCriterion(criteria.indexOf(criterion), { value })}
+          />
+          {renderSecond ? (
+            <DatePicker
+              className={inputClass}
+              value={String(criterion.value2 ?? '')}
+              onChange={(value) => updateCriterion(criteria.indexOf(criterion), { value2: value })}
+            />
+          ) : null}
         </div>
       )
     }
