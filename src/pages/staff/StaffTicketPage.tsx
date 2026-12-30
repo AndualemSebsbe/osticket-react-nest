@@ -9,6 +9,7 @@ import { AttachmentsCard, MAX_ATTACHMENT_FILES } from "../../components/Attachme
 import { PriorityBadge, StatusBadge } from "../../components/Badges";
 import { EmptyState, TicketThread } from "../../components/TicketThread";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
+import { FormModal } from "../../components/FormModal";
 import { Button } from "../../components/ui/button";
 import { DateTimePicker } from "../../components/ui/date-picker";
 import { btnGhost, btnPrimary, inputClass } from "../../components/ui";
@@ -31,7 +32,7 @@ import {
 import { formatDate } from "../../lib/format";
 import { isAdminRole } from "../../lib/roles";
 import { resolveCannedPlainText } from "../../lib/cannedVariables";
-import { printTicket } from "../../lib/printTicket";
+import { printTicket, type PrintPaperSize } from "../../lib/printTicket";
 import {
   acquireTicketLock,
   addReply,
@@ -275,6 +276,10 @@ export function StaffTicketPage() {
   >("staff");
   const [referTargetId, setReferTargetId] = useState("");
   const [showCollaborators, setShowCollaborators] = useState(false);
+  const [showPrintOptions, setShowPrintOptions] = useState(false);
+  const [printIncludeNotes, setPrintIncludeNotes] = useState(false);
+  const [printIncludeEvents, setPrintIncludeEvents] = useState(false);
+  const [printPaperSize, setPrintPaperSize] = useState<PrintPaperSize>("Letter");
   const [ticketLoadError, setTicketLoadError] = useState("");
   const [ticketLoading, setTicketLoading] = useState(
     Boolean(id && /^\d+$/.test(id) && !ticket),
@@ -1338,7 +1343,7 @@ export function StaffTicketPage() {
         <button
           type="button"
           className={btnGhost}
-          onClick={() => printTicket(current, thread, db)}
+          onClick={() => setShowPrintOptions(true)}
         >
           Print
         </button>
@@ -2505,6 +2510,84 @@ export function StaffTicketPage() {
           });
         }}
       />
+      <FormModal
+        open={showPrintOptions}
+        onOpenChange={setShowPrintOptions}
+        title="Ticket Print Options"
+        description={`Choose what to include when printing Ticket #${current.number}.`}
+        size="md"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setShowPrintOptions(false);
+            printTicket(current, thread, db, {
+              includeNotes: printIncludeNotes,
+              includeEvents: printIncludeEvents,
+              paperSize: printPaperSize,
+              printedBy: actor.name,
+            });
+          }}
+        >
+          <div className="space-y-3">
+            <label className="flex items-center gap-2.5 text-sm text-ink-800 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={printIncludeNotes}
+                onChange={(e) => setPrintIncludeNotes(e.target.checked)}
+                className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
+              />
+              <span>
+                Print <strong>Internal</strong> Notes/Comments
+              </span>
+            </label>
+            <label className="flex items-center gap-2.5 text-sm text-ink-800 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={printIncludeEvents}
+                onChange={(e) => setPrintIncludeEvents(e.target.checked)}
+                className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
+              />
+              <span>Print Thread Events</span>
+            </label>
+            <div className="space-y-1.5 pt-1">
+              <label
+                htmlFor="print-paper-size"
+                className="block text-sm font-medium text-ink-700 dark:text-slate-300"
+              >
+                Paper Size
+              </label>
+              <select
+                id="print-paper-size"
+                value={printPaperSize}
+                onChange={(e) =>
+                  setPrintPaperSize(e.target.value as PrintPaperSize)
+                }
+                className={inputClass}
+              >
+                <option value="Letter">Letter</option>
+                <option value="Legal">Legal</option>
+                <option value="A4">A4</option>
+                <option value="A5">A5</option>
+                <option value="A3">A3</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowPrintOptions(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" className={btnPrimary}>
+              Print
+            </Button>
+          </div>
+        </form>
+      </FormModal>
     </div>
   );
 }

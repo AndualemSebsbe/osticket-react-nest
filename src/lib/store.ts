@@ -1787,7 +1787,7 @@ export function setTicketAssignee(ticketId: string, assigneeId: string | undefin
     body: name ? `Assigned to ${name} by ${actor.name}.` : `Released by ${actor.name}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `${previous} â†’ ${name ?? 'Unassigned'}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `${previous} → ${name ?? 'Unassigned'}` })
   save(db)
   emit()
 }
@@ -1821,7 +1821,7 @@ export function setTicketStatus(ticketId: string, status: TicketStatusOption, ac
     body: `Status set to ${status.name} by ${actor.name}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'status', details: `${previousName} â†’ ${status.name}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'status', details: `${previousName} → ${status.name}` })
   save(db)
   emit()
 }
@@ -2076,10 +2076,10 @@ export function setTicketPriority(ticketId: string, priority: Ticket['priority']
     authorId: 'system',
     authorName: 'System',
     kind: 'system',
-    body: `${actor.name} changed the ticket priority: ${previous} â†’ ${priority}.`,
+    body: `${actor.name} changed the ticket priority: ${previous} → ${priority}.`,
     createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'priority', details: `${previous} â†’ ${priority}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'priority', details: `${previous} → ${priority}` })
   save(db)
   emit()
 }
@@ -2110,7 +2110,7 @@ export async function updateTicket(
   Object.assign(current, ticketPatch)
   current.updatedAt = now()
   const changes = Object.keys(ticketPatch)
-    .map((key) => `${key}: ${(before as unknown as Record<string, unknown>)[key] ?? 'â€”'} â†’ ${(current as unknown as Record<string, unknown>)[key] ?? 'â€”'}`)
+    .map((key) => `${key}: ${(before as unknown as Record<string, unknown>)[key] ?? '—'} → ${(current as unknown as Record<string, unknown>)[key] ?? '—'}`)
     .join('; ')
   currentDb.messages.push({
     id: id(),
@@ -2139,16 +2139,16 @@ export function setTicketBranch(ticketId: string, branchId: string, branchName: 
   const db = load()
   const ticket = db.tickets.find((item) => item.id === ticketId)
   if (!ticket) return
-  const previousName = ticket.branchName || 'â€”'
+  const previousName = ticket.branchName || '—'
   ticket.branchId = branchId || undefined
   ticket.branchName = branchName || undefined
   ticket.updatedAt = now()
-  const nextName = branchName || 'â€”'
+  const nextName = branchName || '—'
   db.messages.push({
     id: id(), ticketId, authorId: 'system', authorName: 'System', kind: 'system',
-    body: `${actor.name} changed the ticket branch: ${previousName} â†’ ${nextName}.`, createdAt: now(),
+    body: `${actor.name} changed the ticket branch: ${previousName} → ${nextName}.`, createdAt: now(),
   })
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'branch', details: `${previousName} â†’ ${nextName}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'branch', details: `${previousName} → ${nextName}` })
   save(db)
   emit()
 }
@@ -2434,7 +2434,7 @@ export function setTicketDepartment(ticketId: string, deptId: string, deptName: 
   ticket.assigneeId = undefined
   ticket.updatedAt = now()
   db.messages.push(ticketEvent(ticketId, `${actor.name} transferred ticket from ${previous} to ${name}.`))
-  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'transfer', details: `${previous} â†’ ${name}` })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'transfer', details: `${previous} → ${name}` })
   save(db)
   emit()
 }

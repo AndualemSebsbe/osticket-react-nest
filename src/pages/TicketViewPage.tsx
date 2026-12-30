@@ -111,7 +111,18 @@ export function TicketViewPage() {
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="outline" type="button" className={btnGhost} onClick={() => printTicket(ticket!, thread, db)}>
+          <Button
+            variant="outline"
+            type="button"
+            className={btnGhost}
+            onClick={() =>
+              printTicket(ticket!, thread, db, {
+                includeNotes: false,
+                includeEvents: false,
+                printedBy: user?.name ?? owner?.name,
+              })
+            }
+          >
             Print
           </Button>
           {canEdit ? (
