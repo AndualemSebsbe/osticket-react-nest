@@ -1184,6 +1184,58 @@ function friendlyTitle(log: ApiSystemLog, currentUserEmail = "") {
     );
     const assignment = extractAssignmentInfo(details, body);
     const a = actionFromMethodPath(method, path, body, assignment);
+    if (
+      (method.toUpperCase() === "PUT" || method.toUpperCase() === "PATCH") &&
+      /^tickets\/[^/]+\/collaborators$/.test(p)
+    ) {
+      const collabChanges =
+        details.collaboratorChanges &&
+        typeof details.collaboratorChanges === "object"
+          ? (details.collaboratorChanges as Record<string, unknown>)
+          : null;
+      const fmtList = (arr: unknown) =>
+        Array.isArray(arr)
+          ? arr
+              .map((c: any) =>
+                c?.name && c?.email && c.name !== c.email
+                  ? `${c.name} (${c.email})`
+                  : String(c?.email || c?.name || "").trim(),
+              )
+              .filter(Boolean)
+              .join(", ")
+          : "";
+      if (collabChanges) {
+        const added = fmtList(collabChanges.added);
+        const removed = fmtList(collabChanges.removed);
+        const enabled = fmtList(collabChanges.enabled);
+        const disabled = fmtList(collabChanges.disabled);
+        const parts: string[] = [];
+        if (added) {
+          const count = Array.isArray(collabChanges.added) ? collabChanges.added.length : 1;
+          parts.push(`Added collaborator${count === 1 ? "" : "s"} ${added}`);
+        }
+        if (removed) {
+          const count = Array.isArray(collabChanges.removed) ? collabChanges.removed.length : 1;
+          parts.push(`Removed collaborator${count === 1 ? "" : "s"} ${removed}`);
+        }
+        if (enabled) {
+          const count = Array.isArray(collabChanges.enabled) ? collabChanges.enabled.length : 1;
+          parts.push(`Enabled collaborator${count === 1 ? "" : "s"} ${enabled}`);
+        }
+        if (disabled) {
+          const count = Array.isArray(collabChanges.disabled) ? collabChanges.disabled.length : 1;
+          parts.push(`Disabled collaborator${count === 1 ? "" : "s"} ${disabled}`);
+        }
+        if (parts.length) {
+          a.what = parts.join("; ");
+        }
+      } else {
+        const fallbackList = fmtList(body?.collaborators);
+        if (fallbackList) {
+          a.what = `Updated collaborators: ${fallbackList}`;
+        }
+      }
+    }
     const ticketNum =
       (details.ticketNumber as string) || (params.number as string) || "";
     const isQueuePath = /^tickets\/queues\//.test(p);
@@ -1777,8 +1829,58 @@ function reasonForLog(log: ApiSystemLog, currentUserEmail = "") {
     if (
       (m === "PUT" || m === "PATCH") &&
       /^tickets\/[^/]+\/collaborators$/.test(p)
-    )
-      return `${actorSubject} edited collaborators on ${ticketLabel}.`;
+    ) {
+      const collabChanges =
+        details.collaboratorChanges &&
+        typeof details.collaboratorChanges === "object"
+          ? (details.collaboratorChanges as Record<string, unknown>)
+          : null;
+      const fmtList = (arr: unknown) =>
+        Array.isArray(arr)
+          ? arr
+              .map((c: any) =>
+                c?.name && c?.email && c.name !== c.email
+                  ? `${c.name} (${c.email})`
+                  : String(c?.email || c?.name || "").trim(),
+              )
+              .filter(Boolean)
+              .join(", ")
+          : "";
+      if (collabChanges) {
+        const added = fmtList(collabChanges.added);
+        const removed = fmtList(collabChanges.removed);
+        const enabled = fmtList(collabChanges.enabled);
+        const disabled = fmtList(collabChanges.disabled);
+        const clauses: string[] = [];
+        if (added) {
+          clauses.push(
+            `added ${added} as ${Array.isArray(collabChanges.added) && collabChanges.added.length === 1 ? "a collaborator" : "collaborators"} on ${ticketLabel}`,
+          );
+        }
+        if (removed) {
+          clauses.push(
+            `removed ${removed} from collaborators on ${ticketLabel}`,
+          );
+        }
+        if (enabled) {
+          clauses.push(
+            `enabled ${enabled} as ${Array.isArray(collabChanges.enabled) && collabChanges.enabled.length === 1 ? "a collaborator" : "collaborators"} on ${ticketLabel}`,
+          );
+        }
+        if (disabled) {
+          clauses.push(
+            `disabled ${disabled} as ${Array.isArray(collabChanges.disabled) && collabChanges.disabled.length === 1 ? "a collaborator" : "collaborators"} on ${ticketLabel}`,
+          );
+        }
+        if (clauses.length) {
+          return `${actorSubject} ${clauses.join(" and ")}.`;
+        }
+      }
+      const fallbackList = fmtList(body?.collaborators);
+      return fallbackList
+        ? `${actorSubject} updated collaborators on ${ticketLabel}: ${fallbackList}.`
+        : `${actorSubject} edited collaborators on ${ticketLabel}.`;
+    }
     if ((m === "PATCH" || m === "PUT") && /^tickets\/[^/]+\/branch$/.test(p)) {
       const changeText = summarizeTicketChanges(body);
       return changeText

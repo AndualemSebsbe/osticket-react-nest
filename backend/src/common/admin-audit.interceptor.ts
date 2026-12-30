@@ -395,7 +395,35 @@ function formatActionLabel(
     return `edited a message on ${ticketRef}`;
   }
   if (m === 'POST' && /^tickets\/[^/]+\/ban-email$/.test(p)) return `banned requester email on ${ticketRef}`;
-  if (m === 'PUT' && /^tickets\/[^/]+\/collaborators$/.test(p)) return `updated collaborators on ${ticketRef}`;
+  if (m === 'PUT' && /^tickets\/[^/]+\/collaborators$/.test(p)) {
+    const changes = result?.changes;
+    const fmt = (list: any[]) =>
+      list
+        .map((c: any) =>
+          c?.name && c?.email && c.name !== c.email
+            ? `${c.name} (${c.email})`
+            : c?.email || c?.name || '',
+        )
+        .filter(Boolean)
+        .join(', ');
+    if (changes && typeof changes === 'object') {
+      const parts: string[] = [];
+      if (Array.isArray(changes.added) && changes.added.length) {
+        parts.push(`added collaborator${changes.added.length === 1 ? '' : 's'} ${fmt(changes.added)} to ${ticketRef}`);
+      }
+      if (Array.isArray(changes.removed) && changes.removed.length) {
+        parts.push(`removed collaborator${changes.removed.length === 1 ? '' : 's'} ${fmt(changes.removed)} from ${ticketRef}`);
+      }
+      if (Array.isArray(changes.enabled) && changes.enabled.length) {
+        parts.push(`enabled collaborator${changes.enabled.length === 1 ? '' : 's'} ${fmt(changes.enabled)} on ${ticketRef}`);
+      }
+      if (Array.isArray(changes.disabled) && changes.disabled.length) {
+        parts.push(`disabled collaborator${changes.disabled.length === 1 ? '' : 's'} ${fmt(changes.disabled)} on ${ticketRef}`);
+      }
+      if (parts.length) return parts.join('; ');
+    }
+    return `updated collaborators on ${ticketRef}`;
+  }
   if ((m === 'PATCH' || m === 'PUT') && /^tickets\/[^/]+\/branch$/.test(p)) return `updated branch on ${ticketRef}`;
   if (m === 'POST' && /^tickets\/[^/]+\/lock$/.test(p)) return `locked ${ticketRef}`;
   if (m === 'DELETE' && /^tickets\/[^/]+\/lock$/.test(p)) return `unlocked ${ticketRef}`;
@@ -960,6 +988,10 @@ export class AdminAuditInterceptor implements NestInterceptor {
 
           const assignment = isEntityOpen ? null : resolveAssignmentAudit(method, path, parsedBody, body, auditActor);
           const referralTarget = isEntityOpen ? null : await this.resolveReferralTarget(path, parsedBody);
+          const collaboratorChanges =
+            !isEntityOpen && method === 'PUT' && /^tickets\/[^/]+\/collaborators$/i.test(path) && body?.changes
+              ? body.changes
+              : null;
           const diff = isEntityOpen ? null : await this.computeAuditDiff(beforeSnapshot, path, resolvedParams, parsedBody, body);
 
           let details = isEntityOpen
@@ -982,6 +1014,7 @@ export class AdminAuditInterceptor implements NestInterceptor {
                 ...(isTaskRoute && taskTitle ? { taskTitle } : {}),
                 ...(assignment ? assignment : {}),
                 ...(referralTarget ? { referralTarget } : {}),
+                ...(collaboratorChanges ? { collaboratorChanges } : {}),
                 query: req.query,
                 body: parsedBody,
               });
