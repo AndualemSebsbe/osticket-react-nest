@@ -431,7 +431,10 @@ export class NotificationsService {
     return [...ids];
   }
 
-  async notifyTicketCreated(ref: TicketNotificationRef) {
+  async notifyTicketCreated(
+    ref: TicketNotificationRef,
+    options?: { collaboratorNotice?: 'all' | 'user' | 'none' },
+  ) {
     try {
       const ticketId = ticketIdOf(ref);
       const staffIds = await this.ticketCreatedStaffIds(ticketId);
@@ -439,6 +442,22 @@ export class NotificationsService {
       const subject = clean(ref.subject) || '(no subject)';
       const requester = clean(ref.requesterName);
       const key = ticketId ? `ticket-created:${ticketId}` : null;
+      const noticeMode = options?.collaboratorNotice || 'all';
+      let audience: 'all' | 'staff' = 'all';
+      let clientIds: bigint[] | undefined;
+      if (noticeMode === 'none') {
+        audience = 'staff';
+      } else if (noticeMode === 'user' && ticketId) {
+        const row = await this.prisma.ticket.findUnique({
+          where: { ticket_id: ticketId },
+          select: { user_id: true },
+        });
+        if (row && row.user_id > 0n) {
+          clientIds = [row.user_id];
+        } else {
+          audience = 'staff';
+        }
+      }
       await this.emitForTicket(
         ref,
         {
@@ -448,8 +467,9 @@ export class NotificationsService {
           dedupeKey: key,
         },
         {
-          audience: 'all',
+          audience,
           staffIds,
+          clientIds,
           clientTitle: `Ticket #${number} received`,
           clientBody: `We received your request "${subject}". We will notify you as it progresses.`,
         },
@@ -461,7 +481,16 @@ export class NotificationsService {
 
   async notifyTicketReply(
     ref: TicketNotificationRef,
-    info: { entryId?: bigint | number | string | null; from: 'staff' | 'client'; actorName?: string | null; message?: string | null; internal?: boolean },
+    info: {
+      entryId?: bigint | number | string | null;
+      from: 'staff' | 'client';
+      actorName?: string | null;
+      actorUserId?: bigint | number | string | null;
+      isCollaborator?: boolean;
+      recipients?: string[] | null;
+      message?: string | null;
+      internal?: boolean;
+    },
   ) {
     try {
       if (info.internal) return;
@@ -470,6 +499,29 @@ export class NotificationsService {
       const message = truncate(info.message);
       const dedupeKey = info.entryId ? `reply:${info.entryId}` : null;
       if (info.from === 'staff') {
+        let clientIds: bigint[] | undefined;
+        if (Array.isArray(info.recipients)) {
+          const normalized = Array.from(
+            new Set(
+              info.recipients
+                .map((addr) => String(addr || '').trim().toLowerCase())
+                .filter(Boolean),
+            ),
+          );
+          if (!normalized.length) return;
+          const matchedEmails = await this.prisma.userEmail.findMany({
+            where: {
+              OR: normalized.map((address) => ({
+                address: { equals: address, mode: 'insensitive' as const },
+              })),
+            },
+            select: { user_id: true },
+          });
+          clientIds = Array.from(
+            new Set(matchedEmails.map((row) => row.user_id).filter((id) => id > 0n)),
+          );
+          if (!clientIds.length) return;
+        }
         await this.emitForTicket(
           ref,
           {
@@ -478,18 +530,31 @@ export class NotificationsService {
             body: `${actor} replied: ${message}`,
             dedupeKey,
           },
-          { audience: 'clients' },
+          { audience: 'clients', clientIds },
         );
       } else {
         await this.emitForTicket(
           ref,
           {
             type: 'ticket_reply',
-            title: `New customer reply on ticket #${number}`,
+            title: `New ${info.isCollaborator ? 'collaborator' : 'customer'} reply on ticket #${number}`,
             body: `${actor} replied: ${message}`,
             dedupeKey,
           },
           { audience: 'staff' },
+        );
+        await this.emitForTicket(
+          ref,
+          {
+            type: 'ticket_reply',
+            title: `New reply on ticket #${number}`,
+            body: `${actor} replied: ${message}`,
+            dedupeKey: info.entryId ? `reply-participant:${info.entryId}` : null,
+          },
+          {
+            audience: 'clients',
+            excludeClientIds: info.actorUserId ? [info.actorUserId] : [],
+          },
         );
       }
     } catch (error) {

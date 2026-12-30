@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { AttachmentsCard } from "../../components/AttachmentsCard";
+import { CollaboratorModal, type CollaboratorEntry } from "../../components/CollaboratorModal";
 import { FormModal } from "../../components/FormModal";
 import { btnGhost, btnPrimary, Field, inputClass } from "../../components/ui";
 import {
@@ -77,6 +78,11 @@ export function StaffOpenTicketPage() {
   const [contactPhone, setContactPhone] = useState("");
   const [contactBranchId, setContactBranchId] = useState("");
   const [contactEmployeeId, setContactEmployeeId] = useState("");
+  const [collaborators, setCollaborators] = useState<CollaboratorEntry[]>([]);
+  const [showCollaborators, setShowCollaborators] = useState(false);
+  const [collaboratorNotice, setCollaboratorNotice] = useState<
+    "all" | "user" | "none"
+  >("all");
 
   const topic = useMemo(
     () => db.topics.find((t) => t.id === topicId),
@@ -321,6 +327,12 @@ export function StaffOpenTicketPage() {
         fromEmail: String(
           formData.get("fromEmail") || db.settings.defaultFromEmail,
         ),
+        collaborators: collaborators.filter(
+          (person) =>
+            person.email.trim().toLowerCase() !==
+            contactEmail.trim().toLowerCase(),
+        ),
+        collaboratorNotice,
         attachments,
       });
       void showSuccess({
@@ -636,6 +648,49 @@ export function StaffOpenTicketPage() {
               maxFileSize={db.settings.maxFileSize}
             />
           </div>
+          <div className="grid gap-3 rounded-xl border border-line bg-paper/50 p-3 sm:col-span-2 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium text-ink-800">
+                Collaborators
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className={btnGhost + " w-full justify-start"}
+                onClick={() => setShowCollaborators(true)}
+              >
+                {"\u{1F465}"} {collaborators.length} ·{" "}
+                {collaborators.length
+                  ? "Manage collaborators"
+                  : "Add collaborators"}
+              </Button>
+              {collaborators.length > 0 ? (
+                <p className="text-xs text-ink-500">
+                  {collaborators.filter((c) => c.active).length} active
+                  {collaborators.some((c) => !c.active)
+                    ? `, ${collaborators.filter((c) => !c.active).length} disabled`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+            <Field label="Ticket notice">
+              <Select
+                value={collaboratorNotice}
+                onValueChange={(value) =>
+                  setCollaboratorNotice(value as "all" | "user" | "none")
+                }
+              >
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">User and Collaborators</SelectItem>
+                  <SelectItem value="user">User only</SelectItem>
+                  <SelectItem value="none">None (do not alert)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
             <Button
               variant="outline"
@@ -652,6 +707,13 @@ export function StaffOpenTicketPage() {
           </div>
         </form>
       </FormModal>
+      <CollaboratorModal
+        open={showCollaborators}
+        value={collaborators}
+        excludeEmail={contactEmail}
+        onClose={() => setShowCollaborators(false)}
+        onSave={(entries) => setCollaborators(entries)}
+      />
     </>
   );
 }
