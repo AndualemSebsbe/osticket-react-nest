@@ -1,5 +1,8 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { AuditActor } from '../common/audit-actor';
+import { scopedDeptId } from '../common/staff-scope';
 
 // Team::FLAG_ENABLED and Team::FLAG_NOALERTS.
 const TEAM_FLAG_ENABLED = 0x0001;
@@ -41,7 +44,10 @@ interface NormalisedMember {
 
 @Injectable()
 export class TeamsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => NotificationsService)) private readonly notifications: NotificationsService,
+  ) {}
 
   private async loadLookups() {
     const [staff, departments] = await Promise.all([
@@ -51,8 +57,10 @@ export class TeamsService {
     return { staff, departments };
   }
 
-  private staffOptions(lookups: Awaited<ReturnType<TeamsService['loadLookups']>>) {
-    return lookups.staff.map(row => ({
+  private staffOptions(lookups: Awaited<ReturnType<TeamsService['loadLookups']>>, deptId: number | null = null) {
+    return lookups.staff
+      .filter(row => deptId === null || Number(row.dept_id) === deptId)
+      .map(row => ({
       id: toStr(row.staff_id),
       staffId: toStr(row.staff_id),
       name: agentName(row),
@@ -192,7 +200,8 @@ export class TeamsService {
     return counts;
   }
 
-  async list() {
+  async list(actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
     const [teams, members, lookups] = await Promise.all([
       this.prisma.team.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.teamMember.findMany(),
@@ -201,11 +210,12 @@ export class TeamsService {
     const usage = await this.loadUsage(teams.map(team => team.team_id));
     return {
       teams: teams.map(team => this.teamView(team, members, lookups, usage)),
-      staff: this.staffOptions(lookups),
+      staff: this.staffOptions(lookups, deptId),
     };
   }
 
-  async get(id: number) {
+  async get(id: number, actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
     const teamId = toKey(id);
     const [team, members, lookups] = await Promise.all([
       this.prisma.team.findUnique({ where: { team_id: teamId } }),
@@ -214,10 +224,26 @@ export class TeamsService {
     ]);
     if (!team) throw new NotFoundException('Team not found.');
     const usage = await this.loadUsage([teamId]);
-    return { team: this.teamView(team, members, lookups, usage), staff: this.staffOptions(lookups) };
+    return { team: this.teamView(team, members, lookups, usage), staff: this.staffOptions(lookups, deptId) };
   }
 
-  private async validateInput(data: TeamInput, currentId?: bigint) {
+  private async assertTeamInDeptScope(teamIds: bigint[], deptId: number | null) {
+    if (deptId === null || !teamIds.length) return;
+    const members = await this.prisma.teamMember.findMany({
+      where: { team_id: { in: teamIds } },
+      select: { staff_id: true },
+    });
+    if (!members.length) return;
+    const staffRows = await this.prisma.staff.findMany({
+      where: { staff_id: { in: members.map(m => Number(m.staff_id)) } },
+      select: { staff_id: true, dept_id: true },
+    });
+    if (staffRows.some(s => Number(s.dept_id) !== deptId)) {
+      throw new ForbiddenException('Only a superadmin can manage a team that includes agents from another department.');
+    }
+  }
+
+  private async validateInput(data: TeamInput, currentId?: bigint, deptId: number | null = null) {
     const name = String(data.name ?? '').trim();
     if (!name) throw new ConflictException('Team name is required.');
     if (name.length > 125) throw new ConflictException('Team name cannot exceed 125 characters.');
@@ -255,10 +281,13 @@ export class TeamsService {
     }
 
     const staffRows = members.length
-      ? await this.prisma.staff.findMany({ where: { staff_id: { in: members.map(member => Number(member.staffId)) } }, select: { staff_id: true } })
+      ? await this.prisma.staff.findMany({ where: { staff_id: { in: members.map(member => Number(member.staffId)) } }, select: { staff_id: true, dept_id: true } })
       : [];
     if (staffRows.length !== members.length) {
       throw new ConflictException('One or more selected agents no longer exist.');
+    }
+    if (deptId !== null && staffRows.some(row => Number(row.dept_id) !== deptId)) {
+      throw new ForbiddenException('Only a superadmin can create or manage a team with agents from multiple departments.');
     }
 
     const rawLead = data.leadId ?? data.lead_id ?? 0;
@@ -274,8 +303,9 @@ export class TeamsService {
     };
   }
 
-  async create(data: TeamInput) {
-    const values = await this.validateInput(data);
+  async create(data: TeamInput, actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
+    const values = await this.validateInput(data, undefined, deptId);
     const timestamp = now();
     const enabled = data.enabled ?? data.isenabled ?? true;
     const disableAlerts = data.disableAlerts ?? data.noalerts ?? false;
@@ -304,16 +334,32 @@ export class TeamsService {
       return saved;
     });
 
+    await this.notifications.notifyTeamLifecycle({
+      action: 'created',
+      teamId: team.team_id,
+      teamName: values.name,
+      actorStaffId: actor?.id,
+      actorName: actor?.name || actor?.email,
+      leadId: values.leadId,
+      addedMemberIds: values.members.map(m => m.staffId),
+    });
+
     return { saved: true, id: toStr(team.team_id), team: (await this.get(Number(team.team_id))).team };
   }
 
-  async update(id: number, data: TeamInput) {
+  async update(id: number, data: TeamInput, actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
     const teamId = toKey(id);
-    const existing = await this.prisma.team.findUnique({ where: { team_id: teamId } });
+    const [existing, previousMembers] = await Promise.all([
+      this.prisma.team.findUnique({ where: { team_id: teamId } }),
+      this.prisma.teamMember.findMany({ where: { team_id: teamId }, select: { staff_id: true } }),
+    ]);
     if (!existing) throw new NotFoundException('Team not found.');
+    await this.assertTeamInDeptScope([teamId], deptId);
 
-    const values = await this.validateInput(data, teamId);
-    let flags = Number(existing.flags || 0);
+    const values = await this.validateInput(data, teamId, deptId);
+    const prevFlags = Number(existing.flags || 0);
+    let flags = prevFlags;
     const enabled = data.enabled ?? data.isenabled;
     if (enabled !== undefined) flags = enabled ? flags | TEAM_FLAG_ENABLED : flags & ~TEAM_FLAG_ENABLED;
     const disableAlerts = data.disableAlerts ?? data.noalerts;
@@ -340,6 +386,28 @@ export class TeamsService {
           })),
         });
       }
+    });
+
+    const prevMemberIds = new Set(previousMembers.map(m => toStr(m.staff_id)));
+    const nextMemberIds = new Set(values.members.map(m => toStr(m.staffId)));
+    const addedMemberIds = values.members.map(m => m.staffId).filter(idVal => !prevMemberIds.has(toStr(idVal)));
+    const removedMemberIds = previousMembers.map(m => m.staff_id).filter(idVal => !nextMemberIds.has(toStr(idVal)));
+    const existingMemberIds = values.members.map(m => m.staffId).filter(idVal => prevMemberIds.has(toStr(idVal)));
+    const wasEnabled = (prevFlags & TEAM_FLAG_ENABLED) !== 0;
+    const isEnabled = (flags & TEAM_FLAG_ENABLED) !== 0;
+
+    await this.notifications.notifyTeamLifecycle({
+      action: 'updated',
+      teamId,
+      teamName: values.name,
+      actorStaffId: actor?.id,
+      actorName: actor?.name || actor?.email,
+      leadId: values.leadId,
+      previousLeadId: existing.lead_id,
+      addedMemberIds,
+      removedMemberIds,
+      existingMemberIds,
+      statusChangedTo: wasEnabled !== isEnabled ? (isEnabled ? 'enabled' : 'disabled') : null,
     });
 
     return { saved: true, id: toStr(teamId), team: (await this.get(Number(teamId))).team };
@@ -375,21 +443,47 @@ export class TeamsService {
     for (const teamId of teamIds) await this.clearFilterActionReferences(teamId);
   }
 
-  async remove(id: number) {
+  async remove(id: number, actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
     const teamId = toKey(id);
-    const team = await this.prisma.team.findUnique({ where: { team_id: teamId }, select: { team_id: true } });
+    const [team, members] = await Promise.all([
+      this.prisma.team.findUnique({ where: { team_id: teamId }, select: { team_id: true, name: true, lead_id: true } }),
+      this.prisma.teamMember.findMany({ where: { team_id: teamId }, select: { staff_id: true } }),
+    ]);
     if (!team) throw new NotFoundException('Team not found.');
+    await this.assertTeamInDeptScope([teamId], deptId);
     await this.deleteTeams([teamId]);
+    await this.notifications.notifyTeamLifecycle({
+      action: 'deleted',
+      teamId,
+      teamName: team.name,
+      actorStaffId: actor?.id,
+      actorName: actor?.name || actor?.email,
+      leadId: team.lead_id,
+      existingMemberIds: members.map(m => m.staff_id),
+    });
     return { deleted: true };
   }
 
-  async massAction(action: string, ids: unknown[]) {
+  async massAction(action: string, ids: unknown[], actor?: AuditActor) {
+    const deptId = actor ? await scopedDeptId(this.prisma, actor) : null;
     const teamIds = Array.from(new Set((Array.isArray(ids) ? ids : []).map(value => toStr(value).trim()).filter(value => /^\d+$/.test(value) && BigInt(value) > 0n)))
       .map(value => BigInt(value));
     if (!teamIds.length) throw new ConflictException('No teams selected.');
 
-    const teams = await this.prisma.team.findMany({ where: { team_id: { in: teamIds } } });
+    const [teams, allMembers] = await Promise.all([
+      this.prisma.team.findMany({ where: { team_id: { in: teamIds } } }),
+      this.prisma.teamMember.findMany({ where: { team_id: { in: teamIds } }, select: { team_id: true, staff_id: true } }),
+    ]);
     if (!teams.length) throw new ConflictException('No matching teams found.');
+    await this.assertTeamInDeptScope(teams.map(team => team.team_id), deptId);
+
+    const membersByTeam = new Map<string, bigint[]>();
+    for (const m of allMembers) {
+      const key = toStr(m.team_id);
+      if (!membersByTeam.has(key)) membersByTeam.set(key, []);
+      membersByTeam.get(key)!.push(m.staff_id);
+    }
 
     if (action === 'enable' || action === 'disable') {
       const enable = action === 'enable';
@@ -400,11 +494,33 @@ export class TeamsService {
           updated: now(),
         },
       })));
+      for (const team of teams) {
+        await this.notifications.notifyTeamLifecycle({
+          action: enable ? 'enabled' : 'disabled',
+          teamId: team.team_id,
+          teamName: team.name,
+          actorStaffId: actor?.id,
+          actorName: actor?.name || actor?.email,
+          leadId: team.lead_id,
+          existingMemberIds: membersByTeam.get(toStr(team.team_id)) || [],
+        });
+      }
       return { updated: teams.length };
     }
 
     if (action === 'delete') {
       await this.deleteTeams(teams.map(team => team.team_id));
+      for (const team of teams) {
+        await this.notifications.notifyTeamLifecycle({
+          action: 'deleted',
+          teamId: team.team_id,
+          teamName: team.name,
+          actorStaffId: actor?.id,
+          actorName: actor?.name || actor?.email,
+          leadId: team.lead_id,
+          existingMemberIds: membersByTeam.get(toStr(team.team_id)) || [],
+        });
+      }
       return { deleted: teams.length };
     }
 

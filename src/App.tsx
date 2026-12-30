@@ -196,7 +196,7 @@ export default function App() {
                 <Route path="diagnostic" element={<RequireSuperAdmin><AdminDiagnosticPage /></RequireSuperAdmin>} />
                 <Route path="users" element={<RequireSuperAdmin><AdminUserVerificationPage /></RequireSuperAdmin>} />
                 <Route path="branches" element={<RequireSuperAdmin><AdminBranchesPage /></RequireSuperAdmin>} />
-                <Route path="teams" element={<RequireSuperAdmin><AdminTeamsPage /></RequireSuperAdmin>} />
+                <Route path="teams" element={<RequireAdmin><AdminTeamsPage /></RequireAdmin>} />
                 <Route path="roles" element={<RequireSuperAdmin><AdminRolesPage /></RequireSuperAdmin>} />
                 <Route path="departments" element={<RequireSuperAdmin><AdminDepartmentsPage /></RequireSuperAdmin>} />
                 <Route path="kb" element={<Navigate to="/scp/admin/kb/faqs" replace />} />

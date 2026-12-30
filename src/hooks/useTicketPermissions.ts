@@ -11,9 +11,15 @@ export function useTicketPermissions() {
   const showDenied = useCallback(async (action: string, ticket?: (TicketPermissionContext & { department?: string; deptName?: string }) | null) => {
     const ticketDeptId = String(ticket?.departmentId || ticket?.deptId || '')
     const isSuperAdmin = user?.role === 'superadmin' || Boolean(authorization?.isSuperAdmin)
+    const isTeamMember = Boolean(
+      ticket?.teamId &&
+      Array.isArray(authorization?.teamIds) &&
+      authorization.teamIds.includes(String(ticket.teamId)),
+    )
     const hasDeptAccess =
       !ticketDeptId ||
       isSuperAdmin ||
+      isTeamMember ||
       !Array.isArray(authorization?.departments) ||
       authorization.departments.some((d: { id: string }) => String(d.id) === ticketDeptId)
 

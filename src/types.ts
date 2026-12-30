@@ -81,6 +81,8 @@ export interface Ticket {
   branchName?: string
   userId: string
   assigneeId?: string
+  teamId?: string
+  teamName?: string
   slaId?: string
   slaName?: string
   collaboratorIds?: string[]

@@ -126,7 +126,8 @@ function matchesActivityFilter(row: any, activity?: string): boolean {
           (hasKey('assigneeEmail') || hasKey('assignee') || hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))) ||
           (/^tasks\/[^/]+$/.test(p) && (hasKey('assigneeId') || hasKey('staffId') || hasKey('teamId'))))) ||
       /^tickets\/[^/]+\/assign$/.test(p) ||
-      p.startsWith('admin/agents')
+      p.startsWith('admin/agents') ||
+      p.startsWith('admin/teams')
     );
   }
   if (filter === 'reply') {

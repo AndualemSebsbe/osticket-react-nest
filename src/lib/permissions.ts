@@ -28,6 +28,7 @@ export interface StaffAuthorization {
     permissions: string[]
     primary: boolean
   }>
+  teamIds?: string[]
   permissions: string[]
 }
 
@@ -96,7 +97,9 @@ export function canTicketPermission(
 
   const assigneeId = String(ticket.assigneeStaffId || ticket.assigneeId || '')
   const assignedToMe = Boolean(currentStaffId && assigneeId && assigneeId === String(currentStaffId))
-  if (assignedToMe && auth.usePrimaryRoleOnAssignment) {
+  const teamId = String(ticket.teamId || '')
+  const assignedToMyTeam = Boolean(teamId && Array.isArray(auth.teamIds) && auth.teamIds.includes(teamId))
+  if ((assignedToMe && auth.usePrimaryRoleOnAssignment) || assignedToMyTeam) {
     const primary = auth.departments.find((d) => d.primary) || auth.departments.find((d) => String(d.id) === String(auth.primaryDeptId))
     return Boolean(primary?.permissions.includes(permission))
   }

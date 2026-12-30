@@ -440,6 +440,7 @@ export class DashboardService {
   }): Promise<Workload> {
     const where: Record<string, any> = {};
     const targetStaffId = filter?.staffId ? BigInt(filter.staffId) : null;
+    const teamIdSet = new Set<number>();
 
     if (filter?.staffId) {
       // Match the agent's Open queue scope (staffTicketScope / ticketInScope):
@@ -473,6 +474,7 @@ export class DashboardService {
           teamMembers.map((member) => Number(member.team_id)).filter(Boolean),
         ),
       ];
+      for (const id of teamIds) teamIdSet.add(id);
       const assignedOnly = Boolean(Number(staff?.assigned_only));
 
       const orConditions: Record<string, any>[] = [
@@ -522,12 +524,18 @@ export class DashboardService {
 
     for (const t of tickets) {
       const state = statusMap.get(t.status_id.toString()) || "open";
-      const isDirectOrGlobal = !targetStaffId || t.staff_id === targetStaffId;
+      const isTeamAssigned = targetStaffId
+        ? t.team_id > 0n && teamIdSet.has(Number(t.team_id))
+        : false;
+      const isAssignedToTarget = targetStaffId
+        ? t.staff_id === targetStaffId || isTeamAssigned
+        : false;
+      const isDirectOrGlobal = !targetStaffId || isAssignedToTarget;
 
       const isClosedLike =
         state === "closed" || state === "archived" || state === "deleted";
 
-      if (filter?.staffId && !isClosedLike) {
+      if (filter?.staffId && !isClosedLike && isAssignedToTarget) {
         assigned++;
       }
 
@@ -547,7 +555,7 @@ export class DashboardService {
         if (t.isoverdue === 1) overdue++;
         if (t.reopened !== null) reopened++;
       } else if (state === "closed" && isDirectOrGlobal) {
-        if (!filter?.staffId || t.staff_id === BigInt(filter.staffId)) {
+        if (!filter?.staffId || isAssignedToTarget) {
           closed++;
         }
       }

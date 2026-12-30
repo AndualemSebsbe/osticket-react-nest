@@ -100,12 +100,13 @@ export class AuthService {
 
   async ticketOptions() {
     await this.ensureReopenedStatus();
-    const [departments, topics, statuses, priorities, slas] = await Promise.all([
+    const [departments, topics, statuses, priorities, slas, teams] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.helpTopic.findMany({ where: { ispublic: 1 }, orderBy: { topic: 'asc' } }),
       this.prisma.ticketStatus.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
       this.prisma.ticketPriority.findMany({ orderBy: { priority_urgency: 'asc' } }),
       this.prisma.sla.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.team.findMany({ orderBy: { name: 'asc' } }),
     ]);
     return {
       statuses: statuses.map(status => {
@@ -123,6 +124,9 @@ export class AuthService {
       slas: slas
         .filter(sla => Number(sla.flags || 0) & 1)
         .map(sla => ({ id: String(sla.id), name: sla.name, graceHours: Number(sla.grace_period || 0), scheduleId: String(sla.schedule_id || 0) })),
+      teams: teams
+        .filter(team => Number(team.flags || 0) & 1)
+        .map(team => ({ id: String(team.team_id), name: team.name, leadId: String(team.lead_id || 0) })),
     };
   }
 
@@ -204,10 +208,11 @@ export class AuthService {
   async getStaffAuthorization(staffId: number) {
     const staff = await this.prisma.staff.findUnique({ where: { staff_id: staffId } });
     if (!staff || !Number(staff.isactive)) return null;
-    const [departments, deptAccess, roles] = await Promise.all([
+    const [departments, deptAccess, roles, teamMembers] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.staffDeptAccess.findMany({ where: { staff_id: staffId } }),
       this.prisma.role.findMany(),
+      this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) }, select: { team_id: true } }),
     ]);
     const deptById = new Map(departments.map((d) => [Number(d.id), d]));
     const roleById = new Map(roles.map((r) => [Number(r.id), r]));
@@ -252,6 +257,7 @@ export class AuthService {
       primaryRoleId: String(staff.role_id || 0),
       usePrimaryRoleOnAssignment,
       departments: accessEntries,
+      teamIds: teamMembers.map((m) => String(m.team_id)),
       permissions,
     };
   }

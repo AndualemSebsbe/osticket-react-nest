@@ -9,6 +9,7 @@ export const ADMIN_ALLOWED_ADMIN_PATHS = [
   '/scp/admin',
   '/scp/admin/logs',
   '/scp/admin/staff',
+  '/scp/admin/teams',
 ] as const
 
 /**

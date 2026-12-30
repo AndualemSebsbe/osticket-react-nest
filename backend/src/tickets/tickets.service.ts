@@ -187,7 +187,7 @@ export class TicketsService {
   }
 
   private async view(row: any) {
-    const [data, userEmail, user, dept, topic, status, staff, thread, sla] =
+    const [data, userEmail, user, dept, topic, status, staff, team, thread, sla] =
       await Promise.all([
         this.prisma.ticketCdata.findUnique({
           where: { ticket_id: row.ticket_id },
@@ -200,6 +200,11 @@ export class TicketsService {
         row.staff_id
           ? this.prisma.staff.findUnique({
               where: { staff_id: Number(row.staff_id) },
+            })
+          : null,
+        Number(row.team_id) > 0
+          ? this.prisma.team.findUnique({
+              where: { team_id: BigInt(row.team_id) },
             })
           : null,
         this.prisma.thread.findUnique({
@@ -432,6 +437,8 @@ export class TicketsService {
         : "",
       assigneeEmail: staff?.email || "",
       assigneeStaffId: String(row.staff_id || ""),
+      teamId: Number(row.team_id) > 0 ? String(row.team_id) : "",
+      teamName: team?.name || "",
       overdue,
       overdueAt: row.overdue_at ? row.overdue_at.toISOString() : undefined,
       createdAt: row.created.toISOString(),
@@ -585,7 +592,10 @@ export class TicketsService {
             notificationTicketIds.has(`number:${row.number || ''}`)
           ) return true;
           if (scope.isAdmin) {
-            return scope.deptIds.has(Number(row.dept_id));
+            return (
+              scope.deptIds.has(Number(row.dept_id)) ||
+              (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)))
+            );
           }
           const mine =
             Number(row.staff_id) === scope.staffId ||
@@ -678,7 +688,8 @@ export class TicketsService {
     };
 
     if (scope.isAdmin) {
-      if (!inDept) {
+      const inTeam = Number(accessRow.team_id) !== 0 && scope.teamIds.has(Number(accessRow.team_id));
+      if (!inDept && !inTeam) {
         await throwTransferredOrDenied();
       }
       return row;
@@ -2082,7 +2093,17 @@ export class TicketsService {
     const refreshed = await this.prisma.ticket.findUniqueOrThrow({
       where: { ticket_id: row.ticket_id },
     });
-    return { ticket: await this.view(refreshed) };
+    const refreshedView = await this.view(refreshed);
+    if (targetType === "team") {
+      await this.notifications.notifyTicketAssignedToTeam(refreshedView, {
+        teamId: targetId,
+        teamName: targetName,
+        excludeStaffIds: [staffId],
+        actorName: actor.name || "Support",
+        dedupeKey: `ticket-refer-team:${row.ticket_id}:${targetId}:${now.getTime()}`,
+      });
+    }
+    return { ticket: refreshedView };
   }
 
   async updateThreadEntry(
@@ -2149,7 +2170,8 @@ export class TicketsService {
     const refreshed = await this.prisma.ticket.findUniqueOrThrow({
       where: { ticket_id: row.ticket_id },
     });
-    return { ticket: await this.view(refreshed) };
+    const refreshedView = await this.view(refreshed);
+    return { ticket: refreshedView };
   }
 
   async acquireLock(number: string, staffId: number) {
@@ -2830,9 +2852,9 @@ export class TicketsService {
           timestamp,
         },
       });
-      if (staffId) {
+      if (staffId || teamId > 0n) {
         const isClaimedOnCreate = Boolean(
-          opts.staffId && BigInt(opts.staffId) === staffId,
+          staffId && opts.staffId && BigInt(opts.staffId) === staffId,
         );
         const assignActorName = opts.staffId
           ? creatorStaffName || `Staff #${opts.staffId}`
@@ -2842,6 +2864,11 @@ export class TicketsService {
           : opts.staffId
             ? "assigned"
             : "auto_assigned";
+        let assignedToLabel = assignedStaffOnCreateName || `Staff #${String(staffId)}`;
+        if (!staffId && teamId > 0n) {
+          const teamRow = await tx.team.findUnique({ where: { team_id: teamId }, select: { name: true } });
+          assignedToLabel = teamRow?.name || `Team #${String(teamId)}`;
+        }
         await tx.threadEvent.create({
           data: {
             thread_id: th.id,
@@ -2856,8 +2883,7 @@ export class TicketsService {
             uid_type: "S",
             data: JSON.stringify({
               action: assignAction,
-              assignedTo:
-                assignedStaffOnCreateName || `Staff #${String(staffId)}`,
+              assignedTo: assignedToLabel,
               assignedBy: assignActorName,
             }).slice(0, 1024),
             timestamp,
@@ -3551,6 +3577,7 @@ export class TicketsService {
     }> = [];
     let statusTransition: { from: string; to: string } | null = null;
     let assignedStaff: { staffId: number; name: string } | null = null;
+    let assignedTeam: { teamId: bigint; name: string } | null = null;
     let departmentChanged: { from: string; to: string; toDeptId: bigint } | null = null;
     let priorityChanged: string | null = null;
 
@@ -3560,6 +3587,7 @@ export class TicketsService {
         input.statusId !== undefined || input.status !== undefined;
       const wantsAssignee =
         input.assigneeEmail !== undefined || input.assignee !== undefined;
+      const wantsTeam = input.teamId !== undefined;
       const wantsDepartment = input.department !== undefined;
       const wantsTopic = input.topic !== undefined;
       const wantsPriority = input.priority !== undefined;
@@ -3598,6 +3626,13 @@ export class TicketsService {
           input.assigneeEmail ?? input.assignee ?? "",
         ).trim();
         const clearing = !requestedAssignee;
+        const clearingTeamInSameRequest =
+          wantsTeam && (!String(input.teamId ?? "").trim() || String(input.teamId ?? "").trim() === "0");
+        if (Number(row.team_id || 0) > 0 && !clearingTeamInSameRequest && !clearing) {
+          throw new ForbiddenException(
+            "This ticket is assigned to a team. An administrator must unassign the team before assigning an individual agent.",
+          );
+        }
         // Transfer clearing assigneeEmail alongside department should not require ticket.release.
         if (clearing && !wantsDepartment) {
           assertTicketPermission(
@@ -3623,6 +3658,30 @@ export class TicketsService {
               "assign this ticket",
             );
           }
+        }
+      }
+      if (wantsTeam) {
+        if (!actor.isAdmin && !actor.isSuperAdmin) {
+          throw new ForbiddenException(
+            "Only an administrator can assign or unassign a team.",
+          );
+        }
+        const requestedTeamId = String(input.teamId ?? "").trim();
+        const clearingTeam = !requestedTeamId || requestedTeamId === "0";
+        if (clearingTeam && !wantsDepartment) {
+          assertTicketPermission(
+            actor,
+            row,
+            "ticket.release",
+            "release this ticket from the team",
+          );
+        } else if (!clearingTeam) {
+          assertTicketPermission(
+            actor,
+            row,
+            "ticket.assign",
+            "assign this ticket to a team",
+          );
         }
       }
       if (wantsStatus) {
@@ -3654,10 +3713,15 @@ export class TicketsService {
         }
         if (closes) {
           const assigneeEmail = input.assigneeEmail;
-          const willBeAssigned =
+          const willHaveStaff =
             assigneeEmail !== undefined
               ? String(assigneeEmail || "").trim().length > 0
-              : Number(row.staff_id || 0) > 0 || Number(row.team_id || 0) > 0;
+              : Number(row.staff_id || 0) > 0;
+          const willHaveTeam =
+            input.teamId !== undefined
+              ? Boolean(String(input.teamId || "").trim() && String(input.teamId || "").trim() !== "0")
+              : Number(row.team_id || 0) > 0;
+          const willBeAssigned = willHaveStaff || willHaveTeam;
           if (!willBeAssigned) {
             throw new BadRequestException("Assign this ticket before resolving or closing it.");
           }
@@ -3763,6 +3827,42 @@ export class TicketsService {
       throw new BadRequestException(
         "Select an active agent from the staff directory.",
       );
+    if (input.teamId !== undefined) {
+      const rawTeamId = String(input.teamId ?? "").trim();
+      const clearingTeam = !rawTeamId || rawTeamId === "0";
+      if (clearingTeam) {
+        ticketUpdate.team_id = 0n;
+        if (row.team_id > 0n && !eventsToCreate.some((e) => e.event_id === THREAD_EVENT_RELEASED)) {
+          eventsToCreate.push({ event_id: THREAD_EVENT_RELEASED, team_id: 0n });
+        }
+      } else {
+        if (!/^\d+$/.test(rawTeamId)) {
+          throw new BadRequestException("Choose an active team.");
+        }
+        const team = await this.prisma.team.findUnique({
+          where: { team_id: BigInt(rawTeamId) },
+        });
+        if (!team || (Number(team.flags || 0) & 1) === 0) {
+          throw new BadRequestException("Choose an active team.");
+        }
+        ticketUpdate.team_id = team.team_id;
+        if (input.assigneeEmail === undefined && row.staff_id > 0n) {
+          ticketUpdate.staff_id = 0n;
+        }
+        if (team.team_id !== row.team_id) {
+          eventsToCreate.push({
+            event_id: THREAD_EVENT_ASSIGNED,
+            team_id: team.team_id,
+            data: JSON.stringify({
+              action: "assigned",
+              assignedTo: team.name,
+              assignedBy: actor ? (actor.staff ? [actor.staff.firstname, actor.staff.lastname].filter(Boolean).join(" ") || actor.staff.username : "Staff") : "SYSTEM",
+            }).slice(0, 1024),
+          });
+          assignedTeam = { teamId: team.team_id, name: team.name };
+        }
+      }
+    }
     const cdata: any = {};
     if (input.priority) {
       const priority = await this.prisma.ticketPriority.findFirst({
@@ -4093,6 +4193,15 @@ export class TicketsService {
     }
     if (assignedStaff && assignedStaff.staffId !== actorStaffId) {
       await this.notifications.notifyTicketAssigned(updatedView, assignedStaff);
+    }
+    if (assignedTeam) {
+      await this.notifications.notifyTicketAssignedToTeam(updatedView, {
+        teamId: assignedTeam.teamId,
+        teamName: assignedTeam.name,
+        excludeStaffIds,
+        actorName: actorStaffName,
+        dedupeKey: `team-assign:${row.ticket_id}:${stampKey}`,
+      });
     }
     if (priorityChanged) {
       await this.notifications.notifyTicketChange(updatedView, {
