@@ -439,8 +439,55 @@ export class DashboardService {
     deptId?: number;
   }): Promise<Workload> {
     const where: Record<string, any> = {};
+    const targetStaffId = filter?.staffId ? BigInt(filter.staffId) : null;
+
     if (filter?.staffId) {
-      where.staff_id = BigInt(filter.staffId);
+      // Match the agent's Open queue scope (staffTicketScope / ticketInScope):
+      // own tickets, team tickets, plus unassigned tickets in their departments
+      // unless assigned_only is enabled.
+      const [staff, deptAccess, teamMembers] = await Promise.all([
+        this.prisma.staff.findUnique({
+          where: { staff_id: filter.staffId },
+          select: { dept_id: true, assigned_only: true },
+        }),
+        this.prisma.staffDeptAccess.findMany({
+          where: { staff_id: filter.staffId },
+          select: { dept_id: true },
+        }),
+        this.prisma.teamMember.findMany({
+          where: { staff_id: BigInt(filter.staffId) },
+          select: { team_id: true },
+        }),
+      ]);
+
+      const deptIds = [
+        ...new Set(
+          [
+            Number(staff?.dept_id || 0),
+            ...deptAccess.map((access) => Number(access.dept_id)),
+          ].filter(Boolean),
+        ),
+      ];
+      const teamIds = [
+        ...new Set(
+          teamMembers.map((member) => Number(member.team_id)).filter(Boolean),
+        ),
+      ];
+      const assignedOnly = Boolean(Number(staff?.assigned_only));
+
+      const orConditions: Record<string, any>[] = [
+        { staff_id: BigInt(filter.staffId) },
+      ];
+      if (teamIds.length > 0) {
+        orConditions.push({ team_id: { in: teamIds.map((id) => BigInt(id)) } });
+      }
+      if (!assignedOnly && deptIds.length > 0) {
+        orConditions.push({
+          staff_id: 0n,
+          dept_id: { in: deptIds.map((id) => BigInt(id)) },
+        });
+      }
+      where.OR = orConditions;
     } else if (filter?.deptId) {
       where.dept_id = BigInt(filter.deptId);
     }
@@ -475,20 +522,24 @@ export class DashboardService {
 
     for (const t of tickets) {
       const state = statusMap.get(t.status_id.toString()) || "open";
+      const isDirectOrGlobal = !targetStaffId || t.staff_id === targetStaffId;
+
       if (state === "open") {
         open++;
-        if (t.isoverdue === 1) overdue++;
-        if (t.staff_id === 0n && t.team_id === 0n) {
-          if (!filter?.staffId) unassigned++;
-        } else {
-          assigned++;
+        if (isDirectOrGlobal) {
+          if (t.isoverdue === 1) overdue++;
+          if (t.staff_id === 0n && t.team_id === 0n) {
+            if (!filter?.staffId) unassigned++;
+          } else {
+            assigned++;
+          }
+          if (t.reopened !== null) reopened++;
         }
-        if (t.reopened !== null) reopened++;
-      } else if (state === "pending") {
+      } else if (state === "pending" && isDirectOrGlobal) {
         pending++;
         if (t.isoverdue === 1) overdue++;
         if (t.reopened !== null) reopened++;
-      } else if (state === "closed") {
+      } else if (state === "closed" && isDirectOrGlobal) {
         closed++;
       }
     }

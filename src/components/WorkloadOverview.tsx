@@ -22,7 +22,7 @@ export function WorkloadOverview({ workload, isAgent = false }: WorkloadOverview
         </Link>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <Link to={isAgent ? '/scp/tickets?queue=mine' : '/scp/tickets?queue=open'} className="group">
+        <Link to={isAgent ? '/scp/tickets?queue=open' : '/scp/tickets?queue=open'} className="group">
           <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-md">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-ink-600">
