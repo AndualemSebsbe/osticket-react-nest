@@ -1656,7 +1656,7 @@ export function StaffTicketPage() {
               onChange={(e) => setReferTargetId(e.target.value)}
               className={inputClass + " mt-1 block min-w-48"}
             >
-              <option value="">Selectâ€¦</option>
+              <option value="">Select…</option>
               {referTargetType === "staff"
                 ? agents.map((a) => (
                     <option key={a.id} value={String(a.id)}>
@@ -2069,7 +2069,7 @@ export function StaffTicketPage() {
               </div>
               <div>
                 <dt className="text-ink-400">Branch</dt>
-                <dd>{current.branchName || "â€”"}</dd>
+                <dd>{current.branchName || "—"}</dd>
               </div>
             </dl>
 
@@ -2136,7 +2136,7 @@ export function StaffTicketPage() {
               </select>
               {deptSaving ? (
                 <span className="mt-1 block text-xs text-ink-400">
-                  Saving departmentâ€¦
+                  Saving department…
                 </span>
               ) : null}
             </label>
@@ -2162,7 +2162,7 @@ export function StaffTicketPage() {
               </select>
               {statusSaving ? (
                 <span className="mt-1 block text-xs text-ink-400">
-                  Saving statusâ€¦
+                  Saving status…
                 </span>
               ) : null}
             </label>
@@ -2245,7 +2245,7 @@ export function StaffTicketPage() {
                 </select>
                 {slaSaving ? (
                   <span className="mt-1 block text-xs text-ink-400">
-                    Saving SLAâ€¦
+                    Saving SLA…
                   </span>
                 ) : null}
               </label>
@@ -2276,7 +2276,7 @@ export function StaffTicketPage() {
                 ) : null}
                 {dueSaving ? (
                   <span className="mt-1 block text-xs text-ink-400">
-                    Saving due dateâ€¦
+                    Saving due date…
                   </span>
                 ) : null}
                 {underlyingSlaDeadline ? (
@@ -2336,7 +2336,7 @@ export function StaffTicketPage() {
                 </select>
                 {prioritySaving ? (
                   <span className="mt-1 block text-xs text-ink-400">
-                    Saving priorityâ€¦
+                    Saving priority…
                   </span>
                 ) : null}
               </label>
