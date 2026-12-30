@@ -295,22 +295,22 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                     type="button"
                     variant="ghost"
                     onClick={() => void openItem(item)}
-                    className={`flex h-auto w-full items-start justify-start gap-3 rounded-none border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
+                    className={`flex h-auto w-full items-start justify-start gap-3 whitespace-normal rounded-none border-b border-line px-4 py-3 text-left transition last:border-b-0 hover:bg-paper ${
                       item.read ? 'bg-surface' : 'bg-brand-50/60'
                     }`}
                   >
                     <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-start justify-between gap-2">
-                        <span className={`text-sm leading-snug ${item.read ? 'font-medium text-ink-700' : 'font-semibold text-ink-800'}`}>
+                        <span className={`min-w-0 flex-1 break-words text-sm leading-snug ${item.read ? 'font-medium text-ink-700' : 'font-semibold text-ink-800'}`}>
                           {item.title}
                         </span>
-                        <span className="shrink-0 text-[11px] text-ink-500" title={formatDate(item.createdAt)}>
+                        <span className="shrink-0 whitespace-nowrap text-[11px] text-ink-500" title={formatDate(item.createdAt)}>
                           {relativeTime(item.createdAt)}
                         </span>
                       </span>
                       {item.body ? (
-                        <span className="mt-0.5 block text-xs leading-relaxed text-ink-600">{item.body}</span>
+                        <span className="mt-0.5 block break-words text-xs leading-relaxed text-ink-600">{item.body}</span>
                       ) : null}
                       {item.ticketNumber || badge ? (
                         <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -321,7 +321,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                           ) : null}
                           {badge ? (
                             <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${badgeToneClass[badge.tone]}`}
+                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${badgeToneClass[badge.tone]}`}
                             >
                               {badge.label}
                             </span>
