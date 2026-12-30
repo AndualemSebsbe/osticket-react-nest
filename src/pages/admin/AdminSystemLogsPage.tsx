@@ -2065,6 +2065,11 @@ export function AdminSystemLogsPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [appliedTypeFilter, setAppliedTypeFilter] = useState<"all" | "Error" | "Warning" | "Debug">("all");
+  const [appliedActivityFilter, setAppliedActivityFilter] = useState<ActivityFilter>("all");
+  const [appliedActorFilter, setAppliedActorFilter] = useState<ActorFilter>("all");
+  const [appliedStartDate, setAppliedStartDate] = useState("");
+  const [appliedEndDate, setAppliedEndDate] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
 
   const [sortColumn, setSortColumn] = useState<SortColumn>("date");
@@ -2127,11 +2132,11 @@ export function AdminSystemLogsPage() {
       setLoading(true);
       setError("");
       const res = await getApiSystemLogs({
-        type: typeFilter !== "all" ? typeFilter : undefined,
-        activity: activityFilter !== "all" ? activityFilter : undefined,
-        actor: actorFilter !== "all" ? actorFilter : undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        type: appliedTypeFilter !== "all" ? appliedTypeFilter : undefined,
+        activity: appliedActivityFilter !== "all" ? appliedActivityFilter : undefined,
+        actor: appliedActorFilter !== "all" ? appliedActorFilter : undefined,
+        startDate: appliedStartDate || undefined,
+        endDate: appliedEndDate || undefined,
         search: appliedSearch || undefined,
         sort: sortColumn,
         order: sortOrder,
@@ -2152,11 +2157,11 @@ export function AdminSystemLogsPage() {
     if (authData?.authorized) void fetchLogs();
   }, [
     authData?.authorized,
-    typeFilter,
-    activityFilter,
-    actorFilter,
-    startDate,
-    endDate,
+    appliedTypeFilter,
+    appliedActivityFilter,
+    appliedActorFilter,
+    appliedStartDate,
+    appliedEndDate,
     appliedSearch,
     sortColumn,
     sortOrder,
@@ -2166,8 +2171,25 @@ export function AdminSystemLogsPage() {
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
+    const nextSearch = searchQuery.trim();
+    const unchanged =
+      appliedTypeFilter === typeFilter &&
+      appliedActivityFilter === activityFilter &&
+      appliedActorFilter === actorFilter &&
+      appliedStartDate === startDate &&
+      appliedEndDate === endDate &&
+      appliedSearch === nextSearch &&
+      page === 1;
+    setAppliedTypeFilter(typeFilter);
+    setAppliedActivityFilter(activityFilter);
+    setAppliedActorFilter(actorFilter);
+    setAppliedStartDate(startDate);
+    setAppliedEndDate(endDate);
+    setAppliedSearch(nextSearch);
     setPage(1);
-    setAppliedSearch(searchQuery.trim());
+    if (unchanged && authData?.authorized) {
+      void fetchLogs();
+    }
   }
 
   function handleResetFilters() {
@@ -2177,6 +2199,11 @@ export function AdminSystemLogsPage() {
     setStartDate("");
     setEndDate("");
     setSearchQuery("");
+    setAppliedTypeFilter("all");
+    setAppliedActivityFilter("all");
+    setAppliedActorFilter("all");
+    setAppliedStartDate("");
+    setAppliedEndDate("");
     setAppliedSearch("");
     setPage(1);
   }
@@ -2450,6 +2477,7 @@ export function AdminSystemLogsPage() {
             type="button"
             onClick={() => {
               setTypeFilter("Error");
+              setAppliedTypeFilter("Error");
               setPage(1);
             }}
             className="mt-0.5 text-xs font-medium text-rose-700 hover:underline dark:text-rose-400"
@@ -2472,6 +2500,7 @@ export function AdminSystemLogsPage() {
             type="button"
             onClick={() => {
               setTypeFilter("Warning");
+              setAppliedTypeFilter("Warning");
               setPage(1);
             }}
             className="mt-0.5 text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
@@ -2494,6 +2523,7 @@ export function AdminSystemLogsPage() {
             type="button"
             onClick={() => {
               setTypeFilter("Debug");
+              setAppliedTypeFilter("Debug");
               setPage(1);
             }}
             className="mt-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
@@ -2513,7 +2543,6 @@ export function AdminSystemLogsPage() {
                 max={endDate || undefined}
                 onChange={(value) => {
                   setStartDate(value);
-                  setPage(1);
                 }}
                 placeholder="Start date"
                 className="min-h-0 w-40 rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 shadow-none sm:py-1.5"
@@ -2525,7 +2554,6 @@ export function AdminSystemLogsPage() {
                 min={startDate || undefined}
                 onChange={(value) => {
                   setEndDate(value);
-                  setPage(1);
                 }}
                 placeholder="End date"
                 className="min-h-0 w-40 rounded-xl border border-line bg-paper px-2.5 py-1.5 text-xs text-ink-800 shadow-none sm:py-1.5"
@@ -2544,7 +2572,6 @@ export function AdminSystemLogsPage() {
                 value={typeFilter}
                 onValueChange={(value) => {
                   setTypeFilter(value as "all" | "Error" | "Warning" | "Debug");
-                  setPage(1);
                 }}
               >
                 <SelectTrigger
@@ -2573,7 +2600,6 @@ export function AdminSystemLogsPage() {
                 value={activityFilter}
                 onValueChange={(value) => {
                   setActivityFilter(value as ActivityFilter);
-                  setPage(1);
                 }}
               >
                 <SelectTrigger
@@ -2603,7 +2629,6 @@ export function AdminSystemLogsPage() {
                 value={actorFilter}
                 onValueChange={(value) => {
                   setActorFilter(value as ActorFilter);
-                  setPage(1);
                 }}
               >
                 <SelectTrigger
@@ -2657,6 +2682,12 @@ export function AdminSystemLogsPage() {
             actorFilter !== "all" ||
             startDate ||
             endDate ||
+            searchQuery ||
+            appliedTypeFilter !== "all" ||
+            appliedActivityFilter !== "all" ||
+            appliedActorFilter !== "all" ||
+            appliedStartDate ||
+            appliedEndDate ||
             appliedSearch ? (
               <Button
                 variant="ghost"
