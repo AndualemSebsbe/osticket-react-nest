@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useDialogs } from "../context/DialogContext";
 import { useLogo } from "../hooks/useLogo";
 import { useDb } from "../hooks/useDb";
 
@@ -9,6 +10,7 @@ import { Button } from '../components/ui/button'
 
 export function LoginPage() {
   const { loginClient } = useAuth();
+  const { alert } = useDialogs();
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const clientLogoUrl = useLogo("client");
@@ -22,6 +24,15 @@ export function LoginPage() {
     setError("");
     const result = await loginClient(email, password);
     if (!result.user) {
+      if (result.banned) {
+        await alert({
+          variant: "error",
+          title: "Account Access Restricted",
+          description:
+            "Your email address has been banned from this platform. You are no longer permitted to access the client portal or submit support tickets. If you believe this restriction was applied in error, please contact the help desk administrator.",
+        });
+        return;
+      }
       setError(
         result.error || "Sign-in failed. Check your email and password.",
       );

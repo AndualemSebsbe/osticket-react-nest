@@ -1172,14 +1172,20 @@ export async function createTicket(input: {
   attachments?: File[]
   formValues?: Record<string, Record<string, string>>
 }) {
+  const db = load()
   const attachments = input.attachments ?? []
+  const maxFileSize = db.settings.maxFileSize || 8 * 1024 * 1024
   if (attachments.length > 5) throw new Error('You can attach up to 5 files.')
   for (const file of attachments) {
-    if (file.size > 8 * 1024 * 1024) throw new Error('Each attachment must be 8 MB or smaller.')
+    if (file.size > maxFileSize) {
+      const sizeLabel = maxFileSize >= 1024 * 1024
+        ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+        : `${Math.max(1, Math.round(maxFileSize / 1024))} KB`
+      throw new Error(`Each attachment must be ${sizeLabel} or smaller.`)
+    }
     const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
     if (!ticketAttachmentExtensions.has(extension)) throw new Error('Choose PDF, image, text, CSV, Office document, or ZIP files only.')
   }
-  const db = load()
   let user = db.users.find((u) => u.id === input.userId)
   const overrideName = String(input.name || '').trim()
   const overrideEmail = String(input.email || '').trim().toLowerCase()
@@ -1710,9 +1716,30 @@ export async function addReply(input: {
   const db = load()
   const ticket = db.tickets.find((t) => t.id === input.ticketId)
   if (!ticket) throw new Error('Ticket not found.')
+  const files = input.files ?? []
+  const maxFileSize = db.settings.maxFileSize || 8 * 1024 * 1024
+  if (files.length > 5 || files.some((file) => file.size > maxFileSize)) {
+    const sizeLabel = maxFileSize >= 1024 * 1024
+      ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+      : `${Math.max(1, Math.round(maxFileSize / 1024))} KB`
+    throw new Error(`You can attach up to five files of ${sizeLabel} each.`)
+  }
+  for (const file of files) {
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+    if (!ticketAttachmentExtensions.has(extension)) {
+      throw new Error('Choose PDF, image, text, CSV, Office document, or ZIP files only.')
+    }
+  }
   const kind: Message['kind'] = input.author.role === 'client' ? (ticket.userId === input.author.id ? 'client' : 'collaborator') : 'agent'
+  const prevUpdatedAt = ticket.updatedAt
+  const prevStatus = ticket.status
+  const prevStatusId = ticket.statusId
+  const prevStatusName = ticket.statusName
+  const addedMessageIds: string[] = []
+  const replyMessageId = id()
+  addedMessageIds.push(replyMessageId)
   db.messages.push({
-    id: id(),
+    id: replyMessageId,
     ticketId: ticket.id,
     authorId: input.author.id,
     authorName: input.author.name,
@@ -1728,8 +1755,10 @@ export async function addReply(input: {
     ticket.status = 'open'
     ticket.statusId = undefined
     ticket.statusName = undefined
+    const reopenMsgId = id()
+    addedMessageIds.push(reopenMsgId)
     db.messages.push({
-      id: id(),
+      id: reopenMsgId,
       ticketId: ticket.id,
       authorId: 'system',
       authorName: 'System',
@@ -1742,8 +1771,10 @@ export async function addReply(input: {
     ticket.status = 'closed'
     ticket.statusId = undefined
     ticket.statusName = undefined
+    const closeMsgId = id()
+    addedMessageIds.push(closeMsgId)
     db.messages.push({
-      id: id(),
+      id: closeMsgId,
       ticketId: ticket.id,
       authorId: 'system',
       authorName: 'System',
@@ -1762,7 +1793,23 @@ export async function addReply(input: {
   if (owner) {
     const pending = mirrorReply({ ticket, owner, author: input.author, body: input.body, initialMessage: db.messages.find((m) => m.ticketId === ticket.id && !m.internal)?.body ?? '', db, internal: input.internal, status: input.close ? 'closed' : input.pending ? 'pending' : undefined, recipients: input.recipients, fromEmail: input.fromEmail, collaboratorResponse: input.collaboratorResponse, files: input.files })
     if (/^\d+$/.test(ticket.id)) {
-      await pending
+      try {
+        await pending
+      } catch (error) {
+        const latestDb = load()
+        const addedSet = new Set(addedMessageIds)
+        latestDb.messages = latestDb.messages.filter((m) => !addedSet.has(m.id))
+        const latestTicket = latestDb.tickets.find((t) => t.id === ticket.id)
+        if (latestTicket) {
+          latestTicket.updatedAt = prevUpdatedAt
+          latestTicket.status = prevStatus
+          latestTicket.statusId = prevStatusId
+          latestTicket.statusName = prevStatusName
+        }
+        save(latestDb)
+        emit()
+        throw error
+      }
       await hydrateTicketDetailFromApi(ticket.id).catch((error: unknown) => console.warn('[helpdesk reply]', error instanceof Error ? error.message : error))
     } else {
       void pending.catch((error: unknown) => console.warn('[helpdesk reply]', error instanceof Error ? error.message : error))

@@ -154,9 +154,28 @@ export class AuthService {
     return { status: staff.isactive ? 'approved' : 'disabled', role, sessionVersion: Number(extra.authVersion || 0), user, active: Boolean(staff.isactive), passwordHash: staff.passwd, staffId: staff.staff_id };
   }
 
-  async validate(email: string): Promise<Account | null> { return await this.findStaff(email) || this.findClient(email); }
+  async isEmailBanned(email: string): Promise<boolean> {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return false;
+    const banConfig = await this.prisma.config.findUnique({
+      where: { namespace_key: { namespace: 'react_app_state', key: 'banlist' } },
+    });
+    if (!banConfig?.value) return false;
+    try {
+      const banlist = JSON.parse(banConfig.value);
+      return Array.isArray(banlist) && banlist.some((item: any) => String(item?.email || '').trim().toLowerCase() === normalized);
+    } catch {
+      return false;
+    }
+  }
+
+  async validate(email: string): Promise<Account | null> { return await this.findStaff(email) || this.validateClient(email); }
   async validateStaff(email: string) { const staff = await this.findStaff(email); return staff && ['agent', 'admin', 'superadmin'].includes(staff.role) ? staff : null; }
-  async validateClient(email: string) { const account = await this.findClient(email); return account?.role === 'client' ? account : null; }
+  async validateClient(email: string) {
+    if (await this.isEmailBanned(email)) return null;
+    const account = await this.findClient(email);
+    return account?.role === 'client' ? account : null;
+  }
   sessionAccount(account: Account | null, session: Session | null, role?: 'staff' | 'client') {
     if (!account || !session || account.status !== 'approved' || account.sessionVersion !== session.sessionVersion) return false;
     if (role === 'staff') {
@@ -176,6 +195,7 @@ export class AuthService {
     const account = await this.prisma.userAccount.findUnique({ where: { user_id: row.user_id } });
     if (!account || account.backend !== 'react') return { found: false as const };
     if (!verifyPassword(account.passwd, password)) return { found: true as const, authenticated: false as const };
+    if (await this.isEmailBanned(email)) return { found: true as const, authenticated: true as const, status: 'banned' as const };
     const profile = await this.findClient(email);
     if (!profile) return { found: false as const };
     return { found: true as const, authenticated: true as const, status: profile.status, role: profile.role, sessionVersion: profile.sessionVersion, user: profile.user };

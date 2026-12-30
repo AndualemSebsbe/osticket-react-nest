@@ -1970,6 +1970,7 @@ export function StaffTicketPage() {
                 id="staff-ticket-reply-attachments"
                 files={attachments}
                 onFilesChange={setAttachments}
+                maxFileSize={db.settings.maxFileSize}
                 error={attachmentError}
                 onError={setAttachmentError}
               />
