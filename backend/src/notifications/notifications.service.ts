@@ -1173,6 +1173,29 @@ export class NotificationsService {
     }
   }
 
+  async notifyOverlimit(
+    userId: bigint | number | string,
+    maxOpenTickets: number,
+    openCount: number,
+  ) {
+    try {
+      const userIdBig = biOrNull(userId);
+      if (!userIdBig) return;
+      await this.emit([
+        {
+          recipientType: 'client',
+          recipientId: userIdBig,
+          type: 'ticket_overlimit',
+          title: 'Maximum open tickets limit reached',
+          body: `You have reached the maximum allowed limit of ${maxOpenTickets} open ticket${maxOpenTickets === 1 ? '' : 's'} (currently ${openCount} open). Please wait until an existing ticket is resolved or closed before opening a new one.`,
+          link: '/tickets',
+        },
+      ]);
+    } catch (error) {
+      console.warn('[notifications] overlimit notification failed', error);
+    }
+  }
+
   async notifyAccountVerification(userId: bigint | number | string, status: 'approved' | 'rejected' | string) {
     try {
       const userIdBig = biOrNull(userId);

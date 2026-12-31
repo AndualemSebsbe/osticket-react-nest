@@ -81,6 +81,9 @@ export interface ApiPersistedTicket {
   lockedBy?: string;
   lockedByName?: string;
   lockExpires?: string;
+  lockMode?: number;
+  autolockMinutes?: number;
+  allowClientReopen?: boolean;
 }
 export interface ApiPersistedMessage {
   id: string;
@@ -150,7 +153,14 @@ function currentSessionHeaders(): Record<string, string> {
 export function apiHealth() { return request<ApiHealth>('/health') }
 export function listApiTickets(token?: string | null) { return request<{ tickets: Array<Record<string, any>> }>('/tickets', { headers: token ? { 'x-user-session': token } : currentSessionHeaders() }) }
 export interface ApiQueueDefinition { id: string; title: string; parentId: string; filter: string; root: string; sort: number; flags?: number; staffId?: string; builtin?: boolean; columns: Array<{ id: string; heading: string; field: string; width: string; sort: number }>; sorting: Array<{ id: string; name: string; field: string; sort: number; direction?: 'asc' | 'desc' }> }
-export function listApiQueues() { return request<{ queues: ApiQueueDefinition[]; customQueues: import('../types').TicketQueue[] }>('/tickets/queues', { headers: currentSessionHeaders() }) }
+export function listApiQueues() { return request<{ queues: ApiQueueDefinition[]; customQueues: import('../types').TicketQueue[]; queueBucketCounts?: boolean }>('/tickets/queues', { headers: currentSessionHeaders() }) }
+export function getApiQueueCounts(queueIds: string[], deptId?: string) {
+  return request<{ enabled: boolean; counts: Record<string, number> }>('/tickets/queue-counts', {
+    method: 'POST',
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ queueIds, deptId }),
+  })
+}
 
 export type ApiSearchFieldType =
   | "text"
@@ -484,6 +494,9 @@ export interface ApiDepartment {
   primaryMembers: ApiDepartmentMember[];
   extendedMembers: ApiDepartmentMember[];
   isDefault?: boolean;
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
   path?: string;
   active?: boolean;
 }
@@ -854,6 +867,10 @@ export interface ApiHelpTopic {
   notes: string;
   hint: string;
   sort: number;
+  ticketCount?: number;
+  isDefault?: boolean;
+  inUse?: boolean;
+  canDelete?: boolean;
   forms: ApiHelpTopicFormLink[];
   created?: string;
   updated?: string;
@@ -894,6 +911,7 @@ export function listApiPublicHelpTopics() {
     topics: ApiPublicHelpTopic[]
     departments: Array<{ id: string; name: string }>
     ticketDetailsForm?: ApiHelpTopicFormLink
+    defaultTopicId?: string
   }>('/help-topics')
 }
 export interface ApiBranch {
@@ -1009,7 +1027,7 @@ export function massActionApiHelpTopics(
 }
 export interface ApiStaffTicketOptions {
   statuses: TicketStatusOption[];
-  topics: Array<{ id: string; name: string }>;
+  topics: Array<{ id: string; name: string; deptId: string }>;
   priorities: Ticket["priority"][];
   slas: Array<{ id: string; name: string; graceHours: number; scheduleId: string }>;
   teams?: Array<{ id: string; name: string; leadId?: string }>;
@@ -1055,6 +1073,15 @@ export function banApiTicketEmail(number: string) {
   return request<{ banned: boolean; email: string; reason: string }>(
     "/tickets/" + encodeURIComponent(number) + "/ban-email",
     { method: "POST", headers: currentSessionHeaders() },
+  );
+}
+export function reopenApiClientTicket(number: string) {
+  return request<{ ticket: ApiPersistedTicket }>(
+    "/users/tickets/" + encodeURIComponent(number) + "/reopen",
+    {
+      method: "POST",
+      headers: currentSessionHeaders(),
+    },
   );
 }
 export function updateApiTicketBranch(number: string, branchId: string) {
@@ -1489,6 +1516,283 @@ export function purgeApiExpiredSessions() {
     { method: "POST", headers: currentSessionHeaders() },
   );
 }
+export interface ApiTicketSettingsValues {
+  ticketNumberFormat: string;
+  ticketSequenceId: string;
+  queueBucketCounts: boolean;
+  defaultTicketStatusId: string;
+  defaultPriorityId: string;
+  defaultSlaId: string;
+  defaultHelpTopic: string;
+  ticketLock: number;
+  defaultTicketQueue: string;
+  maxOpenTickets: number;
+  autoClaimTickets: boolean;
+  allowClientReopen: boolean;
+  ticketAutoresponder: boolean;
+  ticketNoticeActive: boolean;
+  messageAutoresponder: boolean;
+  messageAutoresponderCollabs: boolean;
+  overlimitNoticeActive: boolean;
+  ticketAlertActive: boolean;
+  ticketAlertAdmin: boolean;
+  ticketAlertDeptManager: boolean;
+  ticketAlertDeptMembers: boolean;
+  ticketAlertAcctManager: boolean;
+  messageAlertActive: boolean;
+  messageAlertLaststaff: boolean;
+  messageAlertAssigned: boolean;
+  messageAlertDeptManager: boolean;
+  messageAlertAcctManager: boolean;
+  noteAlertActive: boolean;
+  noteAlertLaststaff: boolean;
+  noteAlertAssigned: boolean;
+  noteAlertDeptManager: boolean;
+  assignedAlertActive: boolean;
+  assignedAlertStaff: boolean;
+  assignedAlertTeamLead: boolean;
+  assignedAlertTeamMembers: boolean;
+  transferAlertActive: boolean;
+  transferAlertAssigned: boolean;
+  transferAlertDeptManager: boolean;
+  transferAlertDeptMembers: boolean;
+  overdueAlertActive: boolean;
+  overdueAlertAssigned: boolean;
+  overdueAlertDeptManager: boolean;
+  overdueAlertDeptMembers: boolean;
+  sendSqlErrors: boolean;
+  sendLoginErrors: boolean;
+}
+export interface ApiTicketSequence {
+  id: string;
+  name: string;
+  next: string;
+  increment: number;
+  padding: string;
+  flags: number;
+  usageCount: number;
+  updated: string;
+}
+export interface ApiTicketAttachmentField {
+  id: string;
+  formId: string;
+  label: string;
+  maxFileSize: number;
+  maxUploads: number;
+  extensions: string;
+  mimeTypes: string;
+  attachmentsEnabled: boolean;
+}
+export interface ApiTicketSettingsResponse {
+  values: ApiTicketSettingsValues;
+  previewExample: string;
+  autolockMinutes: number;
+  adminEmail: string;
+  departments: Array<{ id: string; name: string; isPublic: boolean; active: boolean }>;
+  statuses: Array<{ id: string; name: string; state: string; mode: number; enabled: boolean; isDefault: boolean }>;
+  priorities: Array<{ id: string; key: string; name: string; color: string; urgency: number; isPublic: boolean }>;
+  slas: Array<{ id: string; name: string; graceHours: number; active: boolean; scheduleId: string }>;
+  helpTopics: Array<{ id: string; name: string; isPublic: boolean; active: boolean; sequenceId: string }>;
+  sequences: ApiTicketSequence[];
+  queues: Array<{ id: string; parentId: string; title: string; fullName: string; root: string; flags: number }>;
+  attachmentField: ApiTicketAttachmentField | null;
+  stats: {
+    departments: number;
+    statuses: number;
+    priorities: number;
+    slas: number;
+    helpTopics: number;
+    queues: number;
+    locks: { total: number; active: number; expired: number };
+    logs: { total: number; latestAt: string | null };
+  };
+  options: {
+    lockModes: Array<{ value: number; label: string }>;
+    attachmentFileSizes: Array<{ value: number; label: string }>;
+  };
+}
+export function getApiTicketSettings() {
+  return request<ApiTicketSettingsResponse>("/admin/ticket-settings", {
+    headers: currentSessionHeaders(),
+  });
+}
+export function saveApiTicketSettings(values: ApiTicketSettingsValues) {
+  return request<ApiTicketSettingsResponse>("/admin/ticket-settings", {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(values),
+  });
+}
+export function previewApiTicketNumber(format: string, sequenceId: string) {
+  const qs = new URLSearchParams({ format, sequenceId });
+  return request<{ example: string }>(`/admin/ticket-settings/preview-number?${qs.toString()}`, {
+    headers: currentSessionHeaders(),
+  });
+}
+export function createApiTicketSequence(input: { name: string; next: number; increment: number; padding: string }) {
+  return request<{ sequence: ApiTicketSequence }>("/admin/ticket-settings/sequences", {
+    method: "POST",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function updateApiTicketSequence(id: string, input: { name: string; next: number; increment: number; padding: string }) {
+  return request<{ sequence: ApiTicketSequence }>(`/admin/ticket-settings/sequences/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function deleteApiTicketSequence(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/admin/ticket-settings/sequences/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: currentSessionHeaders(),
+  });
+}
+export function saveApiTicketAttachmentSettings(input: {
+  attachmentsEnabled: boolean;
+  maxFileSize: number;
+  maxUploads: number;
+  extensions: string;
+  mimeTypes: string;
+}) {
+  return request<{ attachmentField: ApiTicketAttachmentField }>("/admin/ticket-settings/attachments", {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function getApiTicketAttachmentSettingsPublic() {
+  return request<{
+    attachmentsEnabled: boolean;
+    maxFileSize: number;
+    maxUploads: number;
+    extensions: string;
+    mimeTypes: string;
+  }>("/tickets/attachment-settings");
+}
+export function purgeApiTicketExpiredLocks() {
+  return request<{ deleted: number }>("/admin/ticket-settings/purge-expired-locks", {
+    method: "POST",
+    headers: currentSessionHeaders(),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Admin custom ticket queues (ost_queue / ost_queue_column / ost_queue_sort /
+// ost_queue_config)
+// ---------------------------------------------------------------------------
+
+export interface ApiQueueCriterion {
+  field: string;
+  operator: string;
+  value: string;
+}
+
+export interface ApiQueueColumn {
+  field: string;
+  heading: string;
+  width?: string;
+}
+
+export interface ApiQueueSortConfig {
+  field: string;
+  direction: "asc" | "desc";
+}
+
+export interface ApiCustomQueue {
+  id: string;
+  title: string;
+  parentId: string;
+  sort: number;
+  enabled: boolean;
+  flags: number;
+  root: string;
+  notes: string;
+  criteria: ApiQueueCriterion[];
+  columns: ApiQueueColumn[];
+  sortConfig: ApiQueueSortConfig | null;
+  pageSize: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface ApiQueueOptionEntity {
+  id: string;
+  name: string;
+  state?: string;
+  key?: string;
+  color?: string;
+}
+
+export interface ApiQueueOptions {
+  statuses: ApiQueueOptionEntity[];
+  priorities: ApiQueueOptionEntity[];
+  departments: ApiQueueOptionEntity[];
+  topics: ApiQueueOptionEntity[];
+  staff: ApiQueueOptionEntity[];
+  teams: ApiQueueOptionEntity[];
+  sources: Array<{ value: string; label: string }>;
+  columns: Array<{ field: string; label: string; width: number }>;
+  sortFields: Array<{ field: string; label: string }>;
+  criterionFields: Array<{ value: string; label: string; type: string; entity: string }>;
+}
+
+export interface ApiCustomQueueInput {
+  title?: string;
+  parentId?: string;
+  sortOrder?: number;
+  enabled?: boolean;
+  notes?: string;
+  criteria?: ApiQueueCriterion[];
+  columns?: ApiQueueColumn[];
+  sort?: ApiQueueSortConfig | null;
+  pageSize?: number;
+}
+
+export function getApiAdminQueueOptions() {
+  return request<ApiQueueOptions>("/admin/queues/options", {
+    headers: currentSessionHeaders(),
+  });
+}
+
+export function listApiAdminQueues() {
+  return request<{ queues: ApiCustomQueue[]; total: number }>("/admin/queues", {
+    headers: currentSessionHeaders(),
+  });
+}
+
+export function createApiAdminQueue(input: ApiCustomQueueInput) {
+  return request<{ queue: ApiCustomQueue }>("/admin/queues", {
+    method: "POST",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateApiAdminQueue(id: string, input: ApiCustomQueueInput) {
+  return request<{ queue: ApiCustomQueue }>(`/admin/queues/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteApiAdminQueue(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/admin/queues/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: currentSessionHeaders(),
+  });
+}
+
+export function massActionApiAdminQueues(action: "enable" | "disable" | "delete", ids: string[]) {
+  return request<{ updated?: number; deleted?: number }>("/admin/queues/mass-action", {
+    method: "POST",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify({ action, ids }),
+  });
+}
+
 export function getMailLog() {
   return request<{ messages: Array<Record<string, unknown>> }>(
     "/admin/mail-log",
@@ -1628,6 +1932,9 @@ export interface ApiStaffAccount extends ApiClientUser {
   deptName?: string;
   departmentAccess?: string[];
   roleName?: string;
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
 }
 export function listApiStaff(token: string) {
   return request<{
@@ -2122,6 +2429,9 @@ export interface ApiAgent {
   lastlogin: string | null;
   deptAccess: ApiDeptAccess[];
   teams: ApiTeamMembership[];
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
   // Compat
   role: StaffRole;
   active: boolean;
@@ -2184,6 +2494,13 @@ export function updateApiAgent(
 
 export function deleteApiAgent(id: string, token: string) {
   return request<{ deleted: boolean }>("/admin/agents/" + id, {
+    method: "DELETE",
+    headers: { "x-user-session": token },
+  });
+}
+
+export function deleteApiStaff(id: string, token: string) {
+  return request<{ deleted: boolean }>("/admin/staff/" + id, {
     method: "DELETE",
     headers: { "x-user-session": token },
   });
@@ -2357,6 +2674,7 @@ export interface ApiTeam {
   helpTopicNames: string[];
   filterActionCount: number;
   usageCount: number;
+  canDelete?: boolean;
   created: string;
   updated: string;
 }

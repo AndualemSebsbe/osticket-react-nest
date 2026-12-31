@@ -415,6 +415,10 @@ export class TicketsService {
         };
       })
       .filter((r) => r.targetType && r.targetId && r.targetName);
+    const [lockConfig, allowClientReopen] = await Promise.all([
+      this.getLockConfig(),
+      this.security.getCoreBool("allow_client_reopen", true),
+    ]);
     return {
       id: String(row.ticket_id),
       number: row.number || String(row.ticket_id),
@@ -463,6 +467,9 @@ export class TicketsService {
       lockedBy: lockInfo?.staff_id ? String(lockInfo.staff_id) : undefined,
       lockedByName: lockInfo?.staff_name || undefined,
       lockExpires: lockInfo?.expire,
+      lockMode: lockConfig.lockMode,
+      autolockMinutes: lockConfig.autolockMinutes,
+      allowClientReopen,
       dueAt: dueAt ? dueAt.toISOString() : undefined,
       duedate: row.duedate ? row.duedate.toISOString() : undefined,
       estDueAt: estDueAt ? estDueAt.toISOString() : undefined,
@@ -736,7 +743,7 @@ export class TicketsService {
   }
 
   async queueDefinitions() {
-    const [queues, columns, sorts, links, sortLinks, saved] = await Promise.all(
+    const [queues, columns, sorts, links, sortLinks, saved, bucketCountCfg] = await Promise.all(
       [
         this.prisma.queue.findMany({
           orderBy: [{ sort: "asc" }, { title: "asc" }],
@@ -756,8 +763,14 @@ export class TicketsService {
         this.prisma.config.findMany({
           where: { namespace: "react_app_state", key: "queues" },
         }),
+        this.prisma.config.findUnique({
+          where: { namespace_key: { namespace: "core", key: "queue_bucket_counts" } },
+        }),
       ],
     );
+    const queueBucketCounts = bucketCountCfg
+      ? !["0", "false", "off", "no"].includes(String(bucketCountCfg.value ?? "").trim().toLowerCase())
+      : true;
     let custom: any[] = [];
     try {
       custom = JSON.parse(saved[0]?.value || "[]");
@@ -835,6 +848,7 @@ export class TicketsService {
         })),
       ],
       customQueues: Array.isArray(custom) ? custom : [],
+      queueBucketCounts,
     };
   }
 
@@ -1140,6 +1154,51 @@ export class TicketsService {
     }
   }
 
+  private async ensureResolvedStatus() {
+    const existing = await this.prisma.ticketStatus.findFirst({
+      where: {
+        OR: [
+          { name: { equals: "Resolved", mode: "insensitive" } },
+          { state: { equals: "closed", mode: "insensitive" } },
+        ],
+      },
+      orderBy: [{ sort: "asc" }, { id: "asc" }],
+    });
+    if (existing) return existing;
+    const last = await this.prisma.ticketStatus.findFirst({
+      orderBy: [{ sort: "desc" }, { id: "desc" }],
+      select: { sort: true },
+    });
+    const now = new Date();
+    try {
+      return await this.prisma.ticketStatus.create({
+        data: {
+          name: "Resolved",
+          state: "closed",
+          mode: 3,
+          flags: 0,
+          sort: BigInt(Number(last?.sort || 0) + 1),
+          properties: JSON.stringify({
+            reopenable: true,
+            description: "Resolved tickets.",
+          }),
+          created: now,
+          updated: now,
+        },
+      });
+    } catch {
+      return this.prisma.ticketStatus.findFirst({
+        where: {
+          OR: [
+            { name: { equals: "Resolved", mode: "insensitive" } },
+            { state: { equals: "closed", mode: "insensitive" } },
+          ],
+        },
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      });
+    }
+  }
+
   private async resolveStatus(statusId: unknown, statusValue: unknown) {
     const rawId =
       statusId !== undefined && statusId !== null ? String(statusId) : "";
@@ -1167,6 +1226,13 @@ export class TicketsService {
     if (value.toLowerCase() === "pending") {
       const pending = await this.ensurePendingStatus();
       if (pending) return pending;
+    }
+    if (
+      value.toLowerCase() === "resolved" ||
+      value.toLowerCase() === "resolve"
+    ) {
+      const resolved = await this.ensureResolvedStatus();
+      if (resolved) return resolved;
     }
     const byState = await this.prisma.ticketStatus.findFirst({
       where: { state: { equals: value, mode: "insensitive" } },
@@ -2174,6 +2240,81 @@ export class TicketsService {
     return { ticket: refreshedView };
   }
 
+  private async getLockConfig() {
+    const [autolockMinutes, rawMode] = await Promise.all([
+      this.security.getCoreInt("autolock_minutes", 3, true),
+      this.security.getCoreInt("ticket_lock", 2, true),
+    ]);
+    const lockMode = autolockMinutes <= 0
+      ? 0
+      : rawMode === 0 || rawMode === 1 || rawMode === 2
+        ? rawMode
+        : 2;
+    return { autolockMinutes: Math.max(0, autolockMinutes), lockMode };
+  }
+
+  async reopenByClient(
+    number: string,
+    client: { id?: string; email: string; name?: string },
+  ) {
+    const { row, view } = await this.get(number);
+    if (view.requesterEmail.toLowerCase() !== client.email.toLowerCase()) {
+      throw new ForbiddenException("Only the ticket requester can reopen this ticket.");
+    }
+    const allowClientReopen = await this.security.getCoreBool(
+      "allow_client_reopen",
+      true,
+    );
+    if (!allowClientReopen) {
+      throw new ForbiddenException("Clients are not allowed to reopen closed tickets.");
+    }
+    if (view.status !== "closed") {
+      return { ticket: view };
+    }
+    const open =
+      (await this.prisma.ticketStatus.findFirst({
+        where: { name: { equals: "Reopened", mode: "insensitive" } },
+      })) ||
+      (await this.prisma.ticketStatus.findFirst({
+        where: { state: { equals: "open", mode: "insensitive" } },
+        orderBy: [{ sort: "asc" }, { id: "asc" }],
+      }));
+    if (!open) {
+      throw new BadRequestException("No open ticket status is configured.");
+    }
+    const timestamp = new Date();
+    const thread = await this.threadFor(row.ticket_id);
+    const refreshed = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.ticket.update({
+        where: { ticket_id: row.ticket_id },
+        data: {
+          status_id: open.id,
+          reopened: timestamp,
+          closed: null,
+          isanswered: 0,
+          updated: timestamp,
+        },
+      });
+      await tx.threadEvent.create({
+        data: {
+          thread_id: thread.id,
+          thread_type: "T",
+          event_id: 3n, // reopened
+          staff_id: row.staff_id || 0n,
+          team_id: row.team_id || 0n,
+          dept_id: row.dept_id || 0n,
+          topic_id: row.topic_id || 0n,
+          username: client.name || view.requesterName || client.email,
+          uid: client.id && /^\d+$/.test(client.id) ? BigInt(client.id) : row.user_id || 0n,
+          uid_type: "U",
+          timestamp,
+        },
+      });
+      return updated;
+    });
+    return { ticket: await this.view(refreshed) };
+  }
+
   async acquireLock(number: string, staffId: number) {
     await this.assertStaffTicketAccess(number, staffId);
     const { row } = await this.get(number);
@@ -2181,6 +2322,16 @@ export class TicketsService {
       where: { staff_id: staffId },
     });
     if (!staff) throw new ForbiddenException("Active staff account required.");
+    const { autolockMinutes, lockMode } = await this.getLockConfig();
+    if (autolockMinutes <= 0 || lockMode === 0) {
+      return {
+        acquired: false,
+        disabled: true,
+        lockMode: 0,
+        autolockMinutes: 0,
+        ticket: await this.view(row),
+      };
+    }
     const now = new Date();
     const existing = row.lock_id
       ? await this.prisma.lock.findUnique({
@@ -2204,10 +2355,6 @@ export class TicketsService {
           ".",
       );
     }
-    const autolockMinutes = await this.security.getCoreInt("autolock_minutes", 3, true);
-    if (autolockMinutes <= 0) {
-      return { acquired: false, disabled: true, ticket: await this.view(row) };
-    }
     const expire = new Date(now.getTime() + autolockMinutes * 60 * 1000);
     const code = randomBytes(8).toString("hex");
     const lock = await this.prisma.$transaction(async (tx) => {
@@ -2229,6 +2376,9 @@ export class TicketsService {
       where: { ticket_id: row.ticket_id },
     });
     return {
+      acquired: true,
+      lockMode,
+      autolockMinutes,
       ticket: await this.view(refreshed),
       lock: { id: String(lock.lock_id), code, expiresAt: expire.toISOString() },
     };
@@ -2391,6 +2541,53 @@ export class TicketsService {
     if (await this.isEmailBanned(email))
       throw new ForbiddenException("This email address is on the ban list.");
     const userId = await this.ensureUser(name, email);
+    if (!isStaff && !opts.staffCreated) {
+      const maxOpenTickets = await this.security.getCoreInt(
+        "max_open_tickets",
+        0,
+        true,
+      );
+      if (maxOpenTickets > 0) {
+        const statuses = await this.prisma.ticketStatus.findMany({
+          select: { id: true, state: true },
+        });
+        const openStatusIds = statuses
+          .filter((s) => {
+            const st = String(s.state || "open").trim().toLowerCase();
+            return st !== "closed" && st !== "deleted" && st !== "archived";
+          })
+          .map((s) => s.id);
+        const openCount = openStatusIds.length
+          ? await this.prisma.ticket.count({
+              where: {
+                user_id: BigInt(userId),
+                status_id: { in: openStatusIds },
+              },
+            })
+          : 0;
+        if (openCount >= maxOpenTickets) {
+          const overlimitNoticeActive = await this.security.getCoreBool(
+            "overlimit_notice_active",
+            true,
+          );
+          if (overlimitNoticeActive) {
+            await this.notifications.notifyOverlimit(
+              userId,
+              maxOpenTickets,
+              openCount,
+            );
+            void this.mail.sendNotice(
+              email,
+              "Maximum Open Tickets Limit Reached",
+              `Hello ${name || "User"},\n\nYou have reached the maximum allowed number of open support tickets (${maxOpenTickets}). You currently have ${openCount} open ticket${openCount === 1 ? "" : "s"}.\n\nPlease wait until an existing ticket is resolved or closed before opening a new one, or reply to an existing ticket thread.\n\nThank you.`,
+            ).catch(() => {});
+          }
+          throw new BadRequestException(
+            `You have reached the maximum limit of ${maxOpenTickets} open ticket${maxOpenTickets === 1 ? "" : "s"} (currently ${openCount} open). Please wait for an existing ticket to be resolved or closed before opening a new one.`,
+          );
+        }
+      }
+    }
     const address = await this.prisma.userEmail.findUnique({
       where: { address: email },
     });
@@ -2413,7 +2610,7 @@ export class TicketsService {
         : String(data.topicId).trim();
     if (rawTopicId && !/^\d+$/.test(rawTopicId))
       throw new BadRequestException("Choose a valid help topic.");
-    const helpTopic = rawTopicId
+    let helpTopic = rawTopicId
       ? await this.prisma.helpTopic.findUnique({
           where: { topic_id: BigInt(rawTopicId) },
         })
@@ -2426,6 +2623,17 @@ export class TicketsService {
         : null;
     if ((rawTopicId || data.topic) && !helpTopic)
       throw new BadRequestException("Choose a valid help topic.");
+    if (!helpTopic) {
+      const defaultTopicCfg = await this.prisma.config.findUnique({
+        where: { namespace_key: { namespace: "core", key: "default_help_topic" } },
+      });
+      const defaultTopicVal = String(defaultTopicCfg?.value ?? "").trim();
+      if (defaultTopicVal && defaultTopicVal !== "0" && /^\d+$/.test(defaultTopicVal)) {
+        helpTopic = await this.prisma.helpTopic.findUnique({
+          where: { topic_id: BigInt(defaultTopicVal) },
+        });
+      }
+    }
     const topicStatus =
       helpTopic && Number(helpTopic.status_id) > 0
         ? await this.prisma.ticketStatus.findUnique({
@@ -2770,6 +2978,7 @@ export class TicketsService {
           topic_id: effectiveTopic?.topic_id || 0n,
           staff_id: staffId,
           team_id: teamId,
+          created_by: opts.staffId ? BigInt(opts.staffId) : 0n,
           sla_id: slaId,
           duedate: explicitDue,
           est_duedate: estimatedDue,
@@ -3153,6 +3362,80 @@ export class TicketsService {
     return userId;
   }
 
+  async getTicketAttachmentSettings() {
+    const fallbackMaxSize = await this.security.getCoreInt("max_file_size", 2097152);
+    const cfgFallbackRow = await this.prisma.config
+      .findUnique({ where: { namespace_key: { namespace: "core", key: "ticket_attachment_settings" } } })
+      .catch(() => null);
+    let cfgFallback: Record<string, any> = {};
+    if (cfgFallbackRow?.value) {
+      try {
+        const parsed = JSON.parse(cfgFallbackRow.value);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) cfgFallback = parsed;
+      } catch {
+        cfgFallback = {};
+      }
+    }
+
+    const ticketForm = await this.prisma.form
+      .findFirst({
+        where: {
+          OR: [
+            { type: "T" },
+            { title: { equals: "Ticket Details", mode: "insensitive" } },
+          ],
+        },
+        orderBy: { id: "asc" },
+        select: { id: true },
+      })
+      .catch(() => null);
+    const msgField = ticketForm
+      ? await this.prisma.formField
+          .findFirst({
+            where: {
+              form_id: ticketForm.id,
+              OR: [
+                { name: { in: ["message", "issue_details", "details"] } },
+                { type: "thread" },
+              ],
+            },
+            orderBy: { sort: "asc" },
+            select: { configuration: true },
+          })
+          .catch(() => null)
+      : null;
+
+    let cfg: Record<string, any> = { ...cfgFallback };
+    if (msgField?.configuration) {
+      try {
+        const parsed = JSON.parse(msgField.configuration);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          cfg = { ...cfgFallback, ...parsed };
+        }
+      } catch {
+        cfg = { ...cfgFallback };
+      }
+    }
+    const rawEnabled = cfg.attachments ?? cfg.enable_attachments;
+    const attachmentsEnabled =
+      rawEnabled === undefined || rawEnabled === null || rawEnabled === ""
+        ? true
+        : ["1", "on", "true", "yes", "enabled"].includes(String(rawEnabled).trim().toLowerCase());
+    const parsedSize = Number(cfg.size ?? cfg.max_file_size);
+    const maxFileSize = Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : fallbackMaxSize;
+    const parsedMax = Number(cfg.max ?? cfg.max_uploads);
+    const maxUploads = Number.isInteger(parsedMax) && parsedMax >= 1 && parsedMax <= 20 ? parsedMax : 5;
+    const extensions = String(cfg.ext ?? cfg.extensions ?? "").trim();
+    const mimeTypes = String(cfg.mime ?? cfg.mime_types ?? "").trim();
+    return {
+      attachmentsEnabled,
+      maxFileSize,
+      maxUploads,
+      extensions,
+      mimeTypes,
+    };
+  }
+
   private async saveAttachments(
     tx: any,
     entryId: bigint,
@@ -3164,42 +3447,81 @@ export class TicketsService {
     }>,
     timestamp: Date,
   ) {
-    const maxFileSize = await this.security.getCoreInt("max_file_size", 1048576);
-    if (
-      uploads.length > 5 ||
-      uploads.some((file) => file.size > maxFileSize)
-    ) {
-      const sizeLabel = maxFileSize >= 1024 * 1024
-        ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
-        : `${Math.round(maxFileSize / 1024)} KB`;
+    if (!uploads.length) return;
+    const settings = await this.getTicketAttachmentSettings();
+    if (!settings.attachmentsEnabled) {
+      throw new BadRequestException("File attachments on tickets are currently disabled.");
+    }
+    const { maxFileSize, maxUploads } = settings;
+    const sizeLabel = maxFileSize >= 1024 * 1024
+      ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+      : `${Math.round(maxFileSize / 1024)} KB`;
+    if (uploads.length > maxUploads) {
       throw new BadRequestException(
-        `You can attach up to five files of ${sizeLabel} each.`,
+        `You can attach up to ${maxUploads} file${maxUploads === 1 ? "" : "s"} of ${sizeLabel} each.`,
       );
     }
+    if (uploads.some((file) => file.size > maxFileSize)) {
+      throw new BadRequestException(
+        `Each attachment must be ${sizeLabel} or smaller.`,
+      );
+    }
+    const defaultExts = [
+      "pdf",
+      "png",
+      "jpg",
+      "jpeg",
+      "gif",
+      "webp",
+      "txt",
+      "csv",
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "zip",
+    ];
+    const configuredExts = settings.extensions
+      ? settings.extensions
+          .split(/[\s,;]+/)
+          .map((e) => e.trim().toLowerCase().replace(/^\./, ""))
+          .filter(Boolean)
+      : [];
+    const allowedExts = configuredExts.length ? configuredExts : defaultExts;
+    const allowedMimes = settings.mimeTypes
+      ? settings.mimeTypes
+          .split(/[\s,;]+/)
+          .map((m) => m.trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    const mimeAllowed = (mime: string) => {
+      if (!allowedMimes.length) return true;
+      const lower = String(mime || "").trim().toLowerCase();
+      return allowedMimes.some((pattern) => {
+        if (pattern === lower) return true;
+        if (pattern.endsWith("/*")) {
+          return lower.startsWith(pattern.slice(0, -1));
+        }
+        return false;
+      });
+    };
+
     let total = 0;
     for (const upload of uploads) {
       const filename = String(upload.originalname || "attachment")
         .replace(/[\\/\x00-\x1f\x7f]/g, "_")
         .slice(0, 255);
       const ext = filename.split(".").pop()?.toLowerCase() || "";
-      if (
-        ![
-          "pdf",
-          "png",
-          "jpg",
-          "jpeg",
-          "gif",
-          "webp",
-          "txt",
-          "csv",
-          "doc",
-          "docx",
-          "xls",
-          "xlsx",
-          "zip",
-        ].includes(ext)
-      )
-        throw new BadRequestException("Unsupported attachment type.");
+      if (!allowedExts.includes(ext)) {
+        throw new BadRequestException(
+          `Unsupported attachment type ".${ext || "unknown"}". Allowed: ${allowedExts.join(", ")}.`,
+        );
+      }
+      if (!mimeAllowed(upload.mimetype)) {
+        throw new BadRequestException(
+          `Unsupported file MIME type "${upload.mimetype || "unknown"}".`,
+        );
+      }
       total += upload.size;
       const file = await tx.file.create({
         data: {
@@ -3229,7 +3551,7 @@ export class TicketsService {
         },
       });
     }
-    if (total > Math.max(15 * 1024 * 1024, maxFileSize * 5))
+    if (total > Math.max(15 * 1024 * 1024, maxFileSize * maxUploads))
       throw new BadRequestException("Combined attachments are too large.");
   }
 
@@ -3406,22 +3728,45 @@ export class TicketsService {
     const update: any = { updated: timestamp };
     if (staff && !internal) update.isanswered = 1;
     if (!staff) update.isanswered = 0;
+    let autoClaimed = false;
+    if (
+      staff &&
+      !internal &&
+      staffRow &&
+      Number(row.staff_id || 0) <= 0 &&
+      Number(row.team_id || 0) <= 0
+    ) {
+      const autoClaimEnabled = await this.security.getCoreBool(
+        "auto_claim_tickets",
+        true,
+      );
+      if (autoClaimEnabled) {
+        update.staff_id = BigInt(staffRow.staff_id);
+        autoClaimed = true;
+      }
+    }
     let transitionEventId: bigint | null = null;
     let statusTransition: { from: string; to: string } | null = null;
     if (!staff && view.status === "closed") {
-      const open = await this.prisma.ticketStatus.findFirst({
-        where: { state: { equals: "open", mode: "insensitive" } },
-        orderBy: [{ sort: "asc" }, { id: "asc" }],
-      });
-      if (open) {
-        update.status_id = open.id;
-        update.reopened = timestamp;
-        update.closed = null;
-        transitionEventId = 3n; // reopened
-        statusTransition = {
-          from: view.statusName,
-          to: open.name || open.state || "Open",
-        };
+      const allowClientReopen = await this.security.getCoreBool(
+        "allow_client_reopen",
+        true,
+      );
+      if (allowClientReopen) {
+        const open = await this.prisma.ticketStatus.findFirst({
+          where: { state: { equals: "open", mode: "insensitive" } },
+          orderBy: [{ sort: "asc" }, { id: "asc" }],
+        });
+        if (open) {
+          update.status_id = open.id;
+          update.reopened = timestamp;
+          update.closed = null;
+          transitionEventId = 3n; // reopened
+          statusTransition = {
+            from: view.statusName,
+            to: open.name || open.state || "Open",
+          };
+        }
       }
     }
     if (staff && ["open", "pending", "closed"].includes(String(body.status))) {
@@ -3444,7 +3789,12 @@ export class TicketsService {
             isCloseTransition ? "close this ticket" : "reopen this ticket",
           );
         }
-        if (isCloseTransition && Number(row.staff_id || 0) <= 0 && Number(row.team_id || 0) <= 0) {
+        if (
+          isCloseTransition &&
+          !autoClaimed &&
+          Number(row.staff_id || 0) <= 0 &&
+          Number(row.team_id || 0) <= 0
+        ) {
           throw new BadRequestException("Assign this ticket before resolving or closing it.");
         }
         update.status_id = next.id;
@@ -3475,6 +3825,26 @@ export class TicketsService {
       where: { ticket_id: row.ticket_id },
       data: update,
     });
+    if (autoClaimed && staffRow) {
+      await this.prisma.threadEvent.create({
+        data: {
+          thread_id: thread.id,
+          thread_type: "T",
+          event_id: THREAD_EVENT_ASSIGNED,
+          staff_id: BigInt(staffRow.staff_id),
+          team_id: row.team_id,
+          dept_id: row.dept_id,
+          topic_id: row.topic_id,
+          username:
+            [staffRow.firstname, staffRow.lastname].filter(Boolean).join(" ") ||
+            "SYSTEM",
+          uid: BigInt(staffRow.staff_id),
+          uid_type: "S",
+          data: JSON.stringify({ claim: true }),
+          timestamp,
+        },
+      });
+    }
     if (transitionEventId) {
       await this.prisma.threadEvent.create({
         data: {

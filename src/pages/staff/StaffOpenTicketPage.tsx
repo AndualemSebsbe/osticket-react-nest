@@ -22,6 +22,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
 import { useDb } from "../../hooks/useDb";
+import { useTicketAttachmentSettings } from "../../hooks/useTicketAttachmentSettings";
 import { useStaffTicketOptions } from "../../hooks/useStaffTicketOptions";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import {
@@ -42,6 +43,7 @@ import { Button } from "../../components/ui/button";
 
 export function StaffOpenTicketPage() {
   const db = useDb();
+  const ticketAttachments = useTicketAttachmentSettings(db.settings.maxFileSize);
   const { user } = useAuth();
   const { success: showSuccess, error: showError } = useDialogs();
   const agents = useAgents();
@@ -228,6 +230,9 @@ export function StaffOpenTicketPage() {
           (topic) => topic.active !== false,
         );
         setTopics(loadedTopics);
+        if (res.defaultTopicId && loadedTopics.some((topic) => topic.id === res.defaultTopicId)) {
+          setTopicId((current) => current || res.defaultTopicId || "");
+        }
         if (res.ticketDetailsForm?.fields) {
           setTicketDetailsFields(res.ticketDetailsForm.fields);
         }
@@ -279,7 +284,8 @@ export function StaffOpenTicketPage() {
     e.preventDefault();
     const form = e.currentTarget;
     if (!user) return;
-    if (!(await requirePermission("ticket.create", null, "create a ticket")))
+    const createDept = topic?.deptId ? { deptId: topic.deptId } : null
+    if (!(await requirePermission("ticket.create", createDept, "create a ticket")))
       return;
     const contactEmailLower = contactEmail.trim().toLowerCase();
     const targetIsOtherStaff = db.users.some(
@@ -641,12 +647,64 @@ export function StaffOpenTicketPage() {
             </div>
           </div>
           <div className="min-w-0 sm:col-span-2">
-            <AttachmentsCard
-              id="staff-ticket-attachments"
-              files={attachments}
-              onFilesChange={setAttachments}
-              maxFileSize={db.settings.maxFileSize}
-            />
+            {ticketAttachments.attachmentsEnabled ? (
+              <AttachmentsCard
+                id="staff-ticket-attachments"
+                files={attachments}
+                onFilesChange={setAttachments}
+                maxFiles={ticketAttachments.maxUploads}
+                maxFileSize={ticketAttachments.maxFileSize}
+                allowedExtensions={ticketAttachments.allowedExtensions}
+                accept={ticketAttachments.accept}
+              />
+            ) : (
+              <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-500">
+                File attachments are currently disabled in ticket settings.
+              </p>
+            )}
+          </div>
+          <div className="grid gap-3 rounded-xl border border-line bg-paper/50 p-3 sm:col-span-2 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium text-ink-800">
+                Collaborators
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className={btnGhost + " w-full justify-start"}
+                onClick={() => setShowCollaborators(true)}
+              >
+                {"\u{1F465}"} {collaborators.length} ·{" "}
+                {collaborators.length
+                  ? "Manage collaborators"
+                  : "Add collaborators"}
+              </Button>
+              {collaborators.length > 0 ? (
+                <p className="text-xs text-ink-500">
+                  {collaborators.filter((c) => c.active).length} active
+                  {collaborators.some((c) => !c.active)
+                    ? `, ${collaborators.filter((c) => !c.active).length} disabled`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+            <Field label="Ticket notice">
+              <Select
+                value={collaboratorNotice}
+                onValueChange={(value) =>
+                  setCollaboratorNotice(value as "all" | "user" | "none")
+                }
+              >
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">User and Collaborators</SelectItem>
+                  <SelectItem value="user">User only</SelectItem>
+                  <SelectItem value="none">None (do not alert)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
           <div className="grid gap-3 rounded-xl border border-line bg-paper/50 p-3 sm:col-span-2 sm:grid-cols-2">
             <div className="space-y-1.5">

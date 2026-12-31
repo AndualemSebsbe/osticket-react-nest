@@ -118,7 +118,7 @@ export class AuthService {
           sort: Number(status.sort || 0),
         };
       }),
-      topics: topics.map(t => ({ id: String(t.topic_id), name: t.topic })),
+      topics: topics.map(t => ({ id: String(t.topic_id), name: t.topic, deptId: String(t.dept_id || '') })),
       priorities: priorities.map(p => p.priority.toLowerCase()),
       departments: departments.map(d => ({ id: String(d.id), name: d.name })),
       slas: slas

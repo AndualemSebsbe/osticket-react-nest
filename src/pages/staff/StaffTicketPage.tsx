@@ -19,6 +19,7 @@ import { useAgents } from "../../hooks/useAgents";
 import { useStaffDepartments } from "../../hooks/useStaffDepartments";
 import { useStaffTicketOptions } from "../../hooks/useStaffTicketOptions";
 import { useDb } from "../../hooks/useDb";
+import { useTicketAttachmentSettings } from "../../hooks/useTicketAttachmentSettings";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import type { RelatedTicket } from "../../types";
 import {
@@ -249,6 +250,7 @@ export function StaffTicketPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const db = useDb();
+  const ticketAttachments = useTicketAttachmentSettings(db.settings.maxFileSize);
   const agents = useAgents();
   const departments = useStaffDepartments();
   const ticketOptions = useStaffTicketOptions();
@@ -361,7 +363,7 @@ export function StaffTicketPage() {
       }
       if (!active) return;
       try {
-        await acquireTicketLock(id, user);
+        await acquireTicketLock(id, user, { reason: "view" });
         if (!active) void releaseTicketLock(id, user);
       } catch (error) {
         if (active)
@@ -2019,19 +2021,33 @@ export function StaffTicketPage() {
                 name="body"
                 rows={5}
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  if (e.target.value.trim() && id && user) {
+                    void acquireTicketLock(id, user, { reason: "activity" }).catch(() => {});
+                  }
+                }}
                 className={inputClass + " mt-1"}
               />
             </label>
             <div className="mt-3">
-              <AttachmentsCard
-                id="staff-ticket-reply-attachments"
-                files={attachments}
-                onFilesChange={setAttachments}
-                maxFileSize={db.settings.maxFileSize}
-                error={attachmentError}
-                onError={setAttachmentError}
-              />
+              {ticketAttachments.attachmentsEnabled ? (
+                <AttachmentsCard
+                  id="staff-ticket-reply-attachments"
+                  files={attachments}
+                  onFilesChange={setAttachments}
+                  maxFiles={ticketAttachments.maxUploads}
+                  maxFileSize={ticketAttachments.maxFileSize}
+                  allowedExtensions={ticketAttachments.allowedExtensions}
+                  accept={ticketAttachments.accept}
+                  error={attachmentError}
+                  onError={setAttachmentError}
+                />
+              ) : (
+                <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-500">
+                  File attachments are currently disabled in ticket settings.
+                </p>
+              )}
             </div>
             <label className="mt-3 block text-sm font-medium">
               From email

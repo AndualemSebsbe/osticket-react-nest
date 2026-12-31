@@ -102,6 +102,9 @@ export interface Ticket {
   estDueAt?: string
   slaStartedAt?: string
   lockedBy?: string
+  lockMode?: number
+  autolockMinutes?: number
+  allowClientReopen?: boolean
   createdAt: string
   updatedAt: string
   overdue?: boolean

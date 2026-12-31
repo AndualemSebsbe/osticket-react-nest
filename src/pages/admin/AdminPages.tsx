@@ -42,6 +42,7 @@ import {
   deleteApiBranch,
   deleteApiFaqCategory,
   deleteApiAgent,
+  deleteApiStaff,
   listApiAdminBranches,
   listApiUsers,
   listApiAgents,
@@ -90,6 +91,7 @@ import { AdminRolesPage } from "./AdminRolesPage";
 import { AdminTeamsPage } from "./AdminTeamsPage";
 import { AdminCompanySettings } from "./AdminCompanySettings";
 import { AdminSystemSettings } from "./AdminSystemSettings";
+import { AdminTicketSettings } from "./AdminTicketSettings";
 import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
@@ -2413,7 +2415,7 @@ function SuperAdminAccountPanel({
   roles: Array<{ id: string; name: string }>;
   onChanged?: () => void;
 }) {
-  const { success: showSuccess, error: showError } = useDialogs();
+  const { confirm, success: showSuccess, error: showError } = useDialogs();
   const [staff, setStaff] = useState<ApiStaffAccount[]>([]);
   const [editing, setEditing] = useState<ApiStaffAccount | "new" | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2559,18 +2561,19 @@ function SuperAdminAccountPanel({
             <TableCell variant="header" className="px-3 py-2 text-left font-medium">Department</TableCell>
             <TableCell variant="header" className="px-3 py-2 text-left font-medium">Status</TableCell>
             <TableCell variant="header" className="px-3 py-2" />
+            <TableCell variant="header" className="px-3 py-2 text-right">Action</TableCell>
           </TableRow>
         </TableHeader>
         <TableBody>
           {loading ? (
             <TableRow>
-              <TableCell colSpan={6} className="py-6 text-center text-ink-500">
+              <TableCell colSpan={7} className="py-6 text-center text-ink-500">
                 Loading administrator accounts…
               </TableCell>
             </TableRow>
           ) : staff.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={6} className="py-6 text-center text-ink-500">
+              <TableCell colSpan={7} className="py-6 text-center text-ink-500">
                 No administrator accounts found.
               </TableCell>
             </TableRow>
@@ -2614,6 +2617,59 @@ function SuperAdminAccountPanel({
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
+                  )}
+                </TableCell>
+                <TableCell className="px-3 py-2 text-right">
+                  {person.role === "superadmin" ? (
+                    <span className="text-xs text-ink-400" title="Super administrator">
+                      Managed in PostgreSQL
+                    </span>
+                  ) : (
+                    (person.canDelete === false || person.inUse === true || (person.ticketCount || 0) > 0) ? (
+                      <span
+                        className="text-xs text-ink-400"
+                        title={(person.ticketCount || 0) > 0
+                          ? `In use by ${person.ticketCount} ticket(s)`
+                          : "In use"}
+                      >
+                        In use
+                      </span>
+                    ) : (
+                      <Button variant="ghost" size="icon"
+                        type="button"
+                        disabled={!token}
+                        title="Delete administrator"
+                        aria-label={`Delete administrator ${person.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700"
+                        onClick={async () => {
+                          if (!token) return;
+                          if (
+                            !(await confirm({
+                              title: "Delete administrator",
+                              description: `Delete administrator ${person.name}? This cannot be undone.`,
+                              confirmLabel: "Delete",
+                            }))
+                          )
+                            return;
+                          try {
+                            await deleteApiStaff(person.id, token);
+                            setEditing(null);
+                            setFormError("");
+                            await load();
+                            void showSuccess({
+                              title: "Administrator Deleted",
+                              description: `Administrator “${person.name}” has been deleted.`,
+                            });
+                          } catch (err) {
+                            const msg = err instanceof Error ? err.message : "Could not delete administrator.";
+                            setError(msg);
+                            void showError({ title: "Unable to Delete Administrator", description: msg });
+                          }
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )
                   )}
                 </TableCell>
               </TableRow>
@@ -3099,6 +3155,13 @@ export function AdminAgentsPage() {
       return isSuperAdmin || !agent || !isElevatedAgent(agent);
     });
     if (!ids.length) return;
+    if (massAction === 'delete') {
+      const inUse = agents.filter(a => ids.includes(a.id) && (a.canDelete === false || a.inUse === true || (a.ticketCount || 0) > 0))
+      if (inUse.length) {
+        setError(`Cannot delete ${inUse.map(a => a.name).join(', ')}: currently in use by ticket(s).`)
+        return
+      }
+    }
     const opts =
       massAction === "change-department"
         ? { deptId: massActionDept, roleId: massActionRole }
@@ -4084,17 +4147,26 @@ export function AdminAgentsPage() {
 
             {/* Form actions */}
             <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-              {currentAgent && (
-                <Button variant="ghost" size="icon"
-                  type="button"
-                  title="Delete agent"
-                  aria-label={`Delete agent ${currentAgent.name}`}
-                  className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-800"
-                  onClick={() => void onDelete(currentAgent)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
+              {currentAgent ? (
+                currentAgent.canDelete === false || currentAgent.inUse === true ? (
+                  <span
+                    className="mr-auto px-2 text-xs text-ink-400"
+                    title={(currentAgent.ticketCount || 0) > 0 ? `In use by ${currentAgent.ticketCount} ticket(s)` : 'In use'}
+                  >
+                    In use
+                  </span>
+                ) : (
+                  <Button variant="ghost" size="icon"
+                    type="button"
+                    title="Delete agent"
+                    aria-label={`Delete agent ${currentAgent.name}`}
+                    className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-800"
+                    onClick={() => void onDelete(currentAgent)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )
+              ) : null}
               <Button variant="outline"
                 type="button"
                 className={btnGhost}
@@ -4164,12 +4236,15 @@ export function AdminAgentsPage() {
                 <TableCell variant="header" className="px-4 py-3 text-left">
                   {colHeader("login", "Last Login")}
                 </TableCell>
+                <TableCell variant="header" className="px-4 py-3 text-left">
+                  Action
+                </TableCell>
               </TableRow>
             </TableHeader>
             <TableBody>
               {paginated.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-ink-400">
+                  <TableCell colSpan={8} className="py-8 text-center text-ink-400">
                     No agents found.
                   </TableCell>
                 </TableRow>
@@ -4245,6 +4320,31 @@ export function AdminAgentsPage() {
                         new Date(agent.lastlogin).toLocaleDateString()
                       ) : (
                         <span className="text-ink-400">Never</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-4 py-3 text-left">
+                      {agent.canDelete === false || agent.inUse === true ? (
+                        <span
+                          className="text-xs text-ink-400"
+                          title={(agent.ticketCount || 0) > 0
+                            ? `In use by ${agent.ticketCount} ticket(s)`
+                            : "In use"}
+                        >
+                          In use
+                        </span>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          disabled={saving || !canManage}
+                          title="Delete agent"
+                          aria-label={`Delete agent ${agent.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                          onClick={() => void onDelete(agent)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       )}
                     </TableCell>
                   </TableRow>
@@ -4456,6 +4556,8 @@ export function AdminSettingsPage() {
         <AdminCompanySettings />
       ) : current.id === "system" ? (
         <AdminSystemSettings />
+      ) : current.id === "tickets" ? (
+        <AdminTicketSettings />
       ) : (
         <Card>
           <form

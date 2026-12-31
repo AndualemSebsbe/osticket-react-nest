@@ -153,7 +153,30 @@ export class HelpTopicsService {
     };
   }
 
-  private topicView(row: any, lookups: Awaited<ReturnType<HelpTopicsService['loadLookups']>>, links: any[]) {
+  private async loadUsage(topicIds: bigint[]) {
+    const [ticketGroups, defaultTopicConfig] = await Promise.all([
+      topicIds.length
+        ? this.prisma.ticket.groupBy({
+            by: ['topic_id'],
+            where: { topic_id: { in: topicIds } },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'default_topic_id' } } }),
+    ]);
+    const ticketCounts = new Map<string, number>(
+      ticketGroups.map(row => [asString(row.topic_id), Number(row._count._all || 0)]),
+    );
+    const defaultTopicId = defaultTopicConfig ? Number(defaultTopicConfig.value) || 0 : 0;
+    return { ticketCounts, defaultTopicId };
+  }
+
+  private topicView(
+    row: any,
+    lookups: Awaited<ReturnType<HelpTopicsService['loadLookups']>>,
+    links: any[],
+    usage?: { ticketCounts: Map<string, number>; defaultTopicId: number },
+  ) {
     const department = lookups.departmentOptions.find(item => item.id === asString(row.dept_id));
     const status = statusFromFlags(row.flags);
     const topicStatus = lookups.statusOptions.find(item => item.id === asString(row.status_id));
@@ -187,9 +210,16 @@ export class HelpTopicsService {
         };
       });
 
+    const ticketCount = usage?.ticketCounts.get(asString(row.topic_id)) ?? 0;
+    const isDefault = Boolean(usage && usage.defaultTopicId > 0 && Number(row.topic_id) === usage.defaultTopicId);
+    const inUse = ticketCount > 0;
     const assign = staff ? `s${staff.id}` : team ? `t${team.id}` : '0';
     return {
       id: asString(row.topic_id),
+      ticketCount,
+      isDefault,
+      inUse,
+      canDelete: !isDefault && !inUse,
       topicId: asString(row.topic_id),
       name: row.topic,
       topic: row.topic,
@@ -236,7 +266,8 @@ export class HelpTopicsService {
       this.prisma.helpTopic.findMany({ orderBy: [{ sort: 'asc' }, { topic: 'asc' }] }),
       this.prisma.helpTopicForm.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
     ]);
-    const topicViews = topics.map(topic => this.topicView(topic, lookups, links));
+    const usage = await this.loadUsage(topics.map(topic => topic.topic_id));
+    const topicViews = topics.map(topic => this.topicView(topic, lookups, links, usage));
     return {
       topics: topicViews,
       departments: lookups.departmentOptions,
@@ -253,13 +284,14 @@ export class HelpTopicsService {
 
   async get(id: string) {
     const topicId = asKey(id);
-    const [lookups, row, links] = await Promise.all([
+    const [lookups, row, links, usage] = await Promise.all([
       this.loadLookups(),
       this.prisma.helpTopic.findUnique({ where: { topic_id: topicId } }),
       this.prisma.helpTopicForm.findMany({ where: { topic_id: topicId }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
+      this.loadUsage([topicId]),
     ]);
     if (!row) throw new NotFoundException('Help topic not found.');
-    return { topic: this.topicView(row, lookups, links) };
+    return { topic: this.topicView(row, lookups, links, usage) };
   }
 
   private async validateParent(rawParentId: unknown, currentId?: bigint) {
@@ -491,7 +523,8 @@ export class HelpTopicsService {
       }
       await this.saveForms(tx, saved.topic_id, data.forms, lookups, !currentId);
       const links = await tx.helpTopicForm.findMany({ where: { topic_id: saved.topic_id }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] });
-      return { saved: true, id: asString(saved.topic_id), topic: this.topicView(saved, lookups, links) };
+      const usage = await this.loadUsage([saved.topic_id]);
+      return { saved: true, id: asString(saved.topic_id), topic: this.topicView(saved, lookups, links, usage) };
     });
   }
 
@@ -502,9 +535,12 @@ export class HelpTopicsService {
     if (defaultTopic && Number(defaultTopic.value) === Number(topicId)) {
       throw new ConflictException('The system default help topic cannot be deleted.');
     }
+    const ticketCount = await tx.ticket.count({ where: { topic_id: topicId } });
+    if (ticketCount > 0) {
+      throw new ConflictException(`Cannot delete "${topic.topic}": it is currently in use by ${ticketCount} ticket(s).`);
+    }
     await tx.helpTopic.updateMany({ where: { topic_pid: topicId }, data: { topic_pid: 0n, updated: now() } });
     await tx.faqTopic.deleteMany({ where: { topic_id: topicId } });
-    await tx.ticket.updateMany({ where: { topic_id: topicId }, data: { topic_id: 0n, updated: now() } });
     await tx.helpTopicForm.deleteMany({ where: { topic_id: topicId } });
     await tx.helpTopic.delete({ where: { topic_id: topicId } });
     return true;
@@ -570,7 +606,7 @@ export class HelpTopicsService {
   }
 
   async publicList() {
-    const [topics, departments, priorities, slas, links, forms, fields, lists, listItems] = await Promise.all([
+    const [topics, departments, priorities, slas, links, forms, fields, lists, listItems, defaultTopicCfg] = await Promise.all([
       this.prisma.helpTopic.findMany({ orderBy: [{ sort: 'asc' }, { topic: 'asc' }] }),
       this.prisma.department.findMany({ where: { ispublic: 1 }, orderBy: { name: 'asc' } }),
       this.prisma.ticketPriority.findMany({ orderBy: { priority_urgency: 'asc' } }),
@@ -580,6 +616,7 @@ export class HelpTopicsService {
       this.prisma.formField.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
       this.prisma.list.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.listItems.findMany({ where: { status: 1n }, orderBy: [{ list_id: 'asc' }, { sort: 'asc' }] }),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'default_help_topic' } } }),
     ]);
     // Ensure legacy zero-flag rows are active *before* filtering the public list.
     if (topics.length && topics.every(topic => asNumber(topic.flags) === 0)) {
@@ -743,12 +780,18 @@ export class HelpTopicsService {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
+    const configuredDefaultTopicId = asString(defaultTopicCfg?.value || '').trim();
+    const defaultTopicId = configuredDefaultTopicId && configuredDefaultTopicId !== '0' && publicTopics.some(t => t.id === configuredDefaultTopicId)
+      ? configuredDefaultTopicId
+      : '';
+
     return {
       topics: publicTopics,
       departments: departments
         .filter(row => !(asNumber(row.flags) & 8))
         .map(row => ({ id: asString(row.id), name: row.name })),
       ticketDetailsForm: defaultTicketDetailsForm,
+      defaultTopicId,
     };
   }
 }
