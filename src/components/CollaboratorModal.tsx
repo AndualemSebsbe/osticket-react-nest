@@ -6,9 +6,10 @@ import { Button } from './ui/button'
 
 export interface CollaboratorEntry { userId?: string; name: string; email: string; active: boolean }
 
-export function CollaboratorModal({ open, value, onClose, onSave }: {
+export function CollaboratorModal({ open, value, excludeEmail, onClose, onSave }: {
   open: boolean
   value: CollaboratorEntry[]
+  excludeEmail?: string
   onClose: () => void
   onSave: (next: CollaboratorEntry[]) => void | Promise<void>
 }) {
@@ -48,16 +49,19 @@ export function CollaboratorModal({ open, value, onClose, onSave }: {
   }, [open, value])
   const availablePeople = useMemo(() => {
     const query = search.trim().toLowerCase()
+    const excluded = excludeEmail?.trim().toLowerCase() || ''
     return people.filter((person) =>
+      (!excluded || person.email.toLowerCase() !== excluded) &&
       !entries.some((item) => item.email.toLowerCase() === person.email.toLowerCase() && item.active) &&
       (!query || `${person.name} ${person.email}`.toLowerCase().includes(query)),
     )
-  }, [people, entries, search])
+  }, [people, entries, search, excludeEmail])
   if (!open) return null
 
   function add(nameValue: string, emailValue: string, userId?: string) {
     const normalized = emailValue.trim().toLowerCase()
     if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return
+    if (excludeEmail && normalized === excludeEmail.trim().toLowerCase()) return
     setEntries((current) => {
       const existing = current.find((item) => item.email.toLowerCase() === normalized)
       if (existing) return current.map((item) => item.email.toLowerCase() === normalized ? { ...item, active: true } : item)

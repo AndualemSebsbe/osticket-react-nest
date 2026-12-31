@@ -2028,7 +2028,7 @@ export function StaffTicketPage() {
                     value={person.email}
                     defaultChecked
                   />
-                  {person.name} &lt;{person.email}&gt;
+                  {person.name} ({person.email})
                 </label>
               ))}
             </fieldset>
@@ -2397,8 +2397,8 @@ export function StaffTicketPage() {
                 <p className="mt-1 text-sm">{current.subject}</p>
               </div>
             )}
-            {isAdminRole(actor.role) ? (
-              <div className="mt-4">
+            {can("ticket.edit", current) ? (
+              <div className="mt-4 space-y-2">
                 <button
                   type="button"
                   className={`${btnGhost} w-full`}
@@ -2406,6 +2406,30 @@ export function StaffTicketPage() {
                 >
                   {"\u{1F465}"} {collaboratorEntries.length} · Manage collaborators
                 </button>
+                {collaboratorEntries.length > 0 ? (
+                  <ul className="space-y-1 text-xs text-ink-600">
+                    {collaboratorEntries.map((person) => (
+                      <li
+                        key={person.email}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-paper px-2.5 py-1.5"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="font-medium text-ink-800">{person.name}</span>{" "}
+                          <span className="text-ink-500">({person.email})</span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            person.active
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                              : "bg-slate-200 text-slate-600 dark:bg-slate-700/60 dark:text-slate-300"
+                          }`}
+                        >
+                          {person.active ? "Active" : "Disabled"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
             {owner ? (
@@ -2518,6 +2542,7 @@ export function StaffTicketPage() {
       <CollaboratorModal
         open={showCollaborators}
         value={collaboratorEntries}
+        excludeEmail={owner?.email}
         onClose={() => setShowCollaborators(false)}
         onSave={async (entries) => {
           await setTicketCollaborators(current.id, entries, actor);

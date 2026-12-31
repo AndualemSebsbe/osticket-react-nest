@@ -499,17 +499,32 @@ export class TicketsService {
             thread?.created &&
             e.created &&
             e.created.getTime() < thread.created.getTime();
+            const isCollabMsg =
+              e.type === "M" &&
+              userIdNum > 0 &&
+              userIdNum !== Number(row.user_id) &&
+              collaborators.some((c) => Number(c.user_id) === userIdNum);
+            const parsedRecipients = parse(e.recipients);
           return {
             id: String(e.id),
             author: e.poster,
             authorEmail,
-            kind: e.type === "R" ? "agent" : e.type === "N" ? "note" : "client",
+            kind:
+              e.type === "R"
+                ? "agent"
+                : e.type === "N"
+                  ? "note"
+                  : isCollabMsg
+                    ? "collaborator"
+                    : "client",
             type: e.type,
             internal: e.type === "N",
             body: e.body,
             attachments: attached.map((f) => f.name),
             attachmentFiles: attached.map((f) => ({ id: f.id, name: f.name })),
-            recipients: parse(e.recipients).list || [],
+            recipients: Array.isArray(parsedRecipients)
+              ? parsedRecipients
+              : parsedRecipients?.list || [],
             createdAt: e.created.toISOString(),
             updatedAt,
             editorId,
@@ -970,7 +985,11 @@ export class TicketsService {
       });
       if (thread) {
         const collaborators = await this.prisma.threadCollaborator.findMany({
-          where: { thread_id: Number(thread.id), user_id: Number(userId) },
+          where: {
+            thread_id: Number(thread.id),
+            user_id: Number(userId),
+            flags: { not: 0 },
+          },
         });
         isCollaborator = collaborators.length > 0;
       }
@@ -3062,8 +3081,7 @@ export class TicketsService {
         const collaboratorEmail = this.security.email(person?.email);
         if (
           !this.security.validEmail(collaboratorEmail) ||
-          collaboratorEmail === email ||
-          person?.active === false
+          collaboratorEmail === email
         )
           continue;
         const collaboratorId = await this.ensureUser(
@@ -3074,7 +3092,7 @@ export class TicketsService {
           data: {
             thread_id: Number(th.id),
             user_id: Number(collaboratorId),
-            flags: 1,
+            flags: person?.active === false ? 0 : 1,
             created: timestamp,
             updated: timestamp,
           },
@@ -3163,13 +3181,31 @@ export class TicketsService {
       return t;
     });
     const view = await this.view(ticket);
-    await this.notifications.notifyTicketCreated(view);
-    if (!effectiveTopic?.noautoresp && !filterResult.disableAutoResponse) {
+    const noticeMode = view.collaboratorNotice || "all";
+    await this.notifications.notifyTicketCreated(view, {
+      collaboratorNotice: noticeMode,
+    });
+    if (
+      noticeMode !== "none" &&
+      !effectiveTopic?.noautoresp &&
+      !filterResult.disableAutoResponse
+    ) {
+      const emailTargets = [email];
+      if (noticeMode === "all") {
+        for (const person of view.collaborators || []) {
+          if (person.active && person.email && !emailTargets.includes(person.email)) {
+            emailTargets.push(person.email);
+          }
+        }
+      }
       void this.mail.sendNotice(
-        email,
+        emailTargets,
         "Ticket #" + number + " received",
         "Your ticket has been created: " + subject + "\n\n" + message,
         number,
+        [],
+        undefined,
+        view.collaborators,
       );
     }
     for (const outgoing of filterResult.emailsToSend) {
@@ -3593,7 +3629,7 @@ export class TicketsService {
       expected.length > 0 &&
       expected.length === given.length &&
       timingSafeEqual(expected, given) &&
-      email === view.requesterEmail.toLowerCase();
+      (email === view.requesterEmail.toLowerCase() || Boolean(collaborator));
     if (!staff && !authenticatedRequester && !validAccess)
       throw new ForbiddenException(
         "A valid ticket access token or signed-in requester account is required to reply.",
@@ -3608,6 +3644,38 @@ export class TicketsService {
         "This requester's email address is in the ban list and must be removed before posting a reply.",
       );
     }
+    const staffRecipients = staff
+      ? Array.isArray(body.recipients)
+        ? body.recipients
+            .map((r: unknown) => this.security.email(r))
+            .filter((r: string) => this.security.validEmail(r))
+        : view.requesterEmail
+          ? [view.requesterEmail]
+          : []
+      : [];
+    const participantEmails = !staff
+      ? Array.from(
+          new Set(
+            [
+              view.requesterEmail,
+              ...(view.collaborators || [])
+                .filter((person: any) => person.active && person.email)
+                .map((person: any) => person.email),
+            ]
+              .map((addr) => this.security.email(addr))
+              .filter(
+                (addr) =>
+                  this.security.validEmail(addr) &&
+                  addr !== email.toLowerCase(),
+              ),
+          ),
+        )
+      : [];
+    const recipients = internal
+      ? []
+      : staff
+        ? staffRecipients
+        : participantEmails;
     const entry = await this.prisma.$transaction(async (tx) => {
       const created = await tx.threadEntry.create({
         data: {
@@ -3622,7 +3690,7 @@ export class TicketsService {
             : collaborator?.name || view.requesterName,
           title: null,
           body: message,
-          recipients: JSON.stringify(body.recipients || []),
+          recipients: JSON.stringify(recipients),
           ip_address: "",
           created: timestamp,
           updated: timestamp,
@@ -3772,17 +3840,15 @@ export class TicketsService {
         },
       });
     }
-    const recipients = staff
-      ? Array.isArray(body.recipients)
-        ? body.recipients
-        : [view.requesterEmail]
-      : [view.requesterEmail];
-    if (!internal)
+    if (!internal && recipients.length > 0)
       void this.mail.sendNotice(
         recipients,
-        (staff ? "Reply to" : "Customer reply on") + " ticket #" + number,
+        (staff ? "Reply to" : collaborator ? "Collaborator reply on" : "Customer reply on") + " ticket #" + number,
         message,
         number,
+        [],
+        staff ? body.fromEmail : undefined,
+        view.collaborators,
       );
     const refreshedView = await this.view(
       await this.prisma.ticket.findUniqueOrThrow({
@@ -3793,6 +3859,9 @@ export class TicketsService {
       entryId: entry.id,
       from: staff ? "staff" : "client",
       actorName: entry.poster,
+      actorUserId: actor?.user_id || null,
+      isCollaborator: Boolean(collaborator),
+      recipients: staff && Array.isArray(body.recipients) ? recipients : undefined,
       message,
       internal,
     });
@@ -4708,25 +4777,105 @@ export class TicketsService {
         .filter((item) => Number(item.flags || 0) & 1)
         .map((item) => String(item.user_id)),
     );
+    const existingIds = existingRows.map((item) => BigInt(item.user_id));
+    const [existingUsers, existingEmails] = existingIds.length
+      ? await Promise.all([
+          this.prisma.user.findMany({
+            where: { id: { in: existingIds } },
+            select: { id: true, name: true },
+          }),
+          this.prisma.userEmail.findMany({
+            where: { user_id: { in: existingIds } },
+            select: { user_id: true, address: true },
+            orderBy: { id: "asc" },
+          }),
+        ])
+      : [[], []];
+    const existingNameById = new Map(
+      existingUsers.map((u) => [String(u.id), u.name || ""]),
+    );
+    const existingEmailById = new Map<string, string>();
+    for (const e of existingEmails) {
+      if (!existingEmailById.has(String(e.user_id))) {
+        existingEmailById.set(String(e.user_id), e.address || "");
+      }
+    }
+    const existingByUserId = new Map(
+      existingRows.map((item) => {
+        const uid = String(item.user_id);
+        const emailAddr = existingEmailById.get(uid) || "";
+        return [
+          uid,
+          {
+            userId: uid,
+            name: existingNameById.get(uid) || emailAddr,
+            email: emailAddr,
+            active: Boolean(Number(item.flags || 0) & 1),
+          },
+        ];
+      }),
+    );
     const addedUserIds: bigint[] = [];
+    const savedCollaborators: Array<{
+      userId: string;
+      name: string;
+      email: string;
+      active: boolean;
+    }> = [];
+    const staffRow =
+      typeof staffId === "number"
+        ? await this.prisma.staff.findUnique({
+            where: { staff_id: staffId },
+            select: { firstname: true, lastname: true },
+          })
+        : null;
+    const actorName = staffRow
+      ? [staffRow.firstname, staffRow.lastname].filter(Boolean).join(" ")
+      : "SYSTEM";
     await this.prisma.$transaction(async (tx) => {
       await tx.threadCollaborator.deleteMany({
         where: { thread_id: Number(thread.id) },
       });
       for (const person of unique.values()) {
-        if (!person.active) continue;
         const userId = await this.ensureUser(person.name, person.email);
-        if (!existingActive.has(String(userId))) addedUserIds.push(userId);
+        if (person.active && !existingActive.has(String(userId))) {
+          addedUserIds.push(userId);
+        }
         await tx.threadCollaborator.create({
           data: {
             thread_id: Number(thread.id),
             user_id: Number(userId),
-            flags: 1,
+            flags: person.active ? 1 : 0,
             created: new Date(),
             updated: new Date(),
           },
         });
+        savedCollaborators.push({
+          userId: String(userId),
+          name: person.name,
+          email: person.email,
+          active: person.active,
+        });
       }
+      await tx.threadEvent.create({
+        data: {
+          thread_id: thread.id,
+          thread_type: "T",
+          event_id: 12n,
+          staff_id: BigInt(staffId || 0),
+          team_id: row.team_id,
+          dept_id: row.dept_id,
+          topic_id: row.topic_id,
+          username: actorName.slice(0, 128),
+          uid: BigInt(staffId || 0),
+          uid_type: staffId ? "S" : "U",
+          data: JSON.stringify({
+            count: savedCollaborators.length,
+            activeCount: savedCollaborators.filter((c) => c.active).length,
+          }).slice(0, 1024),
+          timestamp: new Date(),
+        },
+      });
       await tx.ticket.update({
         where: { ticket_id: row.ticket_id },
         data: { updated: new Date() },
@@ -4736,16 +4885,59 @@ export class TicketsService {
       const cdata = await this.prisma.ticketCdata.findUnique({
         where: { ticket_id: row.ticket_id },
       });
+      const ticketSubject = cdata?.subject || "(no subject)";
       await this.notifications.notifyCollaboratorsAdded(
         {
           id: row.ticket_id,
           number: row.number,
-          subject: cdata?.subject || "",
+          subject: ticketSubject,
         },
         addedUserIds,
       );
+      const addedIdSet = new Set(addedUserIds.map((id) => String(id)));
+      const addedPeople = savedCollaborators.filter(
+        (person) => person.active && person.email && addedIdSet.has(person.userId),
+      );
+      for (const person of addedPeople) {
+        const displayName = person.name && person.name !== person.email ? person.name : person.email;
+        void this.mail.sendNotice(
+          person.email,
+          `Added as collaborator on ticket #${row.number || String(row.ticket_id)}`,
+          [
+            `Hello ${displayName},`,
+            "",
+            `${actorName} added you as a collaborator on ticket #${row.number || String(row.ticket_id)} ("${ticketSubject}").`,
+            "",
+            `You will receive email notifications for future updates on this ticket. You can also view the ticket via Check Status using ticket #${row.number || String(row.ticket_id)} and your email address (${person.email}).`,
+          ].join("\n"),
+          row.number || String(row.ticket_id),
+          [],
+          undefined,
+          savedCollaborators,
+        );
+      }
     }
-    return { collaborators: [...unique.values()] };
+    const savedByUserId = new Map(
+      savedCollaborators.map((person) => [person.userId, person]),
+    );
+    const added = savedCollaborators.filter(
+      (person) => !existingByUserId.has(person.userId),
+    );
+    const removed = Array.from(existingByUserId.values()).filter(
+      (person) => !savedByUserId.has(person.userId),
+    );
+    const enabled = savedCollaborators.filter((person) => {
+      const prev = existingByUserId.get(person.userId);
+      return Boolean(prev && !prev.active && person.active);
+    });
+    const disabled = savedCollaborators.filter((person) => {
+      const prev = existingByUserId.get(person.userId);
+      return Boolean(prev && prev.active && !person.active);
+    });
+    return {
+      collaborators: savedCollaborators,
+      changes: { added, removed, enabled, disabled },
+    };
   }
 
   async setBranch(number: string, branchId: string, staffId?: number) {

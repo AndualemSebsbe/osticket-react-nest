@@ -74,7 +74,7 @@ export class MailService {
 
   async sendNotice(to: string | string[], subject: string, text: string, ticketNumber?: string, attachments: Attachment[] = [], from?: string, collaborators: Array<{ name: string; email: string; active: boolean }> = []) {
     const recipients = Array.isArray(to) ? to : [to];
-    const rendered = text.replace(/%\{ticket\.recipients\}/g, collaborators.filter(p => p.active).map(p => p.name + ' <' + p.email + '>').join(', '));
+    const rendered = text.replace(/%\{ticket\.recipients\}/g, collaborators.filter(p => p.active).map(p => p.name + ' (' + p.email + ')').join(', '));
     const message = { id: randomUUID(), at: new Date().toISOString(), to: recipients, from: from || process.env.SMTP_FROM || process.env.SMTP_USER || '', subject, ticketNumber };
     try {
       await this.send({ to: recipients, subject, text: rendered, attachments, from });

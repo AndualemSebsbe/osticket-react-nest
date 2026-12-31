@@ -1675,8 +1675,14 @@ export function canAccessTicket(ticketId: string, user: User | null | undefined,
   const ticket = db.tickets.find((t) => t.id === ticketId)
   if (!ticket) return false
   if (guestEmail) {
+    const normalizedGuest = guestEmail.toLowerCase()
     const owner = db.users.find((u) => u.id === ticket.userId)
-    return owner?.email.toLowerCase() === guestEmail.toLowerCase()
+    if (owner?.email.toLowerCase() === normalizedGuest) return true
+    return Boolean(
+      ticket.collaborators?.some(
+        (person) => person.active && person.email.toLowerCase() === normalizedGuest,
+      ),
+    )
   }
   if (!user) return false
   if (isStaffRole(user.role)) return true
@@ -2248,17 +2254,40 @@ export function removeCollaborator(ticketId: string, userId: string, actor: User
   void saveApiTicketCollaborators(ticket.number, ticket.collaborators)
 }
 
-export async function setTicketCollaborators(ticketId: string, collaborators: Array<{ name: string; email: string; active: boolean }>, actor: User) {
+export async function setTicketCollaborators(ticketId: string, collaborators: Array<{ userId?: string; name: string; email: string; active: boolean }>, actor: User) {
   const db = load()
   const ticket = db.tickets.find((item) => item.id === ticketId)
   if (!ticket) throw new Error('Ticket could not be found.')
-  ticket.collaborators = collaborators.map((item) => ({ ...item, email: item.email.trim().toLowerCase() }))
-  ticket.collaboratorIds = ticket.collaborators.filter((item) => item.active).map((item) => db.users.find((person) => person.email.toLowerCase() === item.email)?.id).filter((value): value is string => Boolean(value))
-  ticket.updatedAt = now()
-  db.messages.push({ id: id(), ticketId, authorId: 'system', authorName: 'System', kind: 'system', body: `Collaborators updated by ${actor.name}.`, createdAt: now() })
-  save(db)
-  emit()
-  await saveApiTicketCollaborators(ticket.number, ticket.collaborators)
+  const normalized = collaborators.map((item) => ({ ...item, email: item.email.trim().toLowerCase() }))
+  const result = await saveApiTicketCollaborators(ticket.number, normalized)
+  const savedCollaborators = result?.collaborators ?? normalized
+  const latestDb = load()
+  const latestTicket = latestDb.tickets.find((item) => item.id === ticketId)
+  if (latestTicket) {
+    latestTicket.collaborators = savedCollaborators
+    latestTicket.collaboratorIds = savedCollaborators
+      .filter((item) => item.active)
+      .map((item) => {
+        if (item.userId && /^\d+$/.test(String(item.userId))) {
+          const clientId = clientRecordId(String(item.userId))
+          if (latestDb.users.some((person) => person.id === clientId)) return clientId
+        }
+        return latestDb.users.find((person) => person.email.toLowerCase() === item.email.toLowerCase())?.id
+      })
+      .filter((value): value is string => Boolean(value))
+    latestTicket.updatedAt = now()
+    latestDb.messages.push({
+      id: id(),
+      ticketId,
+      authorId: 'system',
+      authorName: 'System',
+      kind: 'system',
+      body: `Collaborators updated by ${actor.name}.`,
+      createdAt: now(),
+    })
+    save(latestDb)
+    emit()
+  }
 }
 
 export async function bulkTickets(ids: string[], patch: { status?: TicketStatus; assigneeId?: string | null }, actor: User) {

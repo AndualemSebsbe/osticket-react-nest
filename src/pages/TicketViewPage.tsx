@@ -47,7 +47,9 @@ export function TicketViewPage() {
   const topic = db.topics.find((t) => t.id === ticket.topicId)
   const thread = messagesFor(ticket.id, false)
   const isOwner = user?.id === ticket.userId
+  const isCollaborator = Boolean(user && !isOwner && ticket.collaboratorIds?.includes(user.id))
   const orgPeer = user?.orgId && owner?.orgId === user.orgId && !isOwner
+  const activeCollaborators = (ticket.collaborators || []).filter((person) => person.active)
   const canReply = (user?.role === 'client' && (isOwner || ticket.collaboratorIds?.includes(user.id))) || isGuest
   const canEdit = isOwner && ticket.status !== 'closed'
   const allowClientReopen = ticket.allowClientReopen ?? db.settings.allowClientReopen
@@ -115,6 +117,11 @@ export function TicketViewPage() {
         <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <h1 className="text-2xl font-semibold">
             {ticket.subject} <span className="text-ink-400">#{ticket.number}</span>
+            {isCollaborator ? (
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-medium text-violet-700 align-middle">
+                Collaborator
+              </span>
+            ) : null}
           </h1>
           <div className="flex flex-wrap gap-2">
             <StatusBadge status={ticket.status} />
@@ -179,6 +186,18 @@ export function TicketViewPage() {
             <dd className="break-all dark:text-white">{owner?.email}</dd>
             <dt className="text-ink-600">Phone</dt>
             <dd className="capitalize dark:text-white">{owner?.phone || '—'}</dd>
+            {activeCollaborators.length > 0 ? (
+              <>
+                <dt className="text-ink-600">Collaborators</dt>
+                <dd className="space-y-1 dark:text-white">
+                  {activeCollaborators.map((person) => (
+                    <div key={person.email} className="break-all text-xs text-ink-700 dark:text-ink-200">
+                      {person.name} ({person.email})
+                    </div>
+                  ))}
+                </dd>
+              </>
+            ) : null}
           </dl>
         </section>
       </div>
