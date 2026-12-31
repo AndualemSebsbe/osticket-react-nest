@@ -381,7 +381,7 @@ export function StaffOpenTicketPage() {
                 onFocus={() => setUserMenuOpen(true)}
                 placeholder={
                   clientsLoading && !myselfOption
-                    ? "Loading clientsâ€¦"
+                    ? "Loading clients…"
                     : "Select or type a user name"
                 }
                 autoComplete="off"
@@ -419,7 +419,7 @@ export function StaffOpenTicketPage() {
             </div>
             {clientsLoading ? (
               <p className="mt-1 text-xs text-ink-500">
-                Loading clients from PostgreSQLâ€¦
+                Loading clients from PostgreSQL…
               </p>
             ) : null}
             {clientsError ? (
