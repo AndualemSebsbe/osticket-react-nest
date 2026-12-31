@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useDialogs } from "../context/DialogContext";
 import { useDb } from "../hooks/useDb";
+import { useTicketAttachmentSettings } from "../hooks/useTicketAttachmentSettings";
 import {
   listApiPublicHelpTopics,
   type ApiPublicHelpTopic,
@@ -35,11 +36,13 @@ export function OpenTicketPage() {
   const { user } = useAuth();
   const { success: showSuccess, error: showError } = useDialogs();
   const db = useDb();
+  const ticketAttachments = useTicketAttachmentSettings(db.settings.maxFileSize);
   const navigate = useNavigate();
 
   const [topics, setTopics] = useState<ApiPublicHelpTopic[]>([]);
   const [ticketDetailsForm, setTicketDetailsForm] = useState<ApiHelpTopicFormLink | null>(null);
   const [topicId, setTopicId] = useState("");
+  const [defaultTopicId, setDefaultTopicId] = useState("");
   const [priority, setPriority] = useState<Priority>("normal");
   const [phone, setPhone] = useState(user?.phone || "");
   const [subject, setSubject] = useState("");
@@ -63,12 +66,21 @@ export function OpenTicketPage() {
     let active = true;
     setLoadingTopics(true);
     listApiPublicHelpTopics()
-      .then(({ topics: loadedTopics, departments, ticketDetailsForm: loadedTicketDetailsForm }) => {
+      .then(({ topics: loadedTopics, departments, ticketDetailsForm: loadedTicketDetailsForm, defaultTopicId: loadedDefaultTopicId }) => {
         if (!active) return;
         const validTopics = loadedTopics.filter((t) => t.active !== false);
         setTopics(validTopics);
         if (loadedTicketDetailsForm) {
           setTicketDetailsForm(loadedTicketDetailsForm);
+        }
+        if (loadedDefaultTopicId && validTopics.some((t) => t.id === loadedDefaultTopicId)) {
+          setDefaultTopicId(loadedDefaultTopicId);
+          setTopicId((current) => {
+            if (current) return current;
+            const match = validTopics.find((t) => t.id === loadedDefaultTopicId);
+            if (match?.priority) setPriority(match.priority as Priority);
+            return loadedDefaultTopicId;
+          });
         }
         for (const item of validTopics) {
           upsertRecord("topics", {
@@ -204,8 +216,9 @@ export function OpenTicketPage() {
   };
 
   const handleReset = () => {
-    setTopicId("");
-    setPriority("normal");
+    setTopicId(defaultTopicId);
+    const defaultTopic = topics.find((t) => t.id === defaultTopicId);
+    setPriority((defaultTopic?.priority as Priority) || "normal");
     setSubject("");
     setBody("");
     setPhone(user?.phone || "");
@@ -735,13 +748,22 @@ export function OpenTicketPage() {
         )}
 
         {/* Attachments Card */}
-        <AttachmentsCard
-          id="client-ticket-attachments"
-          files={attachments}
-          onFilesChange={setAttachments}
-          maxFileSize={db.settings.maxFileSize}
-          onError={setError}
-        />
+        {ticketAttachments.attachmentsEnabled ? (
+          <AttachmentsCard
+            id="client-ticket-attachments"
+            files={attachments}
+            onFilesChange={setAttachments}
+            maxFiles={ticketAttachments.maxUploads}
+            maxFileSize={ticketAttachments.maxFileSize}
+            allowedExtensions={ticketAttachments.allowedExtensions}
+            accept={ticketAttachments.accept}
+            onError={setError}
+          />
+        ) : (
+          <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-500">
+            File attachments are currently disabled by the administrator.
+          </p>
+        )}
 
         {/* Submit Actions */}
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2">

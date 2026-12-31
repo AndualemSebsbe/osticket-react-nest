@@ -606,7 +606,7 @@ export class HelpTopicsService {
   }
 
   async publicList() {
-    const [topics, departments, priorities, slas, links, forms, fields, lists, listItems] = await Promise.all([
+    const [topics, departments, priorities, slas, links, forms, fields, lists, listItems, defaultTopicCfg] = await Promise.all([
       this.prisma.helpTopic.findMany({ orderBy: [{ sort: 'asc' }, { topic: 'asc' }] }),
       this.prisma.department.findMany({ where: { ispublic: 1 }, orderBy: { name: 'asc' } }),
       this.prisma.ticketPriority.findMany({ orderBy: { priority_urgency: 'asc' } }),
@@ -616,6 +616,7 @@ export class HelpTopicsService {
       this.prisma.formField.findMany({ orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
       this.prisma.list.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.listItems.findMany({ where: { status: 1n }, orderBy: [{ list_id: 'asc' }, { sort: 'asc' }] }),
+      this.prisma.config.findUnique({ where: { namespace_key: { namespace: 'core', key: 'default_help_topic' } } }),
     ]);
     // Ensure legacy zero-flag rows are active *before* filtering the public list.
     if (topics.length && topics.every(topic => asNumber(topic.flags) === 0)) {
@@ -779,12 +780,18 @@ export class HelpTopicsService {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
 
+    const configuredDefaultTopicId = asString(defaultTopicCfg?.value || '').trim();
+    const defaultTopicId = configuredDefaultTopicId && configuredDefaultTopicId !== '0' && publicTopics.some(t => t.id === configuredDefaultTopicId)
+      ? configuredDefaultTopicId
+      : '';
+
     return {
       topics: publicTopics,
       departments: departments
         .filter(row => !(asNumber(row.flags) & 8))
         .map(row => ({ id: asString(row.id), name: row.name })),
       ticketDetailsForm: defaultTicketDetailsForm,
+      defaultTopicId,
     };
   }
 }

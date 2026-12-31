@@ -8,6 +8,8 @@ import { CompanyController, CompanyPublicController } from './company.controller
 import { CompanyService } from './company.service';
 import { SystemSettingsController } from './system-settings.controller';
 import { SystemSettingsService } from './system-settings.service';
+import { TicketSettingsController } from './ticket-settings.controller';
+import { TicketSettingsService } from './ticket-settings.service';
 import { SystemLogsController } from './system-logs.controller';
 import { SystemLogsService } from './system-logs.service';
 import { SystemInfoController } from './system-info.controller';
@@ -20,6 +22,8 @@ import { ListsController } from './lists.controller';
 import { ListsService } from './lists.service';
 import { TicketStatusesController } from './ticket-statuses.controller';
 import { TicketStatusesService } from './ticket-statuses.service';
+import { QueuesController } from './queues.controller';
+import { QueuesService } from './queues.service';
 import { FiltersController } from './filters.controller';
 import { FiltersService } from './filters.service';
 import { KnowledgebaseController } from './knowledgebase.controller';
@@ -38,11 +42,13 @@ import { NotificationsModule } from '../notifications/notifications.module';
     CompanyController,
     CompanyPublicController,
     SystemSettingsController,
+    TicketSettingsController,
     SystemLogsController,
     SystemInfoController,
     FormsController,
     ListsController,
     TicketStatusesController,
+    QueuesController,
     FiltersController,
     KnowledgebaseController,
   ],
@@ -53,6 +59,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     SchedulesService,
     CompanyService,
     SystemSettingsService,
+    TicketSettingsService,
     SystemLogsService,
     SystemInfoService,
     HelpTopicsService,
@@ -60,11 +67,12 @@ import { NotificationsModule } from '../notifications/notifications.module';
     FormsService,
     ListsService,
     TicketStatusesService,
+    QueuesService,
     FiltersService,
     KnowledgebaseService,
     SlaScheduleService,
     AdminGuard,
   ],
-  exports: [FormsService, ListsService, TicketStatusesService, FiltersService, KnowledgebaseService, SlaScheduleService],
+  exports: [FormsService, ListsService, TicketStatusesService, QueuesService, FiltersService, KnowledgebaseService, SlaScheduleService],
 })
 export class AdminModule {}
