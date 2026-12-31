@@ -47,6 +47,7 @@ import {
   listApiAssignableStaff,
   listApiCannedResponses,
   lockApiTicket,
+  reopenApiClientTicket,
   mergeApiTicket,
   unmergeApiTicket,
   linkApiTicket,
@@ -1235,10 +1236,11 @@ export async function createTicket(input: {
   if (db.banlist.some((b) => b.email.toLowerCase() === requesterEmail)) {
     throw new Error('This email is on the ban list. The ticket was not created.')
   }
-  const openCount = db.tickets.filter((t) => t.userId === user.id && t.status !== 'closed').length
-  if (openCount >= db.settings.maxOpenTickets) {
-    throw new Error(`You already have ${db.settings.maxOpenTickets} open tickets. Close one before opening another.`)
-  }
+  // The maximum open ticket limit and the overlimit notice are enforced by the
+  // backend from ticket settings (max_open_tickets / overlimit_notice_active).
+  // When the limit is exceeded the backend rejects the creation and sends the
+  // requesting user an in-app notification and an email notice, so let the API
+  // be the single source of truth rather than short-circuiting here.
   const topic = db.topics.find((t) => t.id === input.topicId)
   if (!topic || topic.active === false) throw new Error('Select a help topic.')
   let priority = input.priority || topic.priority || db.settings.defaultPriority
@@ -1584,6 +1586,9 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       slaId: row.slaId ? String(row.slaId) : old?.slaId,
       slaName: row.slaName || old?.slaName,
       lockedBy: row.lockedBy,
+      lockMode: row.lockMode,
+      autolockMinutes: row.autolockMinutes,
+      allowClientReopen: row.allowClientReopen,
     }
     idByNumber.set(row.number, mapped.id)
     ownerByNumber.set(row.number, owner)
@@ -1751,7 +1756,7 @@ export async function addReply(input: {
     createdAt: now(),
   })
   ticket.updatedAt = now()
-  if (ticket.status === 'closed' && kind === 'client' && db.settings.allowClientReopen) {
+  if (ticket.status === 'closed' && kind === 'client' && (ticket.allowClientReopen ?? db.settings.allowClientReopen)) {
     ticket.status = 'open'
     ticket.statusId = undefined
     ticket.statusName = undefined
@@ -2406,14 +2411,38 @@ function ticketEvent(ticketId: string, body: string) {
   }
 }
 
-export async function acquireTicketLock(ticketId: string, actor: User) {
+export async function acquireTicketLock(
+  ticketId: string,
+  actor: User,
+  options?: { reason?: 'view' | 'activity' },
+) {
   const db = load()
-  if (!db.settings.autolock) return
   const ticket = db.tickets.find((t) => t.id === ticketId)
-  if (!ticket || ticket.lockedBy) return
+  if (!ticket) return
+  if (ticket.lockedBy && ticket.lockedBy !== actor.id) return
+
+  const effectiveMode =
+    typeof ticket.autolockMinutes === 'number' && ticket.autolockMinutes <= 0
+      ? 0
+      : typeof ticket.lockMode === 'number'
+        ? ticket.lockMode
+        : db.settings.autolock
+          ? 2
+          : 0
+
+  if (effectiveMode === 0) return
+  if (options?.reason === 'view' && effectiveMode !== 1) return
+
+  let acquired = true
   if (/^\d+$/.test(ticketId)) {
     try {
-      await lockApiTicket(ticket.number)
+      const response = (await lockApiTicket(ticket.number)) as {
+        acquired?: boolean
+        disabled?: boolean
+      }
+      if (response?.disabled || response?.acquired === false) {
+        acquired = false
+      }
     } catch (error) {
       if (error instanceof ApiRequestError) {
         await hydrateTicketDetailFromApi(ticketId).catch(() => undefined)
@@ -2421,9 +2450,11 @@ export async function acquireTicketLock(ticketId: string, actor: User) {
       }
     }
   }
+  if (!acquired) return
   const currentDb = load()
   const current = currentDb.tickets.find((t) => t.id === ticketId)
-  if (!current || current.lockedBy) return
+  if (!current || (current.lockedBy && current.lockedBy !== actor.id)) return
+  if (current.lockedBy === actor.id) return
   current.lockedBy = actor.id
   currentDb.messages.push(ticketEvent(ticketId, `Ticket locked by ${actor.name}.`))
   save(currentDb)
@@ -2621,6 +2652,26 @@ export async function editTicketMessage(ticketId: string, messageId: string, bod
 }
 
 export async function reopenTicket(ticketId: string, actor: User) {
+  if (actor.role === 'client') {
+    const db = load()
+    const ticket = db.tickets.find((t) => t.id === ticketId)
+    if (!ticket) return
+    if (/^\d+$/.test(ticket.id)) {
+      const res = await reopenApiClientTicket(ticket.number)
+      setTicketStatus(
+        ticketId,
+        {
+          id: res.ticket.statusId || '',
+          name: res.ticket.statusName || 'Reopened',
+          state: (res.ticket.status as TicketStatus) || 'open',
+        },
+        actor,
+      )
+      return
+    }
+    setTicketStatus(ticketId, { id: '', name: 'open', state: 'open' }, actor)
+    return
+  }
   await setStatus(ticketId, 'open', actor)
 }
 

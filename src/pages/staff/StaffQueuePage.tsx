@@ -38,6 +38,7 @@ import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import { ticketQueues } from "../../layouts/staffNav";
 import {
   getApiAdvancedSearchOptions,
+  getApiQueueCounts,
   listApiQueueTickets,
   listApiQueues,
   type ApiAdvancedSearchOptions,
@@ -147,6 +148,8 @@ export function StaffQueuePage() {
   const [exporting, setExporting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [bulkAssign, setBulkAssign] = useState("__pick__");
+  const [queueBucketCounts, setQueueBucketCounts] = useState(true);
+  const [queueCounts, setQueueCounts] = useState<Record<string, number>>({});
 
   const searchRef = useRef<HTMLInputElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -172,6 +175,9 @@ export function StaffQueuePage() {
       ([queuesResult, optionsResult]) => {
         if (!active) return;
         if (queuesResult.status === "fulfilled") {
+          if (typeof queuesResult.value.queueBucketCounts === "boolean") {
+            setQueueBucketCounts(queuesResult.value.queueBucketCounts);
+          }
           const serverQueues = queuesResult.value.queues
             .filter((queue) => {
               const flags = Number(queue.flags || 0);
@@ -201,21 +207,26 @@ export function StaffQueuePage() {
             (left, right) =>
               left.sort - right.sort || left.title.localeCompare(right.title),
           );
+          const builtinQueueIds = [
+            "open",
+            "answered",
+            "mine",
+            "overdue",
+            "closed",
+            "reopened",
+            "assigned",
+            "unassigned",
+            "pending",
+            "all",
+          ];
+          // Numeric ids are database-backed queues: admin-defined custom queues
+          // (ost_queue, staff_id=0) and the agent's own saved searches. The
+          // server already filters these by owner/disabled state above.
           const visible =
             user?.role === "agent"
-              ? merged.filter((queue) =>
-                  [
-                    "open",
-                    "answered",
-                    "mine",
-                    "overdue",
-                    "closed",
-                    "reopened",
-                    "assigned",
-                    "unassigned",
-                    "pending",
-                    "all",
-                  ].includes(queue.id),
+              ? merged.filter(
+                  (queue) =>
+                    builtinQueueIds.includes(queue.id) || /^\d+$/.test(queue.id),
                 )
               : merged;
           setCatalog(visible.length ? visible : merged);
@@ -229,6 +240,29 @@ export function StaffQueuePage() {
     };
   }, [user?.id]);
 
+
+  useEffect(() => {
+    if (!queueBucketCounts || !catalog.length) {
+      setQueueCounts({});
+      return;
+    }
+    let active = true;
+    void getApiQueueCounts(
+      catalog.map((queue) => queue.id),
+      effectiveDept,
+    )
+      .then((res) => {
+        if (!active) return;
+        setQueueBucketCounts(res.enabled);
+        setQueueCounts(res.enabled ? res.counts : {});
+      })
+      .catch(() => {
+        if (active) setQueueCounts({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [queueBucketCounts, catalog, effectiveDept, refreshKey]);
 
   useEffect(() => {
     setSearch(qParam);
@@ -599,7 +633,18 @@ export function StaffQueuePage() {
                 : "bg-surface border-line text-ink-700 hover:bg-paper hover:border-brand-200"
             }`}
           >
-            {queue.title}
+            <span>{queue.title}</span>
+            {queueBucketCounts && typeof queueCounts[queue.id] === "number" ? (
+              <span
+                className={`ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+                  queueId === queue.id
+                    ? "bg-white/20 text-white"
+                    : "bg-paper text-ink-600 ring-1 ring-line"
+                }`}
+              >
+                {queueCounts[queue.id]}
+              </span>
+            ) : null}
           </Button>
         ))}
       </div>

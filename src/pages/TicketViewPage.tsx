@@ -7,6 +7,7 @@ import { EmptyState, TicketThread } from '../components/TicketThread'
 import { btnGhost, inputClass} from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useDialogs } from '../context/DialogContext'
+import { useTicketAttachmentSettings } from '../hooks/useTicketAttachmentSettings'
 import { formatDate } from '../lib/format'
 import { printTicket } from '../lib/printTicket'
 import { addReply, canAccessTicket, getDb, getTicket, messagesFor, reopenTicket, subscribe } from '../lib/store'
@@ -24,6 +25,7 @@ export function TicketViewPage() {
   useEffect(() => subscribe(() => setTick((n) => n + 1)), [])
 
   const db = getDb()
+  const ticketAttachments = useTicketAttachmentSettings(db.settings.maxFileSize)
   const guestEmail = params.get('email') ?? ''
   const isGuest = params.get('guest') === '1' && Boolean(guestEmail)
   let ticket = id ? (getTicket(id) ?? db.tickets.find((t) => t.number === id)) : undefined
@@ -48,7 +50,8 @@ export function TicketViewPage() {
   const orgPeer = user?.orgId && owner?.orgId === user.orgId && !isOwner
   const canReply = (user?.role === 'client' && (isOwner || ticket.collaboratorIds?.includes(user.id))) || isGuest
   const canEdit = isOwner && ticket.status !== 'closed'
-  const canReopen = isOwner && ticket.status === 'closed' && db.settings.allowClientReopen
+  const allowClientReopen = ticket.allowClientReopen ?? db.settings.allowClientReopen
+  const canReopen = isOwner && ticket.status === 'closed' && allowClientReopen
 
   async function onReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -187,27 +190,36 @@ export function TicketViewPage() {
             <textarea required name="body" rows={4} className={inputClass + " mt-1"} />
           </label>
           <div className="mt-3">
-            <AttachmentsCard
-              id="client-reply-attachments"
-              files={replyFiles}
-              onFilesChange={setReplyFiles}
-              maxFileSize={db.settings.maxFileSize}
-              error={replyError}
-              onError={setReplyError}
-              disabled={replying}
-            />
+            {ticketAttachments.attachmentsEnabled ? (
+              <AttachmentsCard
+                id="client-reply-attachments"
+                files={replyFiles}
+                onFilesChange={setReplyFiles}
+                maxFiles={ticketAttachments.maxUploads}
+                maxFileSize={ticketAttachments.maxFileSize}
+                allowedExtensions={ticketAttachments.allowedExtensions}
+                accept={ticketAttachments.accept}
+                error={replyError}
+                onError={setReplyError}
+                disabled={replying}
+              />
+            ) : (
+              <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-500">
+                File attachments are currently disabled by the administrator.
+              </p>
+            )}
           </div>
           <Button variant="default" type="submit" disabled={replying} className="mt-3 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
             {replying ? 'Sending…' : 'Send reply'}
           </Button>
-          {ticket.status === 'closed' && db.settings.allowClientReopen ? (
+          {ticket.status === 'closed' && allowClientReopen ? (
             <p className="mt-2 text-xs text-ink-500">Replying will reopen this ticket.</p>
           ) : null}
         </form>
       ) : ticket.status === 'closed' ? (
         <p className="text-sm text-ink-600">
           This ticket is closed.
-          {db.settings.allowClientReopen && isOwner ? ' Use Reopen ticket above, or sign in to reply.' : ' Sign in as the ticket owner to follow up.'}
+          {allowClientReopen && isOwner ? ' Use Reopen ticket above, or sign in to reply.' : ' Sign in as the ticket owner to follow up.'}
         </p>
       ) : (
         <p className="text-sm text-ink-600">Sign in as the ticket owner to reply, or use the guest access link from Check status.</p>

@@ -21,6 +21,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { useAgents } from "../../hooks/useAgents";
 import { useDb } from "../../hooks/useDb";
+import { useTicketAttachmentSettings } from "../../hooks/useTicketAttachmentSettings";
 import { useStaffTicketOptions } from "../../hooks/useStaffTicketOptions";
 import { useTicketPermissions } from "../../hooks/useTicketPermissions";
 import {
@@ -41,6 +42,7 @@ import { Button } from "../../components/ui/button";
 
 export function StaffOpenTicketPage() {
   const db = useDb();
+  const ticketAttachments = useTicketAttachmentSettings(db.settings.maxFileSize);
   const { user } = useAuth();
   const { success: showSuccess, error: showError } = useDialogs();
   const agents = useAgents();
@@ -222,6 +224,9 @@ export function StaffOpenTicketPage() {
           (topic) => topic.active !== false,
         );
         setTopics(loadedTopics);
+        if (res.defaultTopicId && loadedTopics.some((topic) => topic.id === res.defaultTopicId)) {
+          setTopicId((current) => current || res.defaultTopicId || "");
+        }
         if (res.ticketDetailsForm?.fields) {
           setTicketDetailsFields(res.ticketDetailsForm.fields);
         }
@@ -630,12 +635,21 @@ export function StaffOpenTicketPage() {
             </div>
           </div>
           <div className="min-w-0 sm:col-span-2">
-            <AttachmentsCard
-              id="staff-ticket-attachments"
-              files={attachments}
-              onFilesChange={setAttachments}
-              maxFileSize={db.settings.maxFileSize}
-            />
+            {ticketAttachments.attachmentsEnabled ? (
+              <AttachmentsCard
+                id="staff-ticket-attachments"
+                files={attachments}
+                onFilesChange={setAttachments}
+                maxFiles={ticketAttachments.maxUploads}
+                maxFileSize={ticketAttachments.maxFileSize}
+                allowedExtensions={ticketAttachments.allowedExtensions}
+                accept={ticketAttachments.accept}
+              />
+            ) : (
+              <p className="rounded-xl border border-line bg-paper px-4 py-3 text-sm text-ink-500">
+                File attachments are currently disabled in ticket settings.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
             <Button

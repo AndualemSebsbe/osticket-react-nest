@@ -1624,6 +1624,56 @@ export class AdvancedSearchService {
     throw new NotFoundException('Ticket queue not found.');
   }
 
+  async queueCounts(queueIds: string[], staffId: number, deptId?: string) {
+    const bucketCfg = await this.prisma.config.findUnique({
+      where: { namespace_key: { namespace: 'core', key: 'queue_bucket_counts' } },
+    });
+    const enabled = bucketCfg
+      ? !['0', 'false', 'off', 'no'].includes(toLower(bucketCfg.value).trim())
+      : true;
+    if (!enabled) {
+      return { enabled: false, counts: {} as Record<string, number> };
+    }
+
+    await this.overdue.run();
+    const ids = [...new Set((Array.isArray(queueIds) ? queueIds : []).map((id) => toStr(id).trim()).filter(Boolean))];
+    if (!ids.length) {
+      return { enabled: true, counts: {} as Record<string, number> };
+    }
+
+    const baseBundle = await this.loadBundle('');
+    this.ensureQueueFields(baseBundle);
+    const deptFilter = deptId && deptId !== 'all'
+      ? [{ field: 'department', operator: 'equals', value: String(deptId) }]
+      : [];
+
+    const counts: Record<string, number> = {};
+    for (const qid of ids) {
+      try {
+        const queue = await this.resolveTicketQueue(qid, baseBundle, staffId);
+        const keyword = toStr(queue.keyword || '').trim();
+        const bundle = keyword ? await this.loadBundle(keyword) : baseBundle;
+        if (keyword) this.ensureQueueFields(bundle);
+        const result = await this.searchWithBundle(
+          {
+            q: keyword,
+            criteria: [...queue.criteria, ...deptFilter],
+            page: 1,
+            pageSize: 1,
+            savedSearchId: '',
+          },
+          bundle,
+          staffId,
+          toLower(queue.id) === 'answered' ? 'answered' : toLower(queue.id) === 'assigned' ? 'assigned' : 'default',
+        );
+        counts[qid] = Number(result.total || 0);
+      } catch {
+        counts[qid] = 0;
+      }
+    }
+    return { enabled: true, counts };
+  }
+
   async queueSearch(queueId: string, input: any, staffId: number) {
     await this.overdue.run();
     const requestedKeyword = toStr(input?.q || input?.keyword || '').trim();
