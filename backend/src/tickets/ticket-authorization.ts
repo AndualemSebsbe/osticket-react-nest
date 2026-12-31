@@ -177,8 +177,8 @@ export function permissionsForTicket(actor: TicketActor, ticket: TicketLike): Se
     return actor.roles.get(roleId) || new Set();
   }
 
-  // osTicket fallback: use primary role only when assigned and setting enabled.
-  if (actor.usePrimaryRoleOnAssignment && isTicketAssignedToActor(actor, ticket)) {
+  // Cross-department team/staff assignment fallback: allow acting according to primary role.
+  if (isTicketAssignedToActor(actor, ticket) && (actor.usePrimaryRoleOnAssignment || (toInt(ticket.team_id) > 0 && actor.teamIds.has(toInt(ticket.team_id))))) {
     return actor.roles.get(actor.primaryRoleId) || new Set();
   }
 

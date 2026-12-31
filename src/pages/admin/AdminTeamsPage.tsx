@@ -4,6 +4,7 @@ import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
+import { useAuth } from '../../context/AuthContext'
 import { useDialogs } from '../../context/DialogContext'
 import { findMissingFields } from '../../lib/validation'
 import { formatDate } from '../../lib/format'
@@ -66,6 +67,8 @@ function usageSummary(team: ApiTeam) {
 }
 
 export function AdminTeamsPage() {
+  const { user } = useAuth()
+  const isSuperAdmin = user?.role === 'superadmin'
   const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [data, setData] = useState<ApiTeamsResponse>({ teams: [], staff: [] })
   const [loading, setLoading] = useState(true)
@@ -468,6 +471,11 @@ export function AdminTeamsPage() {
                 </label>
                 <Button variant="outline" type="button" className={btnGhost} disabled={!addMemberId} onClick={addMember}>Add member</Button>
               </div>
+              {!isSuperAdmin ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  As a department administrator, you can only add agents from your own department. Teams spanning multiple departments must be created by a superadmin.
+                </p>
+              ) : null}
 
               {draftMembers.length ? (
                 <ul className="divide-y divide-line rounded-xl border border-line">

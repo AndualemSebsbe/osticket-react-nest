@@ -706,6 +706,49 @@ export function StaffOpenTicketPage() {
               </Select>
             </Field>
           </div>
+          <div className="grid gap-3 rounded-xl border border-line bg-paper/50 p-3 sm:col-span-2 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium text-ink-800">
+                Collaborators
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className={btnGhost + " w-full justify-start"}
+                onClick={() => setShowCollaborators(true)}
+              >
+                {"\u{1F465}"} {collaborators.length} ·{" "}
+                {collaborators.length
+                  ? "Manage collaborators"
+                  : "Add collaborators"}
+              </Button>
+              {collaborators.length > 0 ? (
+                <p className="text-xs text-ink-500">
+                  {collaborators.filter((c) => c.active).length} active
+                  {collaborators.some((c) => !c.active)
+                    ? `, ${collaborators.filter((c) => !c.active).length} disabled`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+            <Field label="Ticket notice">
+              <Select
+                value={collaboratorNotice}
+                onValueChange={(value) =>
+                  setCollaboratorNotice(value as "all" | "user" | "none")
+                }
+              >
+                <SelectTrigger className={inputClass}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">User and Collaborators</SelectItem>
+                  <SelectItem value="user">User only</SelectItem>
+                  <SelectItem value="none">None (do not alert)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
           <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
             <Button
               variant="outline"

@@ -55,6 +55,7 @@ import {
   reopenTicket,
   replaceCanned,
   setTicketAssignee,
+  setTicketTeam,
   setTicketBranch,
   setTicketCollaborators,
   setTicketDepartment,
@@ -310,6 +311,7 @@ export function StaffTicketPage() {
   const [statusSaving, setStatusSaving] = useState(false);
   const [deptSaving, setDeptSaving] = useState(false);
   const [assigneeSaving, setAssigneeSaving] = useState(false);
+  const [teamSaving, setTeamSaving] = useState(false);
   const [prioritySaving, setPrioritySaving] = useState(false);
   const [slaSaving, setSlaSaving] = useState(false);
   const [dueSaving, setDueSaving] = useState(false);
@@ -768,7 +770,7 @@ export function StaffTicketPage() {
       )
         return;
     }
-    if (closes && !current.assigneeId) {
+    if (closes && !current.assigneeId && !current.teamId) {
       void showError({
         title: "Assignee Required",
         description: "Assign this ticket before resolving or closing it.",
@@ -934,6 +936,57 @@ export function StaffTicketPage() {
       });
     } finally {
       setAssigneeSaving(false);
+    }
+  }
+
+  async function onTeamChange(teamId: string) {
+    const team = teamId
+      ? (ticketOptions.teams || []).find((item) => item.id === teamId)
+      : undefined;
+    const perm: "ticket.assign" | "ticket.release" = teamId
+      ? "ticket.assign"
+      : "ticket.release";
+    if (
+      !(await requirePermission(
+        perm,
+        current,
+        teamId ? "assign this ticket to a team" : "release this ticket from the team",
+      ))
+    )
+      return;
+    setTeamSaving(true);
+    try {
+      if (/^\d+$/.test(current.id))
+        await updateApiTicket(current.number, {
+          teamId: teamId || "",
+        });
+      setTicketTeam(
+        current.id,
+        teamId || undefined,
+        team?.name ?? (teamId ? current.teamName : undefined),
+        actor,
+      );
+      void showSuccess({
+        title: teamId ? "Team Assigned" : "Team Released",
+        description: teamId
+          ? `Ticket assigned to team ${team?.name || `#${teamId}`}.`
+          : "Ticket has been released from the team.",
+      });
+    } catch (error) {
+      if (
+        await handleError(
+          error,
+          teamId ? "assign this ticket to a team" : "release this ticket from the team",
+        )
+      )
+        return;
+      void showError({
+        title: "Unable to Assign Team",
+        description:
+          error instanceof Error ? error.message : "Could not assign the team.",
+      });
+    } finally {
+      setTeamSaving(false);
     }
   }
 
@@ -2089,7 +2142,7 @@ export function StaffTicketPage() {
               </div>
             </dl>
 
-            {!current.assigneeId ? (
+            {!current.assigneeId && !current.teamId ? (
               <button
                 type="button"
                 className="mt-4 w-full rounded-xl border border-line px-3 py-2 text-sm"
@@ -2104,10 +2157,14 @@ export function StaffTicketPage() {
               <select
                 className={inputClass + " mt-1"}
                 value={current.assigneeId ?? ""}
-                disabled={assigneeSaving}
+                disabled={assigneeSaving || Boolean(current.teamId)}
                 onChange={(e) => void onAssigneeChange(e.target.value)}
               >
-                <option value="">Unassigned</option>
+                <option value="">
+                  {current.teamId
+                    ? `Team ${current.teamName || `#${current.teamId}`}`
+                    : "Unassigned"}
+                </option>
                 {current.assigneeId &&
                 !assignableAgents.some(
                   (agent) => agent.id === current.assigneeId,
@@ -2126,8 +2183,50 @@ export function StaffTicketPage() {
                 <span className="mt-1 block text-xs text-ink-400">
                   Saving assignee…
                 </span>
+              ) : current.teamId ? (
+                <span className="mt-1 block text-xs text-ink-500">
+                  Assigned to Team {current.teamName || `#${current.teamId}`}. An administrator must unassign the team to assign an individual agent.
+                </span>
               ) : null}
             </label>
+            {isAdminRole(actor.role) ? (
+              <label className="mt-3 block text-sm font-medium">
+                Assign to team
+                <select
+                  className={inputClass + " mt-1"}
+                  value={current.teamId ?? ""}
+                  disabled={teamSaving}
+                  onChange={(e) => void onTeamChange(e.target.value)}
+                >
+                  <option value="">No team</option>
+                  {current.teamId &&
+                  !(ticketOptions.teams || []).some(
+                    (team) => team.id === current.teamId,
+                  ) ? (
+                    <option value={current.teamId}>
+                      {current.teamName || `Team #${current.teamId}`} (current)
+                    </option>
+                  ) : null}
+                  {(ticketOptions.teams || []).map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+                {teamSaving ? (
+                  <span className="mt-1 block text-xs text-ink-400">
+                    Saving team…
+                  </span>
+                ) : null}
+              </label>
+            ) : current.teamId ? (
+              <div className="mt-3 text-sm">
+                <span className="block font-medium text-ink-700">Assigned team</span>
+                <span className="mt-1 block rounded-xl border border-line bg-paper px-3 py-2 text-ink-700">
+                  Team {current.teamName || `#${current.teamId}`}
+                </span>
+              </div>
+            ) : null}
             <label className="mt-3 block text-sm font-medium">
               Transfer to department
               <select

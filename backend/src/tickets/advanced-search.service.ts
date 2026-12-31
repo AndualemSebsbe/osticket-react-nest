@@ -649,7 +649,11 @@ export class AdvancedSearchService {
     const statusState = toLower(status?.state || status?.name || 'open');
     const dynamicOverdue = Boolean(row.isoverdue) || (statusState !== 'closed' && Boolean(effectiveDue) && new Date(effectiveDue).getTime() <= Date.now());
     const priority = toLower(cdata.priority || 'normal');
-    const assigneeName = assignee ? [assignee.firstname, assignee.lastname].filter(Boolean).join(' ') || assignee.username || assignee.email || '' : 'Unassigned';
+    const assigneeName = assignee
+      ? [assignee.firstname, assignee.lastname].filter(Boolean).join(' ') || assignee.username || assignee.email || ''
+      : team
+        ? `Team ${team.name}`
+        : 'Unassigned';
 
     const fields = new Map<string, FieldValue>();
     this.setField(fields, 'number', row.number || ticketId, toStr(row.number || ticketId), 'text');
@@ -659,7 +663,12 @@ export class AdvancedSearchService {
     this.setField(fields, 'source', source, source === 'api' ? 'API' : source ? source[0].toUpperCase() + source.slice(1) : 'Other', 'select');
     this.setField(fields, 'department', row.dept_id ? toStr(row.dept_id) : '', department?.name || '', 'select');
     this.setField(fields, 'topic', row.topic_id ? toStr(row.topic_id) : '', topic?.topic || '', 'select');
-    this.setField(fields, 'assignee', toStr(row.staff_id || 0), assigneeName, 'select');
+    const assigneeRaw = assignee
+      ? toStr(row.staff_id)
+      : team
+        ? `team:${toStr(row.team_id)}`
+        : '0';
+    this.setField(fields, 'assignee', assigneeRaw, assigneeName, 'select');
     this.setField(fields, 'team', row.team_id ? toStr(row.team_id) : '', team?.name || '', 'select');
     this.setField(fields, 'sla', row.sla_id ? toStr(row.sla_id) : '', sla?.name || '', 'select');
     this.setField(fields, 'branch', cdata.branch_id ? toStr(cdata.branch_id) : '', branch?.name || '', 'select');
@@ -683,7 +692,7 @@ export class AdvancedSearchService {
     this.setField(fields, 'employee_id', cdata.employee_id || '', toStr(cdata.employee_id || ''), 'text');
     this.setField(fields, 'isoverdue', dynamicOverdue, dynamicOverdue ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'isanswered', isAnswered, isAnswered ? 'Yes' : 'No', 'boolean');
-    this.setField(fields, 'isassigned', Number(row.staff_id || 0) > 0, Number(row.staff_id || 0) > 0 ? 'Yes' : 'No', 'boolean');
+    this.setField(fields, 'isassigned', Number(row.staff_id || 0) > 0 || Number(row.team_id || 0) > 0, Number(row.staff_id || 0) > 0 || Number(row.team_id || 0) > 0 ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'ismerged', Boolean(row.ticket_pid), Boolean(row.ticket_pid) ? 'Yes' : 'No', 'boolean');
     this.setField(fields, 'thread_count', entries.length, String(entries.length), 'number');
     this.setField(fields, 'attachment_count', bundle.attachmentsByTicket.get(ticketId) || 0, String(bundle.attachmentsByTicket.get(ticketId) || 0), 'number');
@@ -1064,9 +1073,12 @@ export class AdvancedSearchService {
   private ticketInScope(row: any, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
     if (scope.isSuperadmin) return true;
     if (scope.isAdmin) {
-      // Department admins see all tickets whose department matches their own
-      // (open, answered, overdue, closed, unassigned, pending).
-      return scope.deptIds.has(Number(row.dept_id));
+      // Department admins see all tickets in their department plus any cross-department
+      // tickets assigned to a team they belong to.
+      return (
+        scope.deptIds.has(Number(row.dept_id)) ||
+        (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)))
+      );
     }
     const mine = Number(row.staff_id) === scope.staffId ||
       (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id)));
@@ -1092,6 +1104,8 @@ export class AdvancedSearchService {
 
   private ticketInAssignedScope(row: any, bundle: SearchBundle, scope: Awaited<ReturnType<AdvancedSearchService['staffTicketScope']>>) {
     if (scope.isSuperadmin || scope.isAdmin) return this.ticketInScope(row, scope);
+    if (Number(row.staff_id) === scope.staffId) return true;
+    if (Number(row.team_id) !== 0 && scope.teamIds.has(Number(row.team_id))) return true;
     const ticketId = toStr(row.ticket_id);
     const assignerIds = bundle.assignedByStaffIdsByTicket.get(ticketId);
     return Boolean(assignerIds?.has(String(scope.staffId)));
@@ -1232,7 +1246,11 @@ export class AdvancedSearchService {
       requesterName: user?.name || '',
       requesterEmail: userEmail?.address || '',
       requesterId: toStr(row.user_id),
-      assignee: assignee ? [assignee.firstname, assignee.lastname].filter(Boolean).join(' ') || assignee.username || assignee.email || '' : 'Unassigned',
+      assignee: assignee
+        ? [assignee.firstname, assignee.lastname].filter(Boolean).join(' ') || assignee.username || assignee.email || ''
+        : team
+          ? `Team ${team.name}`
+          : 'Unassigned',
       assigneeEmail: assignee?.email || '',
       assigneeStaffId: toStr(row.staff_id || 0),
       team: team?.name || '',
@@ -1246,7 +1264,7 @@ export class AdvancedSearchService {
       orgId: toStr(user?.org_id || 0),
       overdue: dynamicOverdue,
       answered: Boolean(record.fields.get('isanswered')?.raw),
-      assigned: Number(row.staff_id || 0) > 0,
+      assigned: Number(row.staff_id || 0) > 0 || Number(row.team_id || 0) > 0,
       createdAt: row.created?.toISOString?.() || row.created,
       updatedAt: row.updated?.toISOString?.() || row.updated,
       dueAt: effectiveDue ? new Date(effectiveDue).toISOString() : null,

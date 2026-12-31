@@ -1030,6 +1030,7 @@ export interface ApiStaffTicketOptions {
   topics: Array<{ id: string; name: string; deptId: string }>;
   priorities: Ticket["priority"][];
   slas: Array<{ id: string; name: string; graceHours: number; scheduleId: string }>;
+  teams?: Array<{ id: string; name: string; leadId?: string }>;
 }
 export function getApiStaffTicketOptions(token: string) {
   return request<ApiStaffTicketOptions>("/staff/ticket-options", {
@@ -1044,6 +1045,7 @@ export function updateApiTicket(
     priority?: Ticket["priority"];
     assignee?: string;
     assigneeEmail?: string;
+    teamId?: string;
     department?: string;
     topic?: string;
     overdue?: boolean;

@@ -143,20 +143,20 @@ export class AdminController {
 
   // ========== TEAMS (assignment groups) ==========
   @Get('admin/teams')
-  async listTeams() { return await this.teams.list(); }
+  async listTeams(@Req() req: any) { return await this.teams.list(this.actor(req)); }
 
   @Get('admin/teams/:id')
-  async getTeam(@Param('id') id: string) { return await this.teams.get(Number(id)); }
+  async getTeam(@Param('id') id: string, @Req() req: any) { return await this.teams.get(Number(id), this.actor(req)); }
 
   @Post('admin/teams')
-  async createTeam(@Body() body: any) { return await this.teams.create(body); }
+  async createTeam(@Body() body: any, @Req() req: any) { return await this.teams.create(body, this.actor(req)); }
 
   @Post('admin/teams/mass-action')
-  async massTeamAction(@Body() body: any) { return await this.teams.massAction(String(body.action || ''), body.ids || []); }
+  async massTeamAction(@Body() body: any, @Req() req: any) { return await this.teams.massAction(String(body.action || ''), body.ids || [], this.actor(req)); }
 
   @Put('admin/teams/:id')
-  async updateTeam(@Param('id') id: string, @Body() body: any) { return await this.teams.update(Number(id), body); }
+  async updateTeam(@Param('id') id: string, @Body() body: any, @Req() req: any) { return await this.teams.update(Number(id), body, this.actor(req)); }
 
   @Delete('admin/teams/:id')
-  async removeTeam(@Param('id') id: string) { return await this.teams.remove(Number(id)); }
+  async removeTeam(@Param('id') id: string, @Req() req: any) { return await this.teams.remove(Number(id), this.actor(req)); }
 }

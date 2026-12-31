@@ -138,10 +138,16 @@ function resolveAssignmentAudit(
   const m = method.toUpperCase();
   const p = path.toLowerCase();
   const ticket = result?.ticket && typeof result.ticket === 'object' ? result.ticket : null;
-  const assignedTo = String(ticket?.assignee || '').trim();
+  const assignedTo = String(ticket?.assignee || ticket?.teamName || '').trim();
   const assignedToEmail = String(ticket?.assigneeEmail || '').trim();
   const assignedStaffId = String(ticket?.assigneeStaffId || '').trim();
-  const hasResolvedAssignee = Boolean(assignedTo || assignedToEmail || (assignedStaffId && assignedStaffId !== '0'));
+  const assignedTeamId = String(ticket?.teamId || '').trim();
+  const hasResolvedAssignee = Boolean(
+    assignedTo ||
+      assignedToEmail ||
+      (assignedStaffId && assignedStaffId !== '0') ||
+      (assignedTeamId && assignedTeamId !== '0'),
+  );
   const actorId = String(actor?.id || '').trim();
   const actorEmail = String(actor?.email || '').trim().toLowerCase();
   const actorName = String(actor?.name || actor?.email || '').trim();
@@ -436,6 +442,11 @@ function formatActionLabel(
   if (m === 'DELETE' && /^tickets\/search\/saved\/[^/]+$/.test(p)) return 'deleted a saved ticket search';
   if (m === 'PUT' && p === 'tickets/search/settings') return 'updated ticket search settings';
 
+  if (m === 'POST' && /^admin\/teams$/.test(p)) return `created team${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
+  if ((m === 'PUT' || m === 'PATCH') && /^admin\/teams\/[^/]+$/.test(p)) return `updated team${params?.id ? ` #${params.id}` : ''}${body?.name ? ` "${String(body.name).slice(0, 80)}"` : ''}`;
+  if (m === 'DELETE' && /^admin\/teams\/[^/]+$/.test(p)) return `deleted team${params?.id ? ` #${params.id}` : ''}`;
+  if (m === 'POST' && /^admin\/teams\/mass-action$/.test(p)) return `ran bulk action${body?.action ? ` (${String(body.action).slice(0, 32)})` : ''} on teams`;
+
   if (m === 'POST' && /^admin\/agents$/.test(p)) return `created staff/agent${body?.email ? ` (${String(body.email).slice(0, 80)})` : ''}`;
   if ((m === 'PUT' || m === 'PATCH') && /^admin\/agents\/[^/]+$/.test(p)) return `updated staff/agent${params?.id ? ` #${params.id}` : ''}`;
   if (m === 'DELETE' && /^admin\/agents\/[^/]+$/.test(p)) return `deleted staff/agent${params?.id ? ` #${params.id}` : ''}`;
@@ -610,7 +621,10 @@ export class AdminAuditInterceptor implements NestInterceptor {
             };
           }
         } else if (/^admin\/teams\/[^/]+$/.test(p)) {
-          const row = await this.prisma.team.findUnique({ where: { team_id: idBig } });
+          const [row, members] = await Promise.all([
+            this.prisma.team.findUnique({ where: { team_id: idBig } }),
+            this.prisma.teamMember.findMany({ where: { team_id: idBig }, select: { staff_id: true, flags: true }, orderBy: { staff_id: 'asc' } }),
+          ]);
           if (row) {
             return {
               kind: 'entity',
@@ -618,6 +632,8 @@ export class AdminAuditInterceptor implements NestInterceptor {
                 name: normalizeDiffValue(row.name),
                 leadId: normalizeDiffValue(row.lead_id),
                 isenabled: Number(row.flags) & 1 ? 'Enabled' : 'Disabled',
+                disableAlerts: Number(row.flags) & 2 ? 'Disabled' : 'Enabled',
+                members: members.map((m) => `${String(m.staff_id)}${Number(m.flags) & 1 ? ':alerts' : ''}`).join(','),
                 notes: normalizeDiffValue(row.notes),
               },
             };
@@ -774,12 +790,17 @@ export class AdminAuditInterceptor implements NestInterceptor {
             };
           }
         } else if (/^admin\/teams\/[^/]+$/.test(p)) {
-          const row = await this.prisma.team.findUnique({ where: { team_id: idBig } });
+          const [row, members] = await Promise.all([
+            this.prisma.team.findUnique({ where: { team_id: idBig } }),
+            this.prisma.teamMember.findMany({ where: { team_id: idBig }, select: { staff_id: true, flags: true }, orderBy: { staff_id: 'asc' } }),
+          ]);
           if (row) {
             afterFields = {
               name: normalizeDiffValue(row.name),
               leadId: normalizeDiffValue(row.lead_id),
               isenabled: Number(row.flags) & 1 ? 'Enabled' : 'Disabled',
+              disableAlerts: Number(row.flags) & 2 ? 'Disabled' : 'Enabled',
+              members: members.map((m) => `${String(m.staff_id)}${Number(m.flags) & 1 ? ':alerts' : ''}`).join(','),
               notes: normalizeDiffValue(row.notes),
             };
           }

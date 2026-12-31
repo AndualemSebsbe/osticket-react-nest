@@ -1,6 +1,7 @@
-import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, ConflictException, ForbiddenException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiSecurityService } from '../common/api-security.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { AuditActor } from '../common/audit-actor';
 import { assertStaffInScope, scopedDeptId } from '../common/staff-scope';
 import { randomBytes, scryptSync } from 'node:crypto';
@@ -58,6 +59,7 @@ export class AgentsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ApiSecurityService) private readonly security: ApiSecurityService,
+    @Inject(forwardRef(() => NotificationsService)) private readonly notifications: NotificationsService,
   ) {}
 
   private async validateAssignments(deptId: string | number, roleId: string | number, deptAccess: DeptAccessInput[] = [], teams: TeamInput[] = []) {
@@ -309,6 +311,22 @@ export class AgentsService {
   
       return s;
     });
+
+    if (input.teams?.length) {
+      const teamRows = await this.prisma.team.findMany({
+        where: { team_id: { in: input.teams.map(t => toKey(t.teamId)) } },
+        select: { team_id: true, name: true },
+      });
+      for (const team of teamRows) {
+        await this.notifications.notifyTeamLifecycle({
+          action: 'updated',
+          teamId: team.team_id,
+          teamName: team.name,
+          addedMemberIds: [s.staff_id],
+        });
+      }
+    }
+
     return { saved: true, id: toStr(s.staff_id) };
   }
 
@@ -357,6 +375,10 @@ export class AgentsService {
       def_assn_role: input.usePrimaryRoleOnAssignment !== undefined ? Boolean(input.usePrimaryRoleOnAssignment) : Boolean(oldExtra.def_assn_role),
     });
     const passwd = input.password ? hashPassword(input.password) : undefined;
+
+    const previousTeams = input.teams !== undefined
+      ? await this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) }, select: { team_id: true } })
+      : [];
 
     await this.prisma.$transaction(async (tx) => {
       await tx.staff.update({
@@ -422,6 +444,41 @@ export class AgentsService {
     });
     if (shouldRevokeSessions) {
       await this.security.revokeAllForAccount('staff', staffId, existing.email || undefined);
+    }
+
+    if (input.teams !== undefined) {
+      const prevTeamIds = new Set(previousTeams.map(t => toStr(t.team_id)));
+      const nextTeamIds = new Set(input.teams.map(t => toStr(t.teamId)));
+      const addedTeamIds = [...nextTeamIds].filter(id => !prevTeamIds.has(id));
+      const removedTeamIds = [...prevTeamIds].filter(id => !nextTeamIds.has(id));
+      const changedIds = [...addedTeamIds, ...removedTeamIds].map(id => toKey(id));
+      if (changedIds.length) {
+        const teamRows = await this.prisma.team.findMany({
+          where: { team_id: { in: changedIds } },
+          select: { team_id: true, name: true },
+        });
+        const nameById = new Map(teamRows.map(t => [toStr(t.team_id), t.name]));
+        for (const id of addedTeamIds) {
+          await this.notifications.notifyTeamLifecycle({
+            action: 'updated',
+            teamId: id,
+            teamName: nameById.get(id) || `Team #${id}`,
+            actorStaffId: actor?.id,
+            actorName: actor?.name || actor?.email,
+            addedMemberIds: [staffId],
+          });
+        }
+        for (const id of removedTeamIds) {
+          await this.notifications.notifyTeamLifecycle({
+            action: 'updated',
+            teamId: id,
+            teamName: nameById.get(id) || `Team #${id}`,
+            actorStaffId: actor?.id,
+            actorName: actor?.name || actor?.email,
+            removedMemberIds: [staffId],
+          });
+        }
+      }
     }
 
     return { saved: true, id: toStr(staffId) };

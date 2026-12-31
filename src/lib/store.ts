@@ -1563,6 +1563,8 @@ function replaceTicketSnapshot(tickets: ApiPersistedTicket[], messages: ApiPersi
       branchId: row.branchId,
       branchName: row.branchName,
       assigneeId: assignee?.id,
+      teamId: (row as any).teamId ? String((row as any).teamId) : undefined,
+      teamName: (row as any).teamName ? String((row as any).teamName) : undefined,
       collaboratorIds,
       collaborators: row.collaborators || old?.collaborators || [],
       fromEmail: row.fromEmail,
@@ -1846,6 +1848,28 @@ export function setTicketAssignee(ticketId: string, assigneeId: string | undefin
     createdAt: now(),
   })
   db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `${previous} → ${name ?? 'Unassigned'}` })
+  save(db)
+  emit()
+}
+
+export function setTicketTeam(ticketId: string, teamId: string | undefined, teamName: string | undefined, actor: User) {
+  const db = load()
+  const current = db.tickets.find((item) => item.id === ticketId)
+  if (!current) return
+  const previous = current.teamName || current.teamId || 'Unassigned'
+  current.teamId = teamId || undefined
+  current.teamName = teamId ? (teamName || `Team #${teamId}`) : undefined
+  current.updatedAt = now()
+  db.messages.push({
+    id: id(),
+    ticketId,
+    authorId: 'system',
+    authorName: 'System',
+    kind: 'system',
+    body: current.teamName ? `Assigned to team ${current.teamName} by ${actor.name}.` : `Released from team by ${actor.name}.`,
+    createdAt: now(),
+  })
+  db.audits.unshift({ id: id(), createdAt: now(), actorId: actor.id, actorName: actor.name, objectType: 'ticket', objectId: ticketId, action: 'assign', details: `Team: ${previous} → ${current.teamName ?? 'Unassigned'}` })
   save(db)
   emit()
 }

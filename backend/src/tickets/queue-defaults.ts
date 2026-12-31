@@ -158,7 +158,7 @@ export const BUILTIN_TICKET_QUEUES: BuiltinQueue[] = [
     filter: '',
     criteria: [
       { field: 'status', operator: 'equals', value: 'open' },
-      { field: 'assignee', operator: 'not_equals', value: '0' },
+      { field: 'isassigned', operator: 'equals', value: 'true' },
     ],
     columns: OPEN_COLUMNS,
     sortBy: { field: 'updated', direction: 'desc' },
@@ -173,7 +173,7 @@ export const BUILTIN_TICKET_QUEUES: BuiltinQueue[] = [
     filter: '',
     criteria: [
       { field: 'status', operator: 'equals', value: 'open' },
-      { field: 'assignee', operator: 'equals', value: '0' },
+      { field: 'isassigned', operator: 'equals', value: 'false' },
     ],
     columns: OPEN_COLUMNS,
     sortBy: { field: 'updated', direction: 'desc' },

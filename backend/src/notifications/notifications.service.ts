@@ -143,6 +143,63 @@ export class NotificationsService {
     }
   }
 
+  private async teamAlertStaffIds(
+    teamId: bigint | number | string | null | undefined,
+    options?: {
+      respectEnabled?: boolean;
+      respectTeamNoAlerts?: boolean;
+      respectMemberAlerts?: boolean;
+      includeLead?: boolean;
+    },
+  ): Promise<{ teamName: string; leadId: number | null; staffIds: number[] }> {
+    const id = biOrNull(teamId);
+    if (!id) return { teamName: '', leadId: null, staffIds: [] };
+    const team = await this.prisma.team.findUnique({ where: { team_id: id } });
+    if (!team) return { teamName: '', leadId: null, staffIds: [] };
+
+    const flags = Number(team.flags || 0);
+    const respectEnabled = options?.respectEnabled ?? true;
+    const respectTeamNoAlerts = options?.respectTeamNoAlerts ?? true;
+    const respectMemberAlerts = options?.respectMemberAlerts ?? true;
+    const includeLead = options?.includeLead ?? true;
+
+    if (respectEnabled && (flags & 1) === 0) {
+      return { teamName: team.name || '', leadId: Number(team.lead_id || 0) || null, staffIds: [] };
+    }
+    if (respectTeamNoAlerts && (flags & 2) !== 0) {
+      return { teamName: team.name || '', leadId: Number(team.lead_id || 0) || null, staffIds: [] };
+    }
+
+    const members = await this.prisma.teamMember.findMany({
+      where: { team_id: id },
+      select: { staff_id: true, flags: true },
+    });
+
+    const candidateIds = new Set<number>();
+    for (const member of members) {
+      const staffId = Number(member.staff_id || 0);
+      if (staffId <= 0) continue;
+      if (respectMemberAlerts && (Number(member.flags || 0) & 1) === 0) continue;
+      candidateIds.add(staffId);
+    }
+    const leadId = Number(team.lead_id || 0) || null;
+    if (includeLead && leadId && leadId > 0) {
+      candidateIds.add(leadId);
+    }
+    if (!candidateIds.size) {
+      return { teamName: team.name || '', leadId, staffIds: [] };
+    }
+    const active = await this.prisma.staff.findMany({
+      where: { staff_id: { in: [...candidateIds] }, isactive: 1 },
+      select: { staff_id: true },
+    });
+    return {
+      teamName: team.name || '',
+      leadId,
+      staffIds: active.map((s) => Number(s.staff_id)),
+    };
+  }
+
   private async ticketAudience(ticketId: bigint): Promise<{ clients: bigint[]; staff: number[] }> {
     const row = await this.prisma.ticket.findUnique({ where: { ticket_id: ticketId } });
     if (!row) return { clients: [], staff: [] };
@@ -163,45 +220,57 @@ export class NotificationsService {
     if (Number(row.staff_id) > 0) {
       staffIds = [Number(row.staff_id)];
     } else {
-      const deptId = Number(row.dept_id || 0);
-      const [superAdmins, deptStaff, deptAccess] = await Promise.all([
-        this.prisma.staff.findMany({
-          where: { isactive: 1, issuperadmin: 1 },
-          select: { staff_id: true },
-        }),
-        deptId > 0
-          ? this.prisma.staff.findMany({
-              where: { isactive: 1, issuperadmin: 0, dept_id: deptId },
-              select: { staff_id: true },
-            })
-          : Promise.resolve([]),
-        deptId > 0
-          ? this.prisma.staffDeptAccess.findMany({
-              where: { dept_id: deptId },
-              select: { staff_id: true },
-            })
-          : Promise.resolve([]),
-      ]);
-      const ids = new Set<number>([
-        ...superAdmins.map((s) => Number(s.staff_id)),
-        ...deptStaff.map((s) => Number(s.staff_id)),
-      ]);
-      const accessIds = deptAccess
-        .map((a) => Number(a.staff_id))
-        .filter((id) => id > 0 && !ids.has(id));
-      if (accessIds.length) {
-        const activeDeptAgents = await this.prisma.staff.findMany({
-          where: {
-            staff_id: { in: accessIds },
-            isactive: 1,
-            isadmin: 0,
-            issuperadmin: 0,
-          },
-          select: { staff_id: true },
-        });
-        for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+      const teamStaff = Number(row.team_id) > 0
+        ? (await this.teamAlertStaffIds(row.team_id, {
+            respectEnabled: true,
+            respectTeamNoAlerts: false,
+            respectMemberAlerts: true,
+            includeLead: true,
+          })).staffIds
+        : [];
+      if (teamStaff.length) {
+        staffIds = teamStaff;
+      } else {
+        const deptId = Number(row.dept_id || 0);
+        const [superAdmins, deptStaff, deptAccess] = await Promise.all([
+          this.prisma.staff.findMany({
+            where: { isactive: 1, issuperadmin: 1 },
+            select: { staff_id: true },
+          }),
+          deptId > 0
+            ? this.prisma.staff.findMany({
+                where: { isactive: 1, issuperadmin: 0, dept_id: deptId },
+                select: { staff_id: true },
+              })
+            : Promise.resolve([]),
+          deptId > 0
+            ? this.prisma.staffDeptAccess.findMany({
+                where: { dept_id: deptId },
+                select: { staff_id: true },
+              })
+            : Promise.resolve([]),
+        ]);
+        const ids = new Set<number>([
+          ...superAdmins.map((s) => Number(s.staff_id)),
+          ...deptStaff.map((s) => Number(s.staff_id)),
+        ]);
+        const accessIds = deptAccess
+          .map((a) => Number(a.staff_id))
+          .filter((id) => id > 0 && !ids.has(id));
+        if (accessIds.length) {
+          const activeDeptAgents = await this.prisma.staff.findMany({
+            where: {
+              staff_id: { in: accessIds },
+              isactive: 1,
+              isadmin: 0,
+              issuperadmin: 0,
+            },
+            select: { staff_id: true },
+          });
+          for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+        }
+        staffIds = [...ids];
       }
-      staffIds = [...ids];
     }
     return {
       clients: [...clientIds].map((id) => BigInt(id)),
@@ -247,18 +316,13 @@ export class NotificationsService {
       });
       if (assigned) ids.add(Number(assigned.staff_id));
     } else if (assignedTeamId > 0) {
-      const teamMembers = await this.prisma.teamMember.findMany({
-        where: { team_id: BigInt(assignedTeamId) },
-        select: { staff_id: true },
+      const { staffIds: teamStaffIds } = await this.teamAlertStaffIds(assignedTeamId, {
+        respectEnabled: true,
+        respectTeamNoAlerts: false,
+        respectMemberAlerts: true,
+        includeLead: true,
       });
-      const memberIds = teamMembers.map((member) => Number(member.staff_id)).filter((id) => id > 0);
-      if (memberIds.length) {
-        const activeMembers = await this.prisma.staff.findMany({
-          where: { staff_id: { in: memberIds }, isactive: 1 },
-          select: { staff_id: true },
-        });
-        for (const member of activeMembers) ids.add(Number(member.staff_id));
-      }
+      for (const id of teamStaffIds) ids.add(id);
     } else if (deptId > 0) {
       const [deptStaff, deptAccess] = await Promise.all([
         this.prisma.staff.findMany({
@@ -384,10 +448,11 @@ export class NotificationsService {
     if (!ticketId) return [];
     const row = await this.prisma.ticket.findUnique({
       where: { ticket_id: ticketId },
-      select: { dept_id: true },
+      select: { dept_id: true, team_id: true },
     });
     if (!row) return [];
     const deptId = Number(row.dept_id || 0);
+    const teamId = Number(row.team_id || 0);
     const ids = new Set<number>();
 
     const [superAdmins, deptStaff, deptAccess] = await Promise.all([
@@ -426,6 +491,16 @@ export class NotificationsService {
         select: { staff_id: true },
       });
       for (const agent of activeDeptAgents) ids.add(Number(agent.staff_id));
+    }
+
+    if (teamId > 0) {
+      const { staffIds: teamStaffIds } = await this.teamAlertStaffIds(teamId, {
+        respectEnabled: true,
+        respectTeamNoAlerts: true,
+        respectMemberAlerts: true,
+        includeLead: true,
+      });
+      for (const id of teamStaffIds) ids.add(id);
     }
 
     return [...ids];
@@ -612,6 +687,203 @@ export class NotificationsService {
       );
     } catch (error) {
       console.warn('[notifications] ticket assignment failed', error);
+    }
+  }
+
+  async notifyTicketAssignedToTeam(
+    ref: TicketNotificationRef,
+    info: {
+      teamId: number | bigint | string;
+      teamName?: string | null;
+      excludeStaffIds?: Array<number | bigint | string>;
+      actorName?: string | null;
+      dedupeKey?: string | null;
+    },
+  ) {
+    try {
+      const { teamName: resolvedTeamName, staffIds } = await this.teamAlertStaffIds(info.teamId, {
+        respectEnabled: true,
+        respectTeamNoAlerts: true,
+        respectMemberAlerts: true,
+        includeLead: true,
+      });
+      if (!staffIds.length) return;
+      const number = clean(ref.number);
+      const subject = clean(ref.subject) || '(no subject)';
+      const requester = clean(ref.requesterName);
+      const teamLabel = clean(info.teamName) || resolvedTeamName || 'your team';
+      const byActor = clean(info.actorName);
+      await this.emitForTicket(
+        ref,
+        {
+          type: 'ticket_assigned',
+          title: `Ticket #${number} assigned to ${teamLabel}`,
+          body: `"${subject}"${requester ? ` from ${requester}` : ''} was assigned to team ${teamLabel}${byActor ? ` by ${byActor}` : ''}.`,
+          dedupeKey: info.dedupeKey || null,
+        },
+        {
+          audience: 'staff',
+          staffIds,
+          excludeStaffIds: info.excludeStaffIds,
+        },
+      );
+    } catch (error) {
+      console.warn('[notifications] ticket team assignment failed', error);
+    }
+  }
+
+  async notifyTeamLifecycle(info: {
+    action: 'created' | 'updated' | 'deleted' | 'enabled' | 'disabled';
+    teamId: string | number | bigint;
+    teamName: string;
+    actorStaffId?: number | string;
+    actorName?: string | null;
+    leadId?: string | number | bigint | null;
+    previousLeadId?: string | number | bigint | null;
+    addedMemberIds?: Array<string | number | bigint>;
+    removedMemberIds?: Array<string | number | bigint>;
+    existingMemberIds?: Array<string | number | bigint>;
+    statusChangedTo?: 'enabled' | 'disabled' | null;
+  }) {
+    try {
+      const teamName = clean(info.teamName) || `Team #${String(info.teamId)}`;
+      const actor = clean(info.actorName) || 'An administrator';
+      const actorIdStr = info.actorStaffId != null ? String(info.actorStaffId) : '';
+      const toNumList = (list?: Array<string | number | bigint>) =>
+        Array.from(new Set((list || []).map((v) => Number(v || 0)).filter((n) => n > 0)));
+
+      const newLeadNum = Number(info.leadId || 0);
+      const prevLeadNum = Number(info.previousLeadId || 0);
+      const addedNums = toNumList(info.addedMemberIds);
+      const removedNums = toNumList(info.removedMemberIds);
+      const existingNums = toNumList(info.existingMemberIds);
+
+      const candidateIds = new Set<number>([
+        ...addedNums,
+        ...removedNums,
+        ...existingNums,
+        ...(newLeadNum > 0 ? [newLeadNum] : []),
+        ...(prevLeadNum > 0 ? [prevLeadNum] : []),
+      ]);
+
+      const activeSet = new Set<number>();
+      if (candidateIds.size) {
+        const activeRows = await this.prisma.staff.findMany({
+          where: { staff_id: { in: [...candidateIds] }, isactive: 1 },
+          select: { staff_id: true },
+        });
+        for (const row of activeRows) activeSet.add(Number(row.staff_id));
+      }
+
+      const notified = new Set<number>();
+      const entries: NotificationEntry[] = [];
+      const stamp = Date.now();
+      const canNotify = (id: number) => id > 0 && activeSet.has(id) && String(id) !== actorIdStr;
+
+      // 1. Lead appointed
+      const leadAppointed =
+        newLeadNum > 0 &&
+        (info.action === 'created' || (info.action === 'updated' && newLeadNum !== prevLeadNum));
+      if (leadAppointed && canNotify(newLeadNum)) {
+        notified.add(newLeadNum);
+        entries.push({
+          recipientType: 'staff',
+          recipientId: newLeadNum,
+          type: 'team_lead_assigned',
+          title: `Appointed Team Lead for ${teamName}`,
+          body: `${actor} appointed you as Team Lead for "${teamName}".`,
+          link: '/scp/tickets',
+          dedupeKey: `team-lead-add:${info.teamId}:${newLeadNum}:${stamp}`,
+        });
+      }
+
+      // 2. Previous lead removed/replaced
+      if (info.action === 'updated' && prevLeadNum > 0 && prevLeadNum !== newLeadNum && canNotify(prevLeadNum)) {
+        notified.add(prevLeadNum);
+        entries.push({
+          recipientType: 'staff',
+          recipientId: prevLeadNum,
+          type: 'team_lead_removed',
+          title: `Team Lead role updated for ${teamName}`,
+          body: `${actor} updated the Team Lead for "${teamName}". You are no longer the Team Lead.`,
+          link: '/scp/tickets',
+          dedupeKey: `team-lead-rem:${info.teamId}:${prevLeadNum}:${stamp}`,
+        });
+      }
+
+      // 3. Added members
+      for (const id of addedNums) {
+        if (!canNotify(id) || (leadAppointed && id === newLeadNum)) continue;
+        notified.add(id);
+        entries.push({
+          recipientType: 'staff',
+          recipientId: id,
+          type: 'team_member_added',
+          title: `Added to team ${teamName}`,
+          body: `${actor} added you to team "${teamName}".`,
+          link: '/scp/tickets',
+          dedupeKey: `team-member-add:${info.teamId}:${id}:${stamp}`,
+        });
+      }
+
+      // 4. Removed members
+      for (const id of removedNums) {
+        if (!canNotify(id)) continue;
+        notified.add(id);
+        entries.push({
+          recipientType: 'staff',
+          recipientId: id,
+          type: 'team_member_removed',
+          title: `Removed from team ${teamName}`,
+          body: `${actor} removed you from team "${teamName}".`,
+          link: '/scp/tickets',
+          dedupeKey: `team-member-rem:${info.teamId}:${id}:${stamp}`,
+        });
+      }
+
+      // 5. Team deleted or enabled/disabled -> notify existing members & lead
+      if (info.action === 'deleted' || info.action === 'enabled' || info.action === 'disabled' || info.statusChangedTo) {
+        const statusWord = info.action === 'deleted' ? 'deleted' : info.statusChangedTo || info.action;
+        const memberTargets = new Set<number>([...existingNums, ...(newLeadNum > 0 ? [newLeadNum] : [])]);
+        for (const id of memberTargets) {
+          if (!canNotify(id) || notified.has(id)) continue;
+          notified.add(id);
+          entries.push({
+            recipientType: 'staff',
+            recipientId: id,
+            type: `team_${statusWord}`,
+            title: `Team "${teamName}" ${statusWord}`,
+            body: info.action === 'deleted'
+              ? `${actor} deleted team "${teamName}". Any assigned tickets or tasks were unassigned.`
+              : `${actor} ${statusWord} team "${teamName}".`,
+            link: '/scp/tickets',
+            dedupeKey: `team-${statusWord}:${info.teamId}:${id}:${stamp}`,
+          });
+        }
+      }
+
+      // 6. Other administrators & superadmins (audit awareness for every stakeholder)
+      const admins = await this.prisma.staff.findMany({
+        where: { isactive: 1, OR: [{ issuperadmin: 1 }, { isadmin: 1 }] },
+        select: { staff_id: true },
+      });
+      for (const admin of admins) {
+        const adminId = Number(admin.staff_id);
+        if (String(adminId) === actorIdStr || notified.has(adminId)) continue;
+        entries.push({
+          recipientType: 'staff',
+          recipientId: adminId,
+          type: `team_${info.action}`,
+          title: `Team "${teamName}" ${info.action}`,
+          body: `${actor} ${info.action} team "${teamName}".`,
+          link: '/scp/admin/teams',
+          dedupeKey: `team-admin-${info.action}:${info.teamId}:${adminId}:${stamp}`,
+        });
+      }
+
+      await this.emit(entries);
+    } catch (error) {
+      console.warn('[notifications] team lifecycle notification failed', error);
     }
   }
 
@@ -1219,17 +1491,13 @@ export class NotificationsService {
 
     // Assigned team members (if any).
     if (teamId > 0) {
-      const members = await this.prisma.teamMember.findMany({
-        where: { team_id: BigInt(teamId) },
-        select: { staff_id: true },
+      const { staffIds: teamStaffIds } = await this.teamAlertStaffIds(teamId, {
+        respectEnabled: true,
+        respectTeamNoAlerts: false,
+        respectMemberAlerts: true,
+        includeLead: true,
       });
-      if (members.length) {
-        const active = await this.prisma.staff.findMany({
-          where: { staff_id: { in: members.map((m) => Number(m.staff_id)) }, isactive: 1 },
-          select: { staff_id: true },
-        });
-        for (const s of active) ids.add(Number(s.staff_id));
-      }
+      for (const id of teamStaffIds) ids.add(id);
     }
 
     // Fallback only if task has no department, assignee, or team.
@@ -1305,23 +1573,23 @@ export class NotificationsService {
       }
       const teamId = Number(info.teamId || 0);
       if (teamId > 0) {
-        const members = await this.prisma.teamMember.findMany({ where: { team_id: BigInt(teamId) }, select: { staff_id: true } });
-        const active = members.length
-          ? await this.prisma.staff.findMany({
-              where: { staff_id: { in: members.map((m) => Number(m.staff_id)) }, isactive: 1 },
-              select: { staff_id: true },
-            })
-          : [];
-        const teamStaffIds = active
-          .map((s) => Number(s.staff_id))
-          .filter((id) => String(id) !== String(info.actorStaffId ?? '') && id !== assigneeId);
+        const { teamName: resolvedTeamName, staffIds } = await this.teamAlertStaffIds(teamId, {
+          respectEnabled: true,
+          respectTeamNoAlerts: true,
+          respectMemberAlerts: true,
+          includeLead: true,
+        });
+        const teamStaffIds = staffIds.filter(
+          (id) => String(id) !== String(info.actorStaffId ?? '') && id !== assigneeId,
+        );
         if (teamStaffIds.length) {
+          const teamLabel = clean(info.teamName) || resolvedTeamName || 'your team';
           await this.emitForTask(
             ref,
             {
               type: 'task_assigned',
-              title: `Task ${label} assigned to ${clean(info.teamName) || 'your team'}`,
-              body: `"${title}" was assigned to ${clean(info.teamName) || 'your team'}.`,
+              title: `Task ${label} assigned to ${teamLabel}`,
+              body: `"${title}" was assigned to ${teamLabel}.`,
             },
             teamStaffIds,
           );
