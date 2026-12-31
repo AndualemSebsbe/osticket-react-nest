@@ -861,6 +861,7 @@ model Ticket {
   topic_id      BigInt           @default(0)
   staff_id      BigInt           @default(0)
   team_id       BigInt           @default(0)
+  created_by    BigInt           @default(0)
   email_id      BigInt           @default(0)
   lock_id       BigInt           @default(0)
   flags         BigInt           @default(0)

@@ -107,7 +107,7 @@ export class AdminService {
   }
 
   async departmentOptions() {
-    const [departments, staff, slas, schedules, emails, templates, roles, access, defaultDeptId] = await Promise.all([
+    const [departments, staff, slas, schedules, emails, templates, roles, access, defaultDeptId, ticketGroups, topicGroups, taskGroups, emailGroups, cannedGroups] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.staff.findMany({ orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] }),
       this.prisma.sla.findMany({ orderBy: { name: 'asc' } }),
@@ -117,7 +117,19 @@ export class AdminService {
       this.prisma.role.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.staffDeptAccess.findMany(),
       this.defaultDepartmentId(),
+      this.prisma.ticket.groupBy({ by: ['dept_id'], where: { dept_id: { gt: 0n } }, _count: { _all: true } }),
+      this.prisma.helpTopic.groupBy({ by: ['dept_id'], where: { dept_id: { gt: 0n } }, _count: { _all: true } }),
+      this.prisma.task.groupBy({ by: ['dept_id'], where: { dept_id: { gt: 0n } }, _count: { _all: true } }),
+      this.prisma.email.groupBy({ by: ['dept_id'], where: { dept_id: { gt: 0 } }, _count: { _all: true } }),
+      this.prisma.cannedResponse.groupBy({ by: ['dept_id'], where: { dept_id: { gt: 0n } }, _count: { _all: true } }),
     ]);
+    const toCountMap = (groups: Array<{ dept_id: bigint | number; _count: { _all: number } }>) =>
+      new Map<string, number>(groups.map(g => [String(g.dept_id), Number(g._count._all || 0)]));
+    const ticketCounts = toCountMap(ticketGroups);
+    const topicCounts = toCountMap(topicGroups);
+    const taskCounts = toCountMap(taskGroups);
+    const emailCounts = toCountMap(emailGroups);
+    const cannedCounts = toCountMap(cannedGroups);
     const staffRows = staff.map(s => ({ id: String(s.staff_id), name: [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username, departmentId: String(s.dept_id) }));
     const lookups = {
       departments: departments.map(d => ({ id: String(d.id), name: d.name })), staff: staffRows,
@@ -128,16 +140,32 @@ export class AdminService {
       roles: roles.map(x => ({ id: String(x.id), name: x.name || '' })),
       defaultDeptId: defaultDeptId ? String(defaultDeptId) : '',
     };
-    const rows = departments.map(d => ({
-      ...this.departmentView(d, lookups),
-      primaryMembers: staffRows
-        .filter(s => s.departmentId === String(d.id))
-        .map(s => ({ ...s, primary: true, roleId: String(staff.find(x => String(x.staff_id) === s.id)?.role_id || 0), alerts: true })),
-      extendedMembers: access
+    const rows = departments.map(d => {
+      const id = String(d.id);
+      const primaryMembers = staffRows
+        .filter(s => s.departmentId === id)
+        .map(s => ({ ...s, primary: true, roleId: String(staff.find(x => String(x.staff_id) === s.id)?.role_id || 0), alerts: true }));
+      const extendedMembers = access
         .filter(a => a.dept_id === Number(d.id))
         .map(a => ({ ...staffRows.find(s => s.id === String(a.staff_id)), primary: false, roleId: String(a.role_id), alerts: Boolean(a.flags & 1) }))
-        .filter(x => x.id && x.departmentId !== String(d.id)),
-    }));
+        .filter(x => x.id && x.departmentId !== id);
+      const ticketCount = ticketCounts.get(id) || 0;
+      const topicCount = topicCounts.get(id) || 0;
+      const taskCount = taskCounts.get(id) || 0;
+      const emailCount = emailCounts.get(id) || 0;
+      const cannedCount = cannedCounts.get(id) || 0;
+      const childCount = departments.filter(other => String(other.pid || '') === id).length;
+      const isDefault = Boolean(defaultDeptId && Number(d.id) === defaultDeptId);
+      const inUse = ticketCount > 0 || topicCount > 0 || taskCount > 0 || emailCount > 0 || cannedCount > 0 || childCount > 0 || primaryMembers.length > 0 || extendedMembers.length > 0;
+      return {
+        ...this.departmentView(d, lookups),
+        primaryMembers,
+        extendedMembers,
+        ticketCount,
+        inUse,
+        canDelete: !isDefault && !inUse,
+      };
+    });
     return { ...lookups, departments: rows };
   }
 
@@ -329,7 +357,49 @@ export class AdminService {
         const rows = await this.prisma.staff.findMany({ orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] });
         const departments = await this.prisma.department.findMany();
         const roles = await this.prisma.role.findMany();
-        return rows.map(s => ({ staffId: String(s.staff_id), id: String(s.staff_id), name: [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username, email: s.email || '', phone: s.phone, role: s.issuperadmin ? 'superadmin' : s.isadmin ? 'admin' : 'agent', active: Boolean(s.isactive), deptId: String(s.dept_id), deptName: departments.find(d => Number(d.id) === s.dept_id)?.name || '', roleId: String(s.role_id), roleName: roles.find(r => Number(r.id) === s.role_id)?.name || '', title: extraOf(s.extra).title || '', departmentAccess: [] }));
+        const [assignedCounts, createdCounts] = await Promise.all([
+          this.prisma.ticket.groupBy({
+            by: ['staff_id'],
+            _count: { _all: true },
+            where: { staff_id: { not: 0 } },
+          }),
+          this.prisma.ticket.groupBy({
+            by: ['created_by'],
+            _count: { _all: true },
+            where: { created_by: { not: 0 } },
+          }),
+        ]);
+        const countsMap = new Map<string, number>();
+        for (const row of assignedCounts) {
+          const id = String(row.staff_id);
+          countsMap.set(id, (countsMap.get(id) || 0) + Number(row._count._all || 0));
+        }
+        for (const row of createdCounts) {
+          const id = String(row.created_by);
+          countsMap.set(id, (countsMap.get(id) || 0) + Number(row._count._all || 0));
+        }
+        return rows.map(s => {
+          const staffIdStr = String(s.staff_id);
+          const ticketCount = countsMap.get(staffIdStr) || 0;
+          return {
+            staffId: staffIdStr,
+            id: staffIdStr,
+            name: [s.firstname, s.lastname].filter(Boolean).join(' ') || s.username,
+            email: s.email || '',
+            phone: s.phone,
+            role: s.issuperadmin ? 'superadmin' : s.isadmin ? 'admin' : 'agent',
+            active: Boolean(s.isactive),
+            deptId: String(s.dept_id),
+            deptName: departments.find(d => Number(d.id) === s.dept_id)?.name || '',
+            roleId: String(s.role_id),
+            roleName: roles.find(r => Number(r.id) === s.role_id)?.name || '',
+            title: extraOf(s.extra).title || '',
+            departmentAccess: [],
+            ticketCount,
+            inUse: ticketCount > 0,
+            canDelete: ticketCount === 0,
+          };
+        });
       }
       case 'users':
       case 'directory-users': {
@@ -727,10 +797,44 @@ export class AdminService {
         break;
       }
       case 'departments': {
-        throw new ConflictException('Departments cannot be deleted.');
+        const id = key(rawId);
+        const existing = await this.prisma.department.findUnique({ where: { id } });
+        if (!existing) throw new NotFoundException('Department not found.');
+        const defaultDeptId = await this.defaultDepartmentId();
+        if (defaultDeptId && Number(id) === defaultDeptId) {
+          throw new ConflictException('The system default department cannot be deleted.');
+        }
+        const [totalDepts, otherPublicDepts, tickets, children, primaryStaff, extendedAccess, topics, tasks, emails, canned] = await Promise.all([
+          this.prisma.department.count(),
+          existing.ispublic ? this.prisma.department.count({ where: { id: { not: id }, ispublic: 1 } }) : Promise.resolve(1),
+          this.prisma.ticket.count({ where: { dept_id: id } }),
+          this.prisma.department.count({ where: { pid: id } }),
+          this.prisma.staff.count({ where: { dept_id: Number(id) } }),
+          this.prisma.staffDeptAccess.count({ where: { dept_id: Number(id) } }),
+          this.prisma.helpTopic.count({ where: { dept_id: id } }),
+          this.prisma.task.count({ where: { dept_id: id } }),
+          this.prisma.email.count({ where: { dept_id: Number(id) } }),
+          this.prisma.cannedResponse.count({ where: { dept_id: id } }),
+        ]);
+        if (totalDepts <= 1) throw new ConflictException('At least one department must remain.');
+        if (existing.ispublic && otherPublicDepts === 0) throw new ConflictException('At least one public department must remain.');
+        if (tickets > 0) throw new ConflictException(`Cannot delete "${existing.name}": it is currently in use by ${tickets} ticket(s).`);
+        if (children > 0 || primaryStaff > 0 || extendedAccess > 0 || topics > 0 || tasks > 0 || emails > 0 || canned > 0) {
+          throw new ConflictException(`Cannot delete "${existing.name}": it is currently in use by related records.`);
+        }
+        await this.prisma.department.delete({ where: { id } });
+        break;
       }
       case 'staff': {
-        const old = await this.prisma.staff.findUnique({ where: { staff_id: Number(rawId) }, select: { staff_id: true, email: true } });
+        const old = await this.prisma.staff.findUnique({ where: { staff_id: Number(rawId) }, select: { staff_id: true, email: true, firstname: true, lastname: true, issuperadmin: true } });
+        if (!old) throw new NotFoundException('Staff not found.');
+        if (old.issuperadmin) throw new ConflictException('Super administrator accounts cannot be deleted from the admin panel.');
+        const ticketCount = await this.prisma.ticket.count({
+          where: { OR: [{ staff_id: Number(rawId) }, { created_by: Number(rawId) }] },
+        });
+        if (ticketCount > 0) {
+          throw new ConflictException(`Cannot delete "${[old.firstname, old.lastname].filter(Boolean).join(' ') || old.email || old.staff_id}": it is currently in use by ${ticketCount} ticket(s).`);
+        }
         await this.prisma.staff.delete({ where: { staff_id: Number(rawId) } });
         if (old) await this.security.revokeAllForAccount('staff', old.staff_id, old.email || undefined);
         break;

@@ -115,6 +115,7 @@ export class TeamsService {
       helpTopicNames: counts.helpTopicNames,
       filterActionCount: counts.filterActions,
       usageCount,
+      canDelete: usageCount === 0,
       created: team.created?.toISOString?.() || '',
       updated: team.updated?.toISOString?.() || '',
     };
@@ -364,6 +365,16 @@ export class TeamsService {
   }
 
   private async deleteTeams(teamIds: bigint[]) {
+    const usage = await this.loadUsage(teamIds);
+    const blocked: string[] = [];
+    for (const teamId of teamIds) {
+      const counts = usage.get(toStr(teamId)) || { tickets: 0, tasks: 0, helpTopics: 0, filterActions: 0 };
+      if (counts.tickets + counts.tasks + counts.helpTopics + counts.filterActions > 0) {
+        const team = await this.prisma.team.findUnique({ where: { team_id: teamId }, select: { team_id: true, name: true } });
+        blocked.push(team ? team.name : toStr(teamId));
+      }
+    }
+    if (blocked.length) throw new ConflictException(`Cannot delete ${blocked.join(', ')}: currently in use by ticket(s), task(s), help topic(s), or filter action(s).`);
     const timestamp = now();
     await this.prisma.$transaction(async tx => {
       await tx.teamMember.deleteMany({ where: { team_id: { in: teamIds } } });

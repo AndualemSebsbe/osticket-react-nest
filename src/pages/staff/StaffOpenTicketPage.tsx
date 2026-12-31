@@ -273,7 +273,8 @@ export function StaffOpenTicketPage() {
     e.preventDefault();
     const form = e.currentTarget;
     if (!user) return;
-    if (!(await requirePermission("ticket.create", null, "create a ticket")))
+    const createDept = topic?.deptId ? { deptId: topic.deptId } : null
+    if (!(await requirePermission("ticket.create", createDept, "create a ticket")))
       return;
     const contactEmailLower = contactEmail.trim().toLowerCase();
     const targetIsOtherStaff = db.users.some(

@@ -2729,6 +2729,7 @@ export class TicketsService {
           topic_id: effectiveTopic?.topic_id || 0n,
           staff_id: staffId,
           team_id: teamId,
+          created_by: opts.staffId ? BigInt(opts.staffId) : 0n,
           sla_id: slaId,
           duedate: explicitDue,
           est_duedate: estimatedDue,

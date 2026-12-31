@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Pencil } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, DataTable, Field, inputClass, PageHeader } from '../../components/ui'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { accountSessionToken, upsertRecord } from '../../lib/store'
 import {
   createApiDepartment,
+  deleteApiDepartment,
   listApiDepartments,
   updateApiDepartment,
   type ApiDepartment,
@@ -97,7 +98,7 @@ function orderDepartments(items: ApiDepartment[]) {
 }
 
 export function AdminDepartmentsPage() {
-  const { success: showSuccess, error: showError } = useDialogs()
+  const { confirm, success: showSuccess, error: showError } = useDialogs()
   const [options, setOptions] = useState<ApiDepartmentOptions>(emptyOptions)
   const [editing, setEditing] = useState<ApiDepartment | 'new' | null>(null)
   const [tab, setTab] = useState<Tab>('settings')
@@ -243,6 +244,32 @@ export function AdminDepartmentsPage() {
     }
   }
 
+  async function remove(department: ApiDepartment) {
+    if (!token) { setError('Administrator session expired. Sign in again.'); return }
+    if (!(await confirm({
+      title: 'Delete department',
+      description: `Delete the “${department.name}” department? This action cannot be undone.`,
+      confirmLabel: 'Delete',
+    }))) return
+    setSaving(true)
+    setError('')
+    try {
+      await deleteApiDepartment(department.id, token)
+      await reload()
+      if (editing !== 'new' && editing?.id === department.id) setEditing(null)
+      void showSuccess({
+        title: 'Department Deleted',
+        description: `Department “${department.name}” has been deleted.`,
+      })
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : 'Could not delete the department.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Department', description: msg })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const initial = editing === 'new' ? undefined : editing
   const editingId = initial?.id || ''
   const isDefault = Boolean(initial?.isDefault)
@@ -292,7 +319,7 @@ export function AdminDepartmentsPage() {
   )
 
   const departmentActions = (department: ApiDepartment) => (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1">
       <Button variant="ghost" size="icon"
         type="button"
         disabled={saving}
@@ -303,6 +330,25 @@ export function AdminDepartmentsPage() {
       >
         <Pencil className="h-4 w-4" />
       </Button>
+      {department.canDelete ? (
+        <Button variant="ghost" size="icon"
+          type="button"
+          disabled={saving}
+          title="Delete department"
+          aria-label={`Delete department ${department.name}`}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+          onClick={() => void remove(department)}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      ) : (
+        <span
+          className="px-2 text-xs text-ink-400"
+          title={department.ticketCount ? `In use by ${department.ticketCount} ticket(s)` : department.isDefault ? 'System default department' : 'In use'}
+        >
+          In use
+        </span>
+      )}
     </div>
   )
 
