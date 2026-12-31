@@ -255,11 +255,18 @@ export function AdminTeamsPage() {
       setError('Select at least one team.')
       return
     }
-    if (action === 'delete' && !(await confirm({
-      title: 'Delete teams',
-      description: `Delete ${selectedIds.length} selected ${selectedIds.length === 1 ? 'team' : 'teams'}? Their members will be removed and assignments cleared.`,
-      confirmLabel: 'Delete',
-    }))) return
+    if (action === 'delete') {
+      const inUse = data.teams.filter(t => selectedIds.includes(t.id) && (t.canDelete === false || (t.usageCount || 0) > 0))
+      if (inUse.length) {
+        setError(`Cannot delete ${inUse.map(t => t.name).join(', ')}: currently in use by ticket(s).`)
+        return
+      }
+      if (!(await confirm({
+        title: 'Delete teams',
+        description: `Delete ${selectedIds.length} selected ${selectedIds.length === 1 ? 'team' : 'teams'}? Their members will be removed and assignments cleared.`,
+        confirmLabel: 'Delete',
+      }))) return
+    }
 
     setSaving(true)
     setError('')
@@ -501,16 +508,25 @@ export function AdminTeamsPage() {
 
             <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
               {selectedTeam ? (
-                <Button variant="ghost" size="icon"
-                  type="button"
-                  disabled={saving}
-                  title="Delete team"
-                  aria-label={`Delete team ${selectedTeam.name}`}
-                  className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
-                  onClick={() => void remove(selectedTeam)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                selectedTeam.canDelete === false ? (
+                  <span
+                    className="mr-auto px-2 text-xs text-ink-400"
+                    title={selectedTeam.usageCount > 0 ? `In use by ${selectedTeam.ticketCount} ticket(s)` : 'In use'}
+                  >
+                    In use
+                  </span>
+                ) : (
+                  <Button variant="ghost" size="icon"
+                    type="button"
+                    disabled={saving}
+                    title="Delete team"
+                    aria-label={`Delete team ${selectedTeam.name}`}
+                    className="mr-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                    onClick={() => void remove(selectedTeam)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )
               ) : null}
               <Button variant="outline" type="button" disabled={saving} className={btnGhost} onClick={closeEditor}>Cancel</Button>
               <Button variant="default" type="submit" disabled={saving} className={btnPrimary}>
@@ -647,16 +663,25 @@ export function AdminTeamsPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon"
-                        type="button"
-                        disabled={saving}
-                        title="Delete team"
-                        aria-label={`Delete team ${team.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                        onClick={() => void remove(team)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {team.canDelete === false ? (
+                        <span
+                          className="px-2 text-xs text-ink-400"
+                          title={team.usageCount > 0 ? `In use by ${team.ticketCount} ticket(s)` : 'In use'}
+                        >
+                          In use
+                        </span>
+                      ) : (
+                        <Button variant="ghost" size="icon"
+                          type="button"
+                          disabled={saving}
+                          title="Delete team"
+                          aria-label={`Delete team ${team.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          onClick={() => void remove(team)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -702,16 +727,25 @@ export function AdminTeamsPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="icon"
-                          type="button"
-                          disabled={saving}
-                          title="Delete team"
-                          aria-label={`Delete team ${team.name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                          onClick={() => void remove(team)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        {team.canDelete === false ? (
+                          <span
+                            className="px-2 text-xs text-ink-400"
+                            title={team.usageCount > 0 ? `In use by ${team.ticketCount} ticket(s)` : 'In use'}
+                          >
+                            In use
+                          </span>
+                        ) : (
+                          <Button variant="ghost" size="icon"
+                            type="button"
+                            disabled={saving}
+                            title="Delete team"
+                            aria-label={`Delete team ${team.name}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            onClick={() => void remove(team)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -484,6 +484,9 @@ export interface ApiDepartment {
   primaryMembers: ApiDepartmentMember[];
   extendedMembers: ApiDepartmentMember[];
   isDefault?: boolean;
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
   path?: string;
   active?: boolean;
 }
@@ -854,6 +857,10 @@ export interface ApiHelpTopic {
   notes: string;
   hint: string;
   sort: number;
+  ticketCount?: number;
+  isDefault?: boolean;
+  inUse?: boolean;
+  canDelete?: boolean;
   forms: ApiHelpTopicFormLink[];
   created?: string;
   updated?: string;
@@ -1009,7 +1016,7 @@ export function massActionApiHelpTopics(
 }
 export interface ApiStaffTicketOptions {
   statuses: TicketStatusOption[];
-  topics: Array<{ id: string; name: string }>;
+  topics: Array<{ id: string; name: string; deptId: string }>;
   priorities: Ticket["priority"][];
   slas: Array<{ id: string; name: string; graceHours: number; scheduleId: string }>;
 }
@@ -1626,6 +1633,9 @@ export interface ApiStaffAccount extends ApiClientUser {
   deptName?: string;
   departmentAccess?: string[];
   roleName?: string;
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
 }
 export function listApiStaff(token: string) {
   return request<{
@@ -2120,6 +2130,9 @@ export interface ApiAgent {
   lastlogin: string | null;
   deptAccess: ApiDeptAccess[];
   teams: ApiTeamMembership[];
+  ticketCount?: number;
+  inUse?: boolean;
+  canDelete?: boolean;
   // Compat
   role: StaffRole;
   active: boolean;
@@ -2182,6 +2195,13 @@ export function updateApiAgent(
 
 export function deleteApiAgent(id: string, token: string) {
   return request<{ deleted: boolean }>("/admin/agents/" + id, {
+    method: "DELETE",
+    headers: { "x-user-session": token },
+  });
+}
+
+export function deleteApiStaff(id: string, token: string) {
+  return request<{ deleted: boolean }>("/admin/staff/" + id, {
     method: "DELETE",
     headers: { "x-user-session": token },
   });
@@ -2355,6 +2375,7 @@ export interface ApiTeam {
   helpTopicNames: string[];
   filterActionCount: number;
   usageCount: number;
+  canDelete?: boolean;
   created: string;
   updated: string;
 }

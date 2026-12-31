@@ -57,6 +57,7 @@ export class AdminController {
 
   @Get('admin/staff') async staff() { return { staff:await this.admin.list('staff'),departments:await this.admin.list('departments'),roles:[] }; }
   @Post('admin/staff') async saveStaff(@Body() body:any) { const row=body.staffId?await this.admin.update('staff',body.staffId,body):await this.admin.create('staff',body); return row?.id ? row : { saved:true,id:String(row?.staff_id) }; }
+  @Delete('admin/staff/:id') async deleteStaff(@Param('id') id:string) { return await this.admin.remove('staff',id); }
   @Get('admin/users') async users() { return { users:await this.admin.list('users') }; }
   @Patch('admin/users/verification') verify(@Body() body:any) { return this.admin.updateVerification(body); }
   @Get('admin/directory-users') async directoryUsers() { return { users:await this.admin.list('directory-users') }; }

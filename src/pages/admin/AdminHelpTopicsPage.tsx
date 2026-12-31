@@ -288,7 +288,7 @@ export function AdminHelpTopicsPage() {
     if (!token) { setError('Administrator session expired. Sign in again.'); return }
     if (!(await confirm({
       title: 'Delete help topic',
-      description: `Delete the “${topic.name}” help topic? Tickets using it keep their history but become unassigned from the topic.`,
+      description: `Delete the “${topic.name}” help topic? This action cannot be undone.`,
       confirmLabel: 'Delete',
     }))) return
     setSaving(true)
@@ -302,7 +302,9 @@ export function AdminHelpTopicsPage() {
       })
       if (editing !== 'new' && editing?.id === topic.id) setEditing(null)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete the help topic.')
+      const msg = reason instanceof Error ? reason.message : 'Could not delete the help topic.'
+      setError(msg)
+      void showError({ title: 'Unable to Delete Help Topic', description: msg })
     } finally {
       setSaving(false)
     }
@@ -780,16 +782,25 @@ export function AdminHelpTopicsPage() {
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost" size="icon"
-                      type="button"
-                      disabled={saving}
-                      title="Delete help topic"
-                      aria-label={`Delete help topic ${topic.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                      onClick={() => void remove(topic)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {topic.canDelete !== false ? (
+                      <Button variant="ghost" size="icon"
+                        type="button"
+                        disabled={saving}
+                        title="Delete help topic"
+                        aria-label={`Delete help topic ${topic.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-500 transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                        onClick={() => void remove(topic)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    ) : (
+                      <span
+                        className="px-2 text-xs text-ink-400"
+                        title={topic.ticketCount ? `In use by ${topic.ticketCount} ticket(s)` : topic.isDefault ? 'System default help topic' : 'In use'}
+                      >
+                        In use
+                      </span>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

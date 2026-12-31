@@ -101,7 +101,11 @@ export function canTicketPermission(
     return Boolean(primary?.permissions.includes(permission))
   }
 
-  // create-only fallback
+  // A specific department was requested but the actor has no role/access for it:
+  // creating a ticket there requires ticket.create for that department.
+  if (deptId) return false
+
+  // No department specified: create-only fallback (default department).
   return permission === 'ticket.create'
 }
 
