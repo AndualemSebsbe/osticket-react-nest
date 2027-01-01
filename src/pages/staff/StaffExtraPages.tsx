@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
 } from "react";
 import { Button } from "../../components/ui/button";
+import { PaginationBar } from "../../components/ui/pagination";
 import { DateTimePicker } from '../../components/ui/date-picker'
 
 import {
@@ -829,31 +830,16 @@ export function StaffTasksPage() {
         </>
       ) : null}
 
-      {result && result.pages > 1 ? (
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <Button
-            variant="outline"
-            type="button"
-            className={btnGhost}
-            disabled={page <= 1}
-            onClick={() => setPage((value) => Math.max(1, value - 1))}
-          >
-            Previous
-          </Button>
-          <p className="text-sm text-ink-600">
-            Page {result.page} of {result.pages} ({result.total} tasks)
-          </p>
-          <Button
-            variant="outline"
-            type="button"
-            className={btnGhost}
-            disabled={page >= result.pages}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      ) : null}
+      <PaginationBar
+        className="mt-4"
+        page={page}
+        totalPages={result?.pages ?? 1}
+        totalItems={result?.total ?? 0}
+        pageSize={result?.perPage ?? 25}
+        itemNoun="tasks"
+        disabled={loading}
+        onPageChange={(next) => setPage(next)}
+      />
     </div>
   );
 }

@@ -35,6 +35,7 @@ import {
 import { formatDate } from '../../lib/format'
 import type { Priority, TicketStatus } from '../../types'
 import { Button } from '../../components/ui/button'
+import { PaginationBar } from '../../components/ui/pagination'
 import { DatePicker } from '../../components/ui/date-picker'
 
 type Tab = 'criteria' | 'columns' | 'settings'
@@ -831,13 +832,16 @@ export function StaffSearchPage() {
                   </p>
                 </div>
               ) : null}
-              {results.pages > 1 ? (
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <Button variant="outline" type="button" className={btnGhost} disabled={results.page <= 1 || loading} onClick={() => void runSearch(results.page - 1)}>Previous</Button>
-                  <span className="text-sm text-ink-600">Page {results.page} of {results.pages}</span>
-                  <Button variant="outline" type="button" className={btnGhost} disabled={results.page >= results.pages || loading} onClick={() => void runSearch(results.page + 1)}>Next</Button>
-                </div>
-              ) : null}
+              <PaginationBar
+                className="mt-4"
+                page={results.page}
+                totalPages={results.pages}
+                totalItems={results.total}
+                pageSize={pageSize}
+                itemNoun="tickets"
+                disabled={loading}
+                onPageChange={(next) => void runSearch(next)}
+              />
             </Card>
           ) : (
             <Card>

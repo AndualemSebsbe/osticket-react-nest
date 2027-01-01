@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from '../../components/ui/button'
+import { PaginationBar } from '../../components/ui/pagination'
 import { DatePicker } from '../../components/ui/date-picker'
 import { Pencil, Trash2 } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -4354,43 +4355,15 @@ export function AdminAgentsPage() {
           </Table>
 
           {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm text-ink-600">
-              <span>
-                {filtered.length} agents · Page {page} of {totalPages}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="outline"
-                  type="button"
-                  className={btnGhost}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                >
-                  ← Prev
-                </Button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                  (p) => (
-                    <Button variant="ghost"
-                      key={p}
-                      type="button"
-                      onClick={() => setPage(p)}
-                      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${p === page ? "bg-brand-600 text-white" : "hover:bg-paper"}`}
-                    >
-                      {p}
-                    </Button>
-                  ),
-                )}
-                <Button variant="outline"
-                  type="button"
-                  className={btnGhost}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                >
-                  Next →
-                </Button>
-              </div>
-            </div>
-          )}
+          <PaginationBar
+            className="border-t border-line px-4 py-3"
+            page={page}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            itemNoun="agents"
+            onPageChange={(next) => setPage(next)}
+          />
         </Card>
       )}
     </div>
