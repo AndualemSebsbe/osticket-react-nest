@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
@@ -36,6 +36,7 @@ import { formatDate } from '../../lib/format'
 import type { Priority, TicketStatus } from '../../types'
 import { Button } from '../../components/ui/button'
 import { PaginationBar } from '../../components/ui/pagination'
+import { getDefaultPageSize, mergePageSizeOptions, normalizePageSize, useDefaultPageSize } from '../../hooks/usePageSize'
 import { DatePicker } from '../../components/ui/date-picker'
 
 type Tab = 'criteria' | 'columns' | 'settings'
@@ -102,7 +103,15 @@ export function StaffSearchPage() {
   const [criteria, setCriteria] = useState<ApiSearchCriterion[]>([])
   const [columns, setColumns] = useState<ApiSearchColumn[]>(FALLBACK_COLUMNS)
   const [sort, setSort] = useState<ApiSearchSort>(DEFAULT_SORT)
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState<number>(() => getDefaultPageSize())
+  const systemDefaultPageSize = useDefaultPageSize()
+  // True once the user (or a loaded saved preference) picks a size; until then
+  // the results-per-page follows the live system default, including changes
+  // made in another tab.
+  const pageSizeExplicitRef = useRef(false)
+  useEffect(() => {
+    if (!pageSizeExplicitRef.current) setPageSize(systemDefaultPageSize)
+  }, [systemDefaultPageSize])
   const [quickFilter, setQuickFilter] = useState('')
   const [quickFilterValue, setQuickFilterValue] = useState('')
   const [settings, setSettings] = useState<Record<string, unknown>>({})
@@ -125,7 +134,9 @@ export function StaffSearchPage() {
         const defaultColumns = result.defaults.columns.length ? result.defaults.columns.map(columnFromField) : FALLBACK_COLUMNS
         setColumns(stored.columns?.length ? stored.columns : defaultColumns)
         setSort(stored.sort?.field ? stored.sort : result.defaults.sort || DEFAULT_SORT)
-        setPageSize(Number(stored.pageSize) || result.defaults.pageSize || 25)
+        pageSizeExplicitRef.current = Number(stored.pageSize) > 0
+        const fallbackPageSize = getDefaultPageSize(result.defaults.pageSize || 25)
+        setPageSize(normalizePageSize(stored.pageSize, fallbackPageSize))
         setQuickFilter(stored.quickFilter || '')
       })
       .catch((err: unknown) => {
@@ -197,7 +208,8 @@ export function StaffSearchPage() {
     setCriteria([])
     setColumns(defaultColumns)
     setSort(options?.defaults.sort || DEFAULT_SORT)
-    setPageSize(options?.defaults.pageSize || 25)
+    pageSizeExplicitRef.current = false
+    setPageSize(getDefaultPageSize(options?.defaults.pageSize || 25))
     setQuickFilter('')
     setQuickFilterValue('')
     setSettings(options?.settings || {})
@@ -250,13 +262,18 @@ export function StaffSearchPage() {
     const config = search.config
     const nextColumns = config.columns?.length ? config.columns : (options?.defaults.columns.length ? options.defaults.columns.map(columnFromField) : FALLBACK_COLUMNS)
     const nextSort = config.sort?.field ? config.sort : options?.defaults.sort || DEFAULT_SORT
+    const nextPageSize = normalizePageSize(
+      config.pageSize,
+      getDefaultPageSize(options?.defaults.pageSize || 25),
+    )
+    pageSizeExplicitRef.current = Number(config.pageSize) > 0
     setTitle(search.title)
     setActiveSavedId(search.id)
     setQ(config.q || '')
     setCriteria(config.criteria || [])
     setColumns(nextColumns)
     setSort(nextSort)
-    setPageSize(config.pageSize || 25)
+    setPageSize(nextPageSize)
     setQuickFilter(config.quickFilter || '')
     setQuickFilterValue('')
     setSettings(config.settings || {})
@@ -269,7 +286,7 @@ export function StaffSearchPage() {
       columns: nextColumns,
       sort: nextSort,
       page: 1,
-      pageSize: config.pageSize || 25,
+      pageSize: nextPageSize,
       quickFilter: config.quickFilter || undefined,
       savedSearchId: search.id,
     })
@@ -478,6 +495,8 @@ export function StaffSearchPage() {
     }
     return <input className={inputClass} placeholder="Value" value={String(criterion.value ?? '')} onChange={(event) => updateCriterion(criteria.indexOf(criterion), { value: event.target.value })} />
   }
+
+  const pageSizeOptions = mergePageSizeOptions(PAGE_SIZES, pageSize)
 
   return (
     <div>
@@ -713,13 +732,16 @@ export function StaffSearchPage() {
                   <Field label="Results per page">
                     <Select
                       value={String(pageSize)}
-                      onValueChange={(value) => setPageSize(Number(value))}
+                      onValueChange={(value) => {
+                        pageSizeExplicitRef.current = true
+                        setPageSize(Number(value))
+                      }}
                     >
                       <SelectTrigger className={inputClass}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {PAGE_SIZES.map((size) => (
+                        {pageSizeOptions.map((size) => (
                           <SelectItem key={size} value={String(size)}>{size}</SelectItem>
                         ))}
                       </SelectContent>

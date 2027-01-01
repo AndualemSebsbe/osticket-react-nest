@@ -54,6 +54,11 @@ import { bulkTickets } from "../../lib/store";
 import type { Priority, TicketStatus } from "../../types";
 import { Button } from "../../components/ui/button";
 import { PaginationBar } from "../../components/ui/pagination";
+import {
+  mergePageSizeOptions,
+  normalizePageSize,
+  useDefaultPageSize,
+} from "../../hooks/usePageSize";
 
 type QueueTab = { id: string; title: string; sort: number };
 
@@ -119,10 +124,12 @@ export function StaffQueuePage() {
   const qParam = params.get("q") ?? "";
   const sortParam = params.get("sort") ?? "";
   const dirParam: "asc" | "desc" = params.get("dir") === "asc" ? "asc" : "desc";
-  const requestedPageSize = Number(params.get("pageSize") || 25);
-  const pageSize = PAGE_SIZES.includes(requestedPageSize)
-    ? requestedPageSize
-    : 25;
+  const defaultPageSize = useDefaultPageSize();
+  const requestedPageSize = Number(
+    params.get("pageSize") || defaultPageSize,
+  );
+  const pageSize = normalizePageSize(requestedPageSize, defaultPageSize);
+  const pageSizeOptions = mergePageSizeOptions(PAGE_SIZES, pageSize);
   const page = Math.max(1, Number(params.get("page") || 1) || 1);
 
   const db = useDb();
@@ -688,7 +695,7 @@ export function StaffQueuePage() {
             <SelectValue placeholder="Tickets per page" />
           </SelectTrigger>
           <SelectContent>
-            {PAGE_SIZES.map((size) => (
+            {pageSizeOptions.map((size) => (
               <SelectItem key={size} value={String(size)}>
                 {size} / page
               </SelectItem>

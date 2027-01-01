@@ -27,6 +27,11 @@ import {
 } from "../../components/ui/select";
 import { Button } from "../../components/ui/button";
 import { PaginationBar } from "../../components/ui/pagination";
+import {
+  LOG_PAGE_SIZE_OPTIONS,
+  mergePageSizeOptions,
+  usePageSizeState,
+} from "../../hooks/usePageSize";
 import { DatePicker } from "../../components/ui/date-picker";
 
 type ActivityFilter =
@@ -2178,7 +2183,11 @@ export function AdminSystemLogsPage() {
   const [sortColumn, setSortColumn] = useState<SortColumn>("date");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const { pageSize, setPageSize } = usePageSizeState();
+  const pageSizeOptions = mergePageSizeOptions(
+    LOG_PAGE_SIZE_OPTIONS,
+    pageSize,
+  );
 
   const [activeLog, setActiveLog] = useState<ApiSystemLog | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -2831,10 +2840,11 @@ export function AdminSystemLogsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="10">10</SelectItem>
-              <SelectItem value="25">25</SelectItem>
-              <SelectItem value="50">50</SelectItem>
-              <SelectItem value="100">100</SelectItem>
+              {pageSizeOptions.map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
