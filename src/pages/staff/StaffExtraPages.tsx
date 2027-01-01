@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { RichTextEditor } from "../../components/RichTextEditor";
 import { AttachmentsCard } from "../../components/AttachmentsCard";
+import { useTaskAttachmentSettings } from "../../hooks/useTaskAttachmentSettings";
 import {
   AttachmentPreviewModal,
   type PreviewAttachmentTarget,
@@ -34,6 +35,7 @@ import {
   resolveCannedVariables,
 } from "../../lib/cannedVariables";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { isSuperAdminRole } from "../../lib/roles";
 import { StatusBadge } from "../../components/Badges";
 import { CollaboratorModal } from "../../components/CollaboratorModal";
 import { FormModal } from "../../components/FormModal";
@@ -130,7 +132,8 @@ import {
 import type { CannedResponse, Faq } from "../../types";
 export function StaffTasksPage() {
   const { user } = useAuth();
-  const { success: showSuccess, error: showError } = useDialogs();
+  const db = useDb();
+  const { alert: showAlert, success: showSuccess, error: showError } = useDialogs();
   const [options, setOptions] = useState<ApiTaskOptions | null>(null);
   const [result, setResult] = useState<ApiTaskListResult | null>(null);
   const [queue, setQueue] =
@@ -143,23 +146,68 @@ export function StaffTasksPage() {
   const [dir, setDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
+  const taskAttachments = useTaskAttachmentSettings(undefined, `${user?.id ?? ""}:${String(adding)}`);
+  const [attachmentError, setAttachmentError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const disabledAlertShownRef = useRef(false);
+
+  const disabledMessage = isSuperAdminRole(user?.role)
+    ? "The Tasks module is currently disabled. As a Super Administrator, you may activate this setting under Admin Panel → Settings → Task."
+    : "The Tasks module is currently disabled. A Super Administrator must activate this setting before tasks can be accessed.";
+
+  const tasksDisabled = db.settings.tasksEnabled === false || /disabled/i.test(error);
+
+  function formatTaskAccessError(err: unknown, fallback: string) {
+    const raw = err instanceof Error ? err.message : fallback;
+    if (/disabled/i.test(raw)) {
+      return disabledMessage;
+    }
+    return raw;
+  }
 
   useEffect(() => {
+    if (tasksDisabled) {
+      if (!disabledAlertShownRef.current) {
+        disabledAlertShownRef.current = true;
+        void showAlert({
+          variant: "error",
+          title: "Tasks Module Disabled",
+          description: disabledMessage,
+        });
+      }
+    } else {
+      disabledAlertShownRef.current = false;
+    }
+  }, [tasksDisabled, disabledMessage, showAlert]);
+
+  useEffect(() => {
+    if (db.settings.tasksEnabled === false) {
+      setError(disabledMessage);
+      return;
+    }
     getApiTaskOptions()
-      .then(setOptions)
-      .catch((err: unknown) =>
-        setError(
-          err instanceof Error ? err.message : "Could not load task options.",
-        ),
-      );
-  }, []);
+      .then((data) => {
+        setOptions(data);
+      })
+      .catch((err: unknown) => {
+        const msg = formatTaskAccessError(err, "Could not load task options.");
+        setError(msg);
+        if (!/disabled/i.test(msg)) {
+          void showError({ title: "Unable to Load Task Options", description: msg });
+        }
+      });
+  }, [db.settings.tasksEnabled]);
 
   useEffect(() => {
+    if (db.settings.tasksEnabled === false) {
+      setLoading(false);
+      setError(disabledMessage);
+      return;
+    }
     let active = true;
     setLoading(true);
     listApiTasks({
@@ -178,10 +226,13 @@ export function StaffTasksPage() {
         setError("");
       })
       .catch((err: unknown) => {
-        if (active)
-          setError(
-            err instanceof Error ? err.message : "Could not load tasks.",
-          );
+        if (active) {
+          const msg = formatTaskAccessError(err, "Could not load tasks.");
+          setError(msg);
+          if (!/disabled/i.test(msg)) {
+            void showError({ title: "Unable to Load Tasks", description: msg });
+          }
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -189,7 +240,7 @@ export function StaffTasksPage() {
     return () => {
       active = false;
     };
-  }, [queue, q, departmentId, assigneeId, sort, dir, page, refreshKey]);
+  }, [queue, q, departmentId, assigneeId, sort, dir, page, refreshKey, db.settings.tasksEnabled]);
 
   async function refresh() {
     setRefreshKey((value) => value + 1);
@@ -231,6 +282,7 @@ export function StaffTasksPage() {
       );
       formElement.reset();
       setFiles([]);
+      setAttachmentError("");
       setAdding(false);
       setPage(1);
       await refresh();
@@ -321,6 +373,21 @@ export function StaffTasksPage() {
     { id: "closed", label: "Closed", count: counts?.closed },
     { id: "all", label: "All", count: counts?.all },
   ];
+
+  if (tasksDisabled) {
+    return (
+      <div>
+        <PageHeader
+          title="Tasks"
+          subtitle="Internal work items, optionally linked to tickets."
+        />
+        <Card className="py-12 text-center">
+          <h3 className="text-base font-semibold text-ink-900">Tasks Module Disabled</h3>
+          <p className="mx-auto mt-2 max-w-lg text-sm text-ink-600">{disabledMessage}</p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -475,11 +542,23 @@ export function StaffTasksPage() {
               <DateTimePicker name="dueAt" required className={inputClass} />
             </Field>
             <div className="sm:col-span-2">
-              <AttachmentsCard
-                id="staff-new-task-attachments"
-                files={files}
-                onFilesChange={setFiles}
-              />
+              {taskAttachments.attachmentsEnabled ? (
+                <AttachmentsCard
+                  id="staff-new-task-attachments"
+                  files={files}
+                  onFilesChange={setFiles}
+                  maxFiles={taskAttachments.maxUploads}
+                  maxFileSize={taskAttachments.maxFileSize}
+                  allowedExtensions={taskAttachments.allowedExtensions}
+                  accept={taskAttachments.accept}
+                  error={attachmentError}
+                  onError={setAttachmentError}
+                />
+              ) : (
+                <p className="rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink-500">
+                  Task attachments are currently disabled by Task Settings.
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4 sm:col-span-2">
               <Button
@@ -490,6 +569,7 @@ export function StaffTasksPage() {
                 onClick={() => {
                   setAdding(false);
                   setFiles([]);
+                  setAttachmentError("");
                 }}
               >
                 Cancel
@@ -1469,6 +1549,7 @@ export function StaffOrgsPage() {
       void showError({ title: "Unable to Delete Organization", description: msg });
     }
   }
+
   return (
     <div>
       <PageHeader
@@ -1786,6 +1867,7 @@ export function StaffKbManagePage() {
     db.categories.find((c) => c.id === categoryId)?.name || "Uncategorized";
   const statusLabel = (faq: Faq) =>
     faq.published === false ? "Draft" : "Published";
+
   return (
     <div>
       <PageHeader
@@ -3783,7 +3865,8 @@ export function StaffTaskPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { confirm, success: showSuccess, error: showError } = useDialogs();
+  const taskAttachments = useTaskAttachmentSettings();
+  const { alert: showAlert, confirm, success: showSuccess, error: showError } = useDialogs();
   const [task, setTask] = useState<ApiTask | null>(null);
   const [options, setOptions] = useState<ApiTaskOptions | null>(null);
   const [loading, setLoading] = useState(true);
@@ -3811,10 +3894,22 @@ export function StaffTaskPage() {
         setError("");
       })
       .catch((err: unknown) => {
-        if (active)
-          setError(
-            err instanceof Error ? err.message : "Could not load the task.",
-          );
+        if (active) {
+          const raw = err instanceof Error ? err.message : "Could not load the task.";
+          if (/disabled/i.test(raw)) {
+            const msg = isSuperAdminRole(user?.role)
+              ? "The Tasks module is currently disabled. As a Super Administrator, you may activate this setting under Admin Panel → Settings → Task."
+              : "The Tasks module is currently disabled. A Super Administrator must activate this setting before tasks can be accessed.";
+            setError(msg);
+            void showAlert({
+              variant: "error",
+              title: "Tasks Module Disabled",
+              description: msg,
+            });
+          } else {
+            setError(raw);
+          }
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -3875,7 +3970,16 @@ export function StaffTaskPage() {
     const dueAt = dueValue ? new Date(dueValue).toISOString() : "";
     if (title !== task.title) patch.title = title;
     if (description !== task.description) patch.description = description;
-    if (deptId !== task.deptId) patch.deptId = deptId;
+    if (deptId !== task.deptId) {
+      if (!ticketId) {
+        void showError({
+          title: "Cannot Transfer Task",
+          description: "A task must be linked to a ticket in order to be transferred.",
+        });
+        return;
+      }
+      patch.deptId = deptId;
+    }
     if (assigneeId !== (task.assigneeId || "")) patch.assigneeId = assigneeId;
     if (teamId !== (task.teamId || "")) patch.teamId = teamId;
     if (ticketId !== (task.ticketId || "")) patch.ticketId = ticketId;
@@ -4148,7 +4252,7 @@ export function StaffTaskPage() {
                 <Select
                   name="deptId"
                   defaultValue={task.deptId}
-                  disabled={!permissions.canTransfer}
+                  disabled={!permissions.canTransfer || !task.ticketId}
                 >
                   <SelectTrigger className={inputClass}>
                     <SelectValue />
@@ -4168,6 +4272,11 @@ export function StaffTaskPage() {
                     ))}
                   </SelectContent>
                 </Select>
+                {!task.ticketId && permissions.canTransfer ? (
+                  <span className="mt-1 block text-xs font-normal text-ink-500">
+                    Link this task to a ticket before transferring it to another department.
+                  </span>
+                ) : null}
               </Field>
               <Field label="Assignee">
                 <Select
@@ -4422,11 +4531,21 @@ export function StaffTaskPage() {
                       </Select>
                     </Field>
                   ) : null}
-                  <AttachmentsCard
-                    id="staff-task-reply-attachments"
-                    files={files}
-                    onFilesChange={setFiles}
-                  />
+                  {taskAttachments.attachmentsEnabled ? (
+                    <AttachmentsCard
+                      id="staff-task-reply-attachments"
+                      files={files}
+                      onFilesChange={setFiles}
+                      maxFiles={taskAttachments.maxUploads}
+                      maxFileSize={taskAttachments.maxFileSize}
+                      allowedExtensions={taskAttachments.allowedExtensions}
+                      accept={taskAttachments.accept}
+                    />
+                  ) : (
+                    <p className="rounded-xl border border-line bg-paper px-3 py-2 text-xs text-ink-500">
+                      Task attachments are currently disabled by Task Settings.
+                    </p>
+                  )}
                 </div>
                 <Button
                   variant="default"

@@ -10,6 +10,8 @@ import { SystemSettingsController } from './system-settings.controller';
 import { SystemSettingsService } from './system-settings.service';
 import { TicketSettingsController } from './ticket-settings.controller';
 import { TicketSettingsService } from './ticket-settings.service';
+import { TaskSettingsController } from './task-settings.controller';
+import { TaskSettingsService } from './task-settings.service';
 import { SystemLogsController } from './system-logs.controller';
 import { SystemLogsService } from './system-logs.service';
 import { SystemInfoController } from './system-info.controller';
@@ -43,6 +45,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     CompanyPublicController,
     SystemSettingsController,
     TicketSettingsController,
+    TaskSettingsController,
     SystemLogsController,
     SystemInfoController,
     FormsController,
@@ -60,6 +63,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     CompanyService,
     SystemSettingsService,
     TicketSettingsService,
+    TaskSettingsService,
     SystemLogsService,
     SystemInfoService,
     HelpTopicsService,

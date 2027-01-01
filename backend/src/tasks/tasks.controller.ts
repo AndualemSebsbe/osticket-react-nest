@@ -41,6 +41,12 @@ export class TasksController {
     return this.tasks.list(account.staffId, query || {});
   }
 
+  @Get('attachment-settings')
+  async attachmentSettings(@Headers('x-user-session') token: string) {
+    await this.staffAccount(token);
+    return this.tasks.getPublicAttachmentSettings();
+  }
+
   @Get('options')
   async options(@Headers('x-user-session') token: string) {
     const account = await this.staffAccount(token);
@@ -54,7 +60,7 @@ export class TasksController {
   }
 
   @Post()
-  @UseInterceptors(AnyFilesInterceptor({ limits: { files: 5, fileSize: 8 * 1024 * 1024 } }))
+  @UseInterceptors(AnyFilesInterceptor({ limits: { files: 20, fileSize: 25 * 1024 * 1024 } }))
   async create(@Headers('x-user-session') token: string, @Body() body: any, @UploadedFiles() files: any[]) {
     const account = await this.staffAccount(token);
     return this.tasks.create(account.staffId, this.payload(body, 'task'), this.uploads(files));
@@ -86,7 +92,7 @@ export class TasksController {
   }
 
   @Post(':id/messages')
-  @UseInterceptors(AnyFilesInterceptor({ limits: { files: 5, fileSize: 8 * 1024 * 1024 } }))
+  @UseInterceptors(AnyFilesInterceptor({ limits: { files: 20, fileSize: 25 * 1024 * 1024 } }))
   async message(@Headers('x-user-session') token: string, @Param('id') id: string, @Body() body: any, @UploadedFiles() files: any[]) {
     const account = await this.staffAccount(token);
     return this.tasks.postMessage(account.staffId, id, this.payload(body, 'message'), this.uploads(files));

@@ -1678,6 +1678,106 @@ export function purgeApiTicketExpiredLocks() {
   });
 }
 
+export interface ApiTaskSettingsValues {
+  tasksEnabled: boolean;
+  taskNumberFormat: string;
+  taskSequenceId: string;
+  defaultTaskPriorityId: string;
+  taskAlertActive: boolean;
+  taskAlertAdmin: boolean;
+  taskAlertDeptManager: boolean;
+  taskAlertDeptMembers: boolean;
+  taskActivityAlertActive: boolean;
+  taskActivityAlertLaststaff: boolean;
+  taskActivityAlertAssigned: boolean;
+  taskActivityAlertDeptManager: boolean;
+  taskAssignmentAlertActive: boolean;
+  taskAssignmentAlertStaff: boolean;
+  taskAssignmentAlertTeamLead: boolean;
+  taskAssignmentAlertTeamMembers: boolean;
+  taskTransferAlertActive: boolean;
+  taskTransferAlertAssigned: boolean;
+  taskTransferAlertDeptManager: boolean;
+  taskTransferAlertDeptMembers: boolean;
+  taskOverdueAlertActive: boolean;
+  taskOverdueAlertAssigned: boolean;
+  taskOverdueAlertDeptManager: boolean;
+  taskOverdueAlertDeptMembers: boolean;
+}
+export interface ApiTaskSettingsResponse {
+  values: ApiTaskSettingsValues;
+  previewExample: string;
+  adminEmail: string;
+  priorities: Array<{ id: string; key: string; name: string; color: string; urgency: number; isPublic: boolean }>;
+  sequences: ApiTicketSequence[];
+  attachmentField: ApiTicketAttachmentField | null;
+  options: {
+    attachmentFileSizes: Array<{ value: number; label: string }>;
+  };
+}
+export function getApiTaskSettings() {
+  return request<ApiTaskSettingsResponse>("/admin/task-settings", {
+    headers: currentSessionHeaders(),
+  });
+}
+export function saveApiTaskSettings(values: ApiTaskSettingsValues) {
+  return request<ApiTaskSettingsResponse>("/admin/task-settings", {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(values),
+  });
+}
+export function previewApiTaskNumber(format: string, sequenceId: string) {
+  const qs = new URLSearchParams({ format, sequenceId });
+  return request<{ example: string }>(`/admin/task-settings/preview-number?${qs.toString()}`, {
+    headers: currentSessionHeaders(),
+  });
+}
+export function createApiTaskSequence(input: { name: string; next: number; increment: number; padding: string }) {
+  return request<{ sequence: ApiTicketSequence }>("/admin/task-settings/sequences", {
+    method: "POST",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function updateApiTaskSequence(id: string, input: { name: string; next: number; increment: number; padding: string }) {
+  return request<{ sequence: ApiTicketSequence }>(`/admin/task-settings/sequences/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function deleteApiTaskSequence(id: string) {
+  return request<{ deleted: boolean; id: string }>(`/admin/task-settings/sequences/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: currentSessionHeaders(),
+  });
+}
+export function saveApiTaskAttachmentSettings(input: {
+  attachmentsEnabled: boolean;
+  maxFileSize: number;
+  maxUploads: number;
+  extensions: string;
+  mimeTypes: string;
+}) {
+  return request<{ attachmentField: ApiTicketAttachmentField }>("/admin/task-settings/attachments", {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(input),
+  });
+}
+export function getApiTaskAttachmentSettingsPublic() {
+  return request<{
+    attachmentsEnabled: boolean;
+    maxFileSize: number;
+    maxUploads: number;
+    extensions: string;
+    mimeTypes: string;
+  }>("/tasks/attachment-settings", {
+    headers: currentSessionHeaders(),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Admin custom ticket queues (ost_queue / ost_queue_column / ost_queue_sort /
 // ost_queue_config)

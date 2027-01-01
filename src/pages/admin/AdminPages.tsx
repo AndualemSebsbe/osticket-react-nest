@@ -93,6 +93,7 @@ import { AdminTeamsPage } from "./AdminTeamsPage";
 import { AdminCompanySettings } from "./AdminCompanySettings";
 import { AdminSystemSettings } from "./AdminSystemSettings";
 import { AdminTicketSettings } from "./AdminTicketSettings";
+import { AdminTaskSettings } from "./AdminTaskSettings";
 import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
@@ -4531,6 +4532,8 @@ export function AdminSettingsPage() {
         <AdminSystemSettings />
       ) : current.id === "tickets" ? (
         <AdminTicketSettings />
+      ) : current.id === "tasks" ? (
+        <AdminTaskSettings />
       ) : (
         <Card>
           <form

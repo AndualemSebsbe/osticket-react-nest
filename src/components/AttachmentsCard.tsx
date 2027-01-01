@@ -163,9 +163,12 @@ export function AttachmentsCard({
   const totalCount = existingAttachments.length + files.length;
   const displayedError = error ?? internalError;
   const maxSizeLabel = formatMaxSizeLabel(maxFileSize);
+  const extLabel = Array.from(allowedExtensions)
+    .map((ext) => ext.toUpperCase())
+    .join(", ");
   const hintText =
     hint ??
-    `PDF, PNG, JPG, GIF, WebP, TXT, CSV, DOC, XLS, ZIP · Up to ${maxFiles} files, ${maxSizeLabel} each`;
+    `${extLabel || "Allowed files"} · Up to ${maxFiles} files, ${maxSizeLabel} each`;
 
   const reportError = (message: string) => {
     if (onError) {
@@ -201,7 +204,9 @@ export function AttachmentsCard({
       }
       const ext = file.name.split(".").pop()?.toLowerCase() || "";
       if (allowedExtensions.size > 0 && !allowedExtensions.has(ext)) {
-        reportError(`File "${file.name}" has an unsupported extension.`);
+        reportError(
+          `File "${file.name}" has an unsupported extension.${extLabel ? ` Allowed formats: ${extLabel}.` : ""}`,
+        );
         return;
       }
       newFiles.push(file);

@@ -357,25 +357,14 @@ export class AdminService {
         const rows = await this.prisma.staff.findMany({ orderBy: [{ firstname: 'asc' }, { lastname: 'asc' }] });
         const departments = await this.prisma.department.findMany();
         const roles = await this.prisma.role.findMany();
-        const [assignedCounts, createdCounts] = await Promise.all([
-          this.prisma.ticket.groupBy({
-            by: ['staff_id'],
-            _count: { _all: true },
-            where: { staff_id: { not: 0 } },
-          }),
-          this.prisma.ticket.groupBy({
-            by: ['created_by'],
-            _count: { _all: true },
-            where: { created_by: { not: 0 } },
-          }),
-        ]);
+        const assignedCounts = await this.prisma.ticket.groupBy({
+          by: ['staff_id'],
+          _count: { _all: true },
+          where: { staff_id: { not: 0 } },
+        });
         const countsMap = new Map<string, number>();
         for (const row of assignedCounts) {
           const id = String(row.staff_id);
-          countsMap.set(id, (countsMap.get(id) || 0) + Number(row._count._all || 0));
-        }
-        for (const row of createdCounts) {
-          const id = String(row.created_by);
           countsMap.set(id, (countsMap.get(id) || 0) + Number(row._count._all || 0));
         }
         return rows.map(s => {
@@ -830,7 +819,7 @@ export class AdminService {
         if (!old) throw new NotFoundException('Staff not found.');
         if (old.issuperadmin) throw new ConflictException('Super administrator accounts cannot be deleted from the admin panel.');
         const ticketCount = await this.prisma.ticket.count({
-          where: { OR: [{ staff_id: Number(rawId) }, { created_by: Number(rawId) }] },
+          where: { staff_id: Number(rawId) },
         });
         if (ticketCount > 0) {
           throw new ConflictException(`Cannot delete "${[old.firstname, old.lastname].filter(Boolean).join(' ') || old.email || old.staff_id}": it is currently in use by ${ticketCount} ticket(s).`);

@@ -35,6 +35,7 @@ import { isAdminRole } from "../../lib/roles";
 import { resolveCannedPlainText } from "../../lib/cannedVariables";
 import { printTicket, type PrintPaperSize } from "../../lib/printTicket";
 import {
+  accountSessionToken,
   acquireTicketLock,
   addReply,
   banEmailFromTicket,
@@ -42,6 +43,7 @@ import {
   deleteTicket,
   editTicketMessage,
   getTicket,
+  hydrateTasksFromApi,
   hydrateTicketDetailFromApi,
   isCannedVisibleToUser,
   linkTickets,
@@ -837,6 +839,8 @@ export function StaffTicketPage() {
           assigneeEmail: "",
         });
         setTicketDepartment(current.id, dept.id, dept.name, actor);
+        const token = accountSessionToken();
+        if (token) await hydrateTasksFromApi(token).catch(() => undefined);
         const canStillAccess =
           user?.role === "superadmin" ||
           Boolean(authorization?.isSuperAdmin) ||
