@@ -342,6 +342,23 @@ function load(): Database {
   return cache
 }
 
+// Cross-tab synchronization: settings (notably the default page size) changed
+// in another tab/window are picked up immediately, so open lists re-render with
+// the new value instead of holding a stale in-memory copy. The `storage` event
+// only fires in other documents, so this never loops with local saves.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== KEY || !event.newValue) return
+    try {
+      cache = migrate(JSON.parse(event.newValue) as Partial<Database>)
+      revision += 1
+      emit()
+    } catch {
+      // Ignore malformed cross-tab payloads; the next local save repairs state.
+    }
+  })
+}
+
 function persist(data: Database) {
   cache = data
   revision++
@@ -504,6 +521,46 @@ export async function hydratePublicBrandingFromApi() {
   } catch {
     // non-critical – logos simply fall back to the default icon
   }
+}
+
+let publicSettingsPromise: Promise<number | undefined> | undefined
+
+/**
+ * Loads the public core settings (currently the configured default page size)
+ * once per session and merges them into the local store. `/public-state` is
+ * reachable by every role, so admin/agent accounts that do not hydrate the
+ * full `/app-state` still receive the system "Default Page Size". Only the
+ * page-size key is merged to avoid downgrading staff collections with the
+ * public payload.
+ */
+export function hydratePublicSettingsFromApi(): Promise<number | undefined> {
+  if (publicSettingsPromise) return publicSettingsPromise
+  publicSettingsPromise = (async () => {
+    try {
+      const { state } = await getApiPublicAppState()
+      const raw = Number(state?.settings?.maxPageSize)
+      const size =
+        Number.isFinite(raw) && raw >= 1
+          ? Math.min(Math.floor(raw), 200)
+          : undefined
+      if (size === undefined) return undefined
+      const db = load()
+      if (Number(db.settings?.maxPageSize) !== size) {
+        db.settings = { ...db.settings, maxPageSize: size }
+        hydratingAppState = true
+        try {
+          persist(db)
+        } finally {
+          hydratingAppState = false
+        }
+        emit()
+      }
+      return size
+    } catch {
+      return undefined
+    }
+  })()
+  return publicSettingsPromise
 }
 
 function mergeClientRecord(db: Database, fromId: string, toId: string) {

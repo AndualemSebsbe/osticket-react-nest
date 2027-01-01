@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button } from "../../components/ui/button";
 import { PaginationBar } from "../../components/ui/pagination";
+import { useDefaultPageSize } from "../../hooks/usePageSize";
 import { DateTimePicker } from '../../components/ui/date-picker'
 
 import {
@@ -148,6 +149,7 @@ export function StaffTasksPage() {
   const [busy, setBusy] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const defaultPageSize = useDefaultPageSize();
 
   useEffect(() => {
     getApiTaskOptions()
@@ -170,7 +172,7 @@ export function StaffTasksPage() {
       sort,
       dir,
       page,
-      perPage: 25,
+      perPage: defaultPageSize,
     })
       .then((data) => {
         if (!active) return;
@@ -189,7 +191,7 @@ export function StaffTasksPage() {
     return () => {
       active = false;
     };
-  }, [queue, q, departmentId, assigneeId, sort, dir, page, refreshKey]);
+  }, [queue, q, departmentId, assigneeId, sort, dir, page, defaultPageSize, refreshKey]);
 
   async function refresh() {
     setRefreshKey((value) => value + 1);
@@ -835,7 +837,7 @@ export function StaffTasksPage() {
         page={page}
         totalPages={result?.pages ?? 1}
         totalItems={result?.total ?? 0}
-        pageSize={result?.perPage ?? 25}
+        pageSize={result?.perPage ?? defaultPageSize}
         itemNoun="tasks"
         disabled={loading}
         onPageChange={(next) => setPage(next)}

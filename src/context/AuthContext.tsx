@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiRequestError, apiClientLogin, apiCurrentSession, apiLogout, apiStaffLogin, type ApiStaffAuthorization } from '../lib/api'
-import { accountSessionToken, currentUser, establishApiSession, hydrateAssignableStaffFromApi, hydratePublicAppStateFromApi, hydrateStaffWorkspaceFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
+import { accountSessionToken, currentUser, establishApiSession, hydrateAssignableStaffFromApi, hydratePublicAppStateFromApi, hydratePublicSettingsFromApi, hydrateStaffWorkspaceFromApi, hydrateTasksFromApi, hydrateTicketsFromApi, logout as doLogout, register as doRegister, subscribe } from '../lib/store'
 import { canTicketPermission, type TicketPermission, type TicketPermissionContext } from '../lib/permissions'
 import { isStaffRole } from '../lib/roles'
 import type { User } from '../types'
@@ -45,6 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthorization((result as any).authorization ?? null)
         const token = accountSessionToken() || ''
         if (isStaffRole(result.role)) {
+          // Load the system default page size (public endpoint, all roles) in
+          // parallel with the role-specific workspace hydration.
+          const publicSettingsReady = hydratePublicSettingsFromApi()
           try {
             await hydrateStaffWorkspaceFromApi(token, result.role)
           } catch (error) {
@@ -64,6 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await hydrateTasksFromApi(token)
           } catch (error) {
             console.warn('[helpdesk task refresh]', error instanceof Error ? error.message : error)
+          }
+          try {
+            await publicSettingsReady
+          } catch {
+            // The default page size is non-critical; pages fall back to 25.
           }
         } else {
           try {

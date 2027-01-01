@@ -26,6 +26,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
 import { findMissingFields } from "../../lib/validation";
 import { useDb } from "../../hooks/useDb";
+import { useDefaultPageSize } from "../../hooks/usePageSize";
 import {
   isAdminRole,
   isStaffRole,
@@ -2863,7 +2864,7 @@ export function AdminAgentsPage() {
 
   // Pagination
   const [page, setPage] = useState(1);
-  const PAGE_SIZE = 15;
+  const PAGE_SIZE = useDefaultPageSize(15);
 
   // Selection
   const [selected, setSelected] = useState<Set<string>>(new Set());
