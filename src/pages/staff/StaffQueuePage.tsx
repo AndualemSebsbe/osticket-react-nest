@@ -53,6 +53,7 @@ import { isAdminRole } from "../../lib/roles";
 import { bulkTickets } from "../../lib/store";
 import type { Priority, TicketStatus } from "../../types";
 import { Button } from "../../components/ui/button";
+import { PaginationBar } from "../../components/ui/pagination";
 
 type QueueTab = { id: string; title: string; sort: number };
 
@@ -1059,31 +1060,16 @@ export function StaffQueuePage() {
         ) : null}
       </div>
 
-      {result && result.pages > 1 ? (
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <Button
-            variant="outline"
-            type="button"
-            className={btnGhost}
-            disabled={result.page <= 1 || loading}
-            onClick={() => patch("page", String(result.page - 1))}
-          >
-            Previous
-          </Button>
-          <span className="text-sm text-ink-600">
-            Page {result.page} of {result.pages}
-          </span>
-          <Button
-            variant="outline"
-            type="button"
-            className={btnGhost}
-            disabled={result.page >= result.pages || loading}
-            onClick={() => patch("page", String(result.page + 1))}
-          >
-            Next
-          </Button>
-        </div>
-      ) : null}
+      <PaginationBar
+        className="mt-4"
+        page={page}
+        totalPages={result?.pages ?? 1}
+        totalItems={result?.total ?? 0}
+        pageSize={pageSize}
+        itemNoun="tickets"
+        disabled={loading}
+        onPageChange={(next) => patch("page", String(next))}
+      />
     </div>
   );
 }

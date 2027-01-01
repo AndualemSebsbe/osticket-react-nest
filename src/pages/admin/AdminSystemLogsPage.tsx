@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Button } from "../../components/ui/button";
+import { PaginationBar } from "../../components/ui/pagination";
 import { DatePicker } from "../../components/ui/date-picker";
 
 type ActivityFilter =
@@ -3030,72 +3031,16 @@ export function AdminSystemLogsPage() {
           </TableBody>
         </Table>
 
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-line bg-paper/50 px-4 py-3 sm:flex-row">
-          <p className="text-xs text-ink-500">
-            {data && data.total > 0 ? (
-              <>
-                Showing{" "}
-                <span className="font-semibold text-ink-800">
-                  {Math.min((page - 1) * pageSize + 1, data.total)}
-                </span>{" "}
-                to{" "}
-                <span className="font-semibold text-ink-800">
-                  {Math.min(page * pageSize, data.total)}
-                </span>{" "}
-                of{" "}
-                <span className="font-semibold text-ink-800">{data.total}</span>{" "}
-                entries
-              </>
-            ) : (
-              "0 entries"
-            )}
-          </p>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage(1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="First page"
-            >
-              &laquo;
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Previous page"
-            >
-              Prev
-            </Button>
-            <span className="px-2 text-xs font-semibold text-ink-800">
-              Page {page} of {data?.totalPages || 1}
-            </span>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={!data || page >= data.totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Next page"
-            >
-              Next
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={!data || page >= data.totalPages}
-              onClick={() => setPage(data?.totalPages || 1)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink-700 disabled:opacity-40"
-              title="Last page"
-            >
-              &raquo;
-            </Button>
-          </div>
-        </div>
+        <PaginationBar
+          className="border-t border-line bg-paper/50 px-4 py-3"
+          hideOnSinglePage={false}
+          page={page}
+          totalPages={data?.totalPages ?? 1}
+          totalItems={data?.total ?? 0}
+          pageSize={pageSize}
+          itemNoun="entries"
+          onPageChange={(next) => setPage(next)}
+        />
       </div>
 
       {activeLog ? (
