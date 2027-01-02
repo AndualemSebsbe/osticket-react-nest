@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from './ui/dialog'
 import { Button } from './ui/button'
+import { ScrollArea } from './ui/scroll-area'
 
 export interface PreviewAttachmentTarget {
   name: string
@@ -218,9 +219,11 @@ export function AttachmentPreviewModal({
               className="h-[70vh] w-full rounded-lg border-0 bg-white"
             />
           ) : previewKind === 'text' && textContent !== null ? (
-            <pre className="max-h-[70vh] w-full overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface p-4 font-mono text-xs text-ink-800 dark:text-slate-100">
-              {textContent}
-            </pre>
+            <ScrollArea orientation="both" className="max-h-[70vh] w-full rounded-lg bg-surface">
+              <pre className="whitespace-pre-wrap break-words p-4 font-mono text-xs text-ink-800 dark:text-slate-100">
+                {textContent}
+              </pre>
+            </ScrollArea>
           ) : (
             <div className="flex flex-col items-center gap-3 py-8 text-center">
               <FileText className="h-10 w-10 text-ink-400" />

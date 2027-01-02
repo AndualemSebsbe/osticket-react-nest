@@ -942,7 +942,7 @@ export function StaffQueuePage() {
         </p>
       ) : null}
 
-      <div className="-mx-3 hidden overflow-x-auto px-3 lg:mx-0 lg:block lg:px-0">
+      <div className="-mx-3 hidden px-3 lg:mx-0 lg:block lg:px-0">
         <Table className="w-full min-w-[52rem] text-left text-sm">
           <TableHeader className="sticky top-0 z-20 bg-paper text-ink-600">
             <TableRow>

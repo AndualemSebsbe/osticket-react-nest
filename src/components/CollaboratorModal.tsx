@@ -3,6 +3,7 @@ import { listApiDirectoryUsers, type ApiDirectoryUser } from '../lib/api'
 import { accountSessionToken } from '../lib/store'
 import { inputClass } from './ui'
 import { Button } from './ui/button'
+import { ScrollArea } from './ui/scroll-area'
 
 export interface CollaboratorEntry { userId?: string; name: string; email: string; active: boolean }
 
@@ -89,7 +90,11 @@ export function CollaboratorModal({ open, value, excludeEmail, onClose, onSave }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="collaborator-modal-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-surface p-5 shadow-2xl sm:rounded-2xl">
+      <ScrollArea
+        className="max-h-[90vh] w-full max-w-xl rounded-t-2xl bg-surface shadow-2xl sm:rounded-2xl"
+        viewportClassName="p-5 [&>div]:!block"
+      >
+        <section role="dialog" aria-modal="true" aria-labelledby="collaborator-modal-title">
         <div className="flex items-start justify-between gap-4">
           <div><h2 id="collaborator-modal-title" className="text-lg font-semibold">Manage collaborators</h2><p className="mt-1 text-sm text-ink-500">Enable participants to receive replies, or remove them from this ticket.</p></div>
           <Button type="button" variant="outline" onClick={onClose} aria-label="Close">×</Button>
@@ -129,17 +134,22 @@ export function CollaboratorModal({ open, value, excludeEmail, onClose, onSave }
               disabled={peopleLoading || Boolean(peopleError)}
             />
             {comboOpen && !peopleLoading && !peopleError ? (
-              <ul id="collaborator-user-options" role="listbox" className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-lg">
-                {availablePeople.map((person) => (
-                  <li key={person.id} role="option" aria-selected={selected === person.id}>
-                    <Button type="button" variant="ghost" className="h-auto w-full justify-start px-3 py-2 text-left text-sm hover:bg-paper" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelected(person.id); setSearch(`${person.name} (${person.email})`); setComboOpen(false) }}>
-                      <span className="block font-medium">{person.name}</span>
-                      <span className="block text-xs text-ink-500">{person.email}</span>
-                    </Button>
-                  </li>
-                ))}
-                {!availablePeople.length ? <li className="px-3 py-2 text-sm text-ink-500">No matching users found.</li> : null}
-              </ul>
+              <ScrollArea
+                className="absolute z-10 mt-1 max-h-56 w-full rounded-xl border border-line bg-surface shadow-lg"
+                viewportClassName="py-1 [&>div]:!block"
+              >
+                <ul id="collaborator-user-options" role="listbox">
+                  {availablePeople.map((person) => (
+                    <li key={person.id} role="option" aria-selected={selected === person.id}>
+                      <Button type="button" variant="ghost" className="h-auto w-full justify-start px-3 py-2 text-left text-sm hover:bg-paper" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelected(person.id); setSearch(`${person.name} (${person.email})`); setComboOpen(false) }}>
+                        <span className="block font-medium">{person.name}</span>
+                        <span className="block text-xs text-ink-500">{person.email}</span>
+                      </Button>
+                    </li>
+                  ))}
+                  {!availablePeople.length ? <li className="px-3 py-2 text-sm text-ink-500">No matching users found.</li> : null}
+                </ul>
+              </ScrollArea>
             ) : null}
             {peopleError ? <p className="text-sm text-rose-700">{peopleError}</p> : null}
           </div>
@@ -152,7 +162,8 @@ export function CollaboratorModal({ open, value, excludeEmail, onClose, onSave }
         </div>
         {saveError ? <p role="alert" className="mt-3 text-sm text-rose-700">{saveError}</p> : null}
         <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button><Button type="button" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save collaborators'}</Button></div>
-      </section>
+        </section>
+      </ScrollArea>
     </div>
   )
 }

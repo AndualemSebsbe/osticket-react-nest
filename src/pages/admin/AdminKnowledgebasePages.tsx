@@ -24,6 +24,7 @@ import {
   resolveCannedVariables,
 } from '../../lib/cannedVariables'
 import { Button } from '../../components/ui/button'
+import { ScrollArea } from '../../components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '../../components/ui/table'
 import { useDialogs } from '../../context/DialogContext'
@@ -555,7 +556,7 @@ export function AdminKbFaqsPage() {
             <p className="mt-1 text-xs text-ink-500">Create your first FAQ article or adjust the active filters.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -715,19 +716,21 @@ export function AdminKbFaqsPage() {
             {options.topics.length === 0 ? (
               <p className="text-xs text-ink-500">No help topics available.</p>
             ) : (
-              <div className="grid max-h-36 gap-2 overflow-y-auto rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-2">
-                {options.topics.map((topic) => (
-                  <label key={topic.id} className="flex items-center gap-2 text-sm text-ink-800 dark:text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={selectedTopicIds.includes(topic.id)}
-                      onChange={() => toggleTopic(topic.id)}
-                      className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
-                    />
-                    <span className="truncate">{topic.name}</span>
-                  </label>
-                ))}
-              </div>
+              <ScrollArea className="max-h-36 rounded-xl border border-line bg-paper/40" viewportClassName="p-3 [&>div]:!block">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {options.topics.map((topic) => (
+                    <label key={topic.id} className="flex items-center gap-2 text-sm text-ink-800 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={selectedTopicIds.includes(topic.id)}
+                        onChange={() => toggleTopic(topic.id)}
+                        className="h-4 w-4 rounded border-line text-brand-600 focus:ring-brand-500"
+                      />
+                      <span className="truncate">{topic.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </ScrollArea>
             )}
           </Field>
 
@@ -1004,7 +1007,7 @@ export function AdminKbCategoriesPage() {
             <p className="mt-1 text-xs text-ink-500">Create a category to start organizing FAQ articles.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -1476,7 +1479,7 @@ export function AdminKbCannedPage() {
             <p className="mt-1 text-xs text-ink-500">Add a reusable response template to speed up ticket replies.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             <Table>
               <TableHeader>
                 <TableRow>

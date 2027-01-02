@@ -3,6 +3,7 @@ import { Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
 import { Button } from '../../components/ui/button'
+import { ScrollArea } from '../../components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import {
@@ -364,21 +365,23 @@ export function AdminTaskSettings() {
     <>
       <Card>
         <form onSubmit={onSave} noValidate className="space-y-5">
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {sections.map((item) => (
-              <Button
-                variant="ghost"
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
-                  section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
-                }`}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
+          <ScrollArea orientation="horizontal" className="-mx-1" viewportClassName="px-1 pb-1">
+            <div className="flex gap-2">
+              {sections.map((item) => (
+                <Button
+                  variant="ghost"
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
+                    section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
+                  }`}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          </ScrollArea>
 
           {section === 'settings' ? (
             <div className="space-y-6">

@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { agentOnlyTabs, agentTabs } from './staffNav'
+import { ScrollArea } from '../components/ui/scroll-area'
 
 function tabActive(pathname: string, id: string) {
   if (id === 'dashboard') return pathname === '/scp' || pathname === '/scp/profile'
@@ -21,7 +22,8 @@ export function AgentBar() {
 
   return (
     <div className="border-t border-line bg-surface">
-      <nav className="flex gap-1 overflow-x-auto px-3 py-2 sm:px-4" aria-label="Agent tabs">
+      <ScrollArea orientation="horizontal" viewportClassName="px-3 py-2 sm:px-4">
+        <nav className="flex gap-1" aria-label="Agent tabs">
         {tabs.map((tab) => {
           const active = tabActive(pathname, tab.id)
           return (
@@ -37,7 +39,8 @@ export function AgentBar() {
             </NavLink>
           )
         })}
-      </nav>
+        </nav>
+      </ScrollArea>
     </div>
   )
 }

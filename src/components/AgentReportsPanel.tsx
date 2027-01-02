@@ -16,6 +16,7 @@ import { Button } from "./ui/button";
 import { DatePicker } from "./ui/date-picker";
 import { PaginationBar } from "./ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { ScrollArea } from "./ui/scroll-area";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "./ui/table";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -744,12 +745,15 @@ export function AgentReportsPanel() {
               ) : null}
 
               {dropdownOpen ? (
-                <div
-                  id="agent-report-suggestions"
-                  role="listbox"
-                  aria-label={isSuperAdmin ? "Admins and agents" : "Agents"}
-                  className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-2xl"
+                <ScrollArea
+                  className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 rounded-xl border border-line bg-surface shadow-2xl"
+                  viewportClassName="p-1 [&>div]:!block"
                 >
+                  <div
+                    id="agent-report-suggestions"
+                    role="listbox"
+                    aria-label={isSuperAdmin ? "Admins and agents" : "Agents"}
+                  >
                   <div className="flex items-center justify-between border-b border-line/60 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-500">
                     <span>
                       {isSuperAdmin
@@ -821,7 +825,8 @@ export function AgentReportsPanel() {
                         : `No matching ${isSuperAdmin ? "admins or agents" : "agents"} found.`}
                     </div>
                   )}
-                </div>
+                  </div>
+                </ScrollArea>
               ) : null}
             </div>
           </div>

@@ -4,6 +4,7 @@ import { Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { FormModal } from '../../components/FormModal'
 import { btnGhost, btnPrimary, Card, Field, inputClass } from '../../components/ui'
 import { Button } from '../../components/ui/button'
+import { ScrollArea } from '../../components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useDialogs } from '../../context/DialogContext'
 import {
@@ -358,21 +359,23 @@ export function AdminTicketSettings() {
     <>
       <Card>
         <form onSubmit={onSave} noValidate className="space-y-5">
-          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            {sections.map((item) => (
-              <Button
-                variant="ghost"
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
-                  section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
-                }`}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
+          <ScrollArea orientation="horizontal" className="-mx-1" viewportClassName="px-1 pb-1">
+            <div className="flex gap-2">
+              {sections.map((item) => (
+                <Button
+                  variant="ghost"
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
+                    section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
+                  }`}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          </ScrollArea>
 
           {error ? (
             <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -1013,7 +1016,7 @@ export function AdminTicketSettings() {
                   No system queues are configured in ost_queue yet.
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-line">
+                <ScrollArea orientation="horizontal" className="rounded-xl border border-line">
                   <table className="w-full text-left text-sm">
                     <thead className="bg-paper text-xs uppercase tracking-wide text-ink-500">
                       <tr>
@@ -1066,7 +1069,7 @@ export function AdminTicketSettings() {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ScrollArea>
               )}
             </div>
           ) : null}
@@ -1167,7 +1170,7 @@ export function AdminTicketSettings() {
           {data.sequences.length === 0 ? (
             <p className="py-6 text-center text-sm text-ink-500">No custom sequences created yet.</p>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-line">
+            <ScrollArea orientation="horizontal" className="rounded-xl border border-line">
               <table className="w-full text-left text-sm">
                 <thead className="bg-paper text-xs uppercase tracking-wide text-ink-500">
                   <tr>
@@ -1213,7 +1216,7 @@ export function AdminTicketSettings() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
           )}
         </div>
       </FormModal>

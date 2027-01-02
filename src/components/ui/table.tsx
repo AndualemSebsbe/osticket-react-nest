@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '../../lib/utils'
+import { ScrollArea } from './scroll-area'
 
 interface TableProps extends React.ComponentProps<'table'> {
   children?: React.ReactNode
@@ -7,9 +8,9 @@ interface TableProps extends React.ComponentProps<'table'> {
 }
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(({ className, ...props }, ref) => (
-  <div className="w-full overflow-auto rounded-2xl border border-line bg-surface">
+  <ScrollArea orientation="both" className="w-full rounded-2xl border border-line bg-surface">
     <table className={cn('w-full min-w-full border-collapse', className)} {...props} ref={ref} />
-  </div>
+  </ScrollArea>
 ))
 Table.displayName = 'Table'
 

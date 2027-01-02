@@ -10,6 +10,7 @@ import {
 } from '../lib/api'
 import { formatDate, relativeTime } from '../lib/format'
 import { Button } from './ui/button'
+import { ScrollArea } from './ui/scroll-area'
 
 type NotificationBellProps = {
   variant: 'client' | 'staff'
@@ -213,7 +214,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-20 mt-2 flex max-h-[min(28rem,calc(100dvh-5rem))] w-[22rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-line bg-surface text-ink-800 shadow-xl">
-            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ink-800">Notifications</p>
                 <p className="text-xs text-ink-500">
@@ -236,7 +237,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
               </Button>
             </div>
             {isClient && statusSummary && statusSummary.total > 0 ? (
-              <div className="border-b border-line bg-paper/60 px-4 py-2.5">
+              <div className="shrink-0 border-b border-line bg-paper/60 px-4 py-2.5">
                 <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-500">
                   Your ticket status
                 </p>
@@ -271,7 +272,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                 </div>
               </div>
             ) : null}
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <ScrollArea className="min-h-0 flex-1" viewportClassName="overscroll-contain [&>div]:!block">
               {error ? <p className="px-4 py-6 text-center text-sm text-ink-500">{error}</p> : null}
               {!error && items.length === 0 ? (
                 <div className="px-4 py-8 text-center">
@@ -332,7 +333,7 @@ export function NotificationBell({ variant }: NotificationBellProps) {
                   </Button>
                 )
               })}
-            </div>
+            </ScrollArea>
           </div>
         </>
       ) : null}
