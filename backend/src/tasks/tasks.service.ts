@@ -351,25 +351,90 @@ export class TasksService {
     });
   }
 
+  private async assertTasksEnabled() {
+    const enabled = await this.security.getCoreBool('tasks_enabled', true);
+    if (!enabled) {
+      throw new ForbiddenException(
+        'The Tasks module is currently disabled. A Super Administrator must activate this setting before tasks can be accessed.',
+      );
+    }
+  }
+
+  private async getTaskAttachmentRules() {
+    const taskForm = await this.prisma.form
+      .findFirst({
+        where: { OR: [{ type: 'A' }, { title: { equals: 'Task Details', mode: 'insensitive' } }] },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      })
+      .catch(() => null);
+    const descField = taskForm
+      ? await this.prisma.formField
+          .findFirst({
+            where: { form_id: taskForm.id, OR: [{ name: { in: ['description', 'details'] } }, { type: 'thread' }] },
+            orderBy: { sort: 'asc' },
+            select: { configuration: true },
+          })
+          .catch(() => null)
+      : null;
+    const cfgRow = await this.prisma.config
+      .findUnique({ where: { namespace_key: { namespace: 'core', key: 'task_attachment_settings' } } })
+      .catch(() => null);
+    const fallbackCfg = parseJson(cfgRow?.value);
+    const rawCfg = descField?.configuration ? parseJson(descField.configuration) : fallbackCfg;
+    const attachmentsEnabled = rawCfg.attachments ?? rawCfg.enable_attachments ?? fallbackCfg.attachments;
+    const enabled = attachmentsEnabled === undefined ? true : ['1', 'true', 'yes', 'on', 'enabled'].includes(String(attachmentsEnabled).toLowerCase());
+    const maxFileSize = Number(rawCfg.size ?? rawCfg.max_file_size ?? fallbackCfg.size) || (await this.security.getCoreInt('max_file_size', 2097152));
+    const maxUploads = Number(rawCfg.max ?? rawCfg.max_uploads ?? fallbackCfg.max) || 5;
+    const extRaw = String(rawCfg.ext ?? rawCfg.extensions ?? fallbackCfg.ext ?? '').trim();
+    const mimeRaw = String(rawCfg.mime ?? rawCfg.mime_types ?? fallbackCfg.mime ?? '').trim();
+    const allowedExtensions = extRaw
+      ? new Set(extRaw.split(/[\s,;]+/).map(s => s.replace(/^\./, '').trim().toLowerCase()).filter(Boolean))
+      : new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip']);
+    return {
+      enabled,
+      maxFileSize,
+      maxUploads,
+      extensions: extRaw,
+      mimeTypes: mimeRaw,
+      allowedExtensions,
+    };
+  }
+
+  async getPublicAttachmentSettings() {
+    const rules = await this.getTaskAttachmentRules();
+    return {
+      attachmentsEnabled: rules.enabled,
+      maxFileSize: rules.maxFileSize,
+      maxUploads: rules.maxUploads,
+      extensions: rules.extensions,
+      mimeTypes: rules.mimeTypes,
+    };
+  }
+
   private async saveAttachments(tx: any, entryId: bigint, uploads: Upload[], timestamp: Date) {
-    const maxFileSize = await this.security.getCoreInt('max_file_size', 1048576);
-    if (uploads.length > 5 || uploads.some(file => file.size > maxFileSize)) {
-      const sizeLabel = maxFileSize >= 1024 * 1024
-        ? `${Math.round((maxFileSize / (1024 * 1024)) * 10) / 10} MB`
-        : `${Math.round(maxFileSize / 1024)} KB`;
-      throw new BadRequestException(`You can attach up to five files of ${sizeLabel} each.`);
+    if (!uploads.length) return;
+    const rules = await this.getTaskAttachmentRules();
+    if (!rules.enabled) {
+      throw new BadRequestException('Task attachments are currently disabled.');
+    }
+    if (uploads.length > rules.maxUploads || uploads.some(file => file.size > rules.maxFileSize)) {
+      const sizeLabel = rules.maxFileSize >= 1024 * 1024
+        ? `${Math.round((rules.maxFileSize / (1024 * 1024)) * 10) / 10} MB`
+        : `${Math.round(rules.maxFileSize / 1024)} KB`;
+      throw new BadRequestException(`You can attach up to ${rules.maxUploads} files of ${sizeLabel} each.`);
     }
     let total = 0;
     for (const upload of uploads) {
       const filename = String(upload.originalname || 'attachment').replace(/[\\/\x00-\x1f\x7f]/g, '_').slice(0, 255);
       const ext = filename.split('.').pop()?.toLowerCase() || '';
-      if (!['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'zip'].includes(ext)) throw new BadRequestException('Unsupported attachment type.');
+      if (!rules.allowedExtensions.has(ext)) throw new BadRequestException('Unsupported attachment type.');
       total += upload.size;
       const file = await tx.file.create({ data: { name: filename, type: /^[\w.+-]+\/[\w.+-]+$/.test(upload.mimetype) ? upload.mimetype : 'application/octet-stream', size: BigInt(upload.size), key: randomBytes(32).toString('hex'), signature: createHash('sha256').update(upload.buffer).digest('hex'), created: timestamp } });
       await tx.fileChunk.create({ data: { file_id: file.id, chunk_id: 0, filedata: Uint8Array.from(upload.buffer) } });
       await tx.attachment.create({ data: { object_id: entryId, type: 'H', file_id: file.id, name: filename } });
     }
-    if (total > Math.max(15 * 1024 * 1024, maxFileSize * 5)) throw new BadRequestException('Combined attachments are too large.');
+    if (total > Math.max(15 * 1024 * 1024, rules.maxFileSize * rules.maxUploads)) throw new BadRequestException('Combined attachments are too large.');
   }
 
   private async ensureUser(name: string, email: string) {
@@ -390,18 +455,10 @@ export class TasksService {
 
   private async nextTaskNumber(tx: any) {
     const configs = await tx.config.findMany({ where: { namespace: 'core', key: { in: ['task_number_format', 'task_sequence_id'] } } });
-    const format = configs.find((row: any) => row.key === 'task_number_format')?.value || '#';
-    const sequenceId = configs.find((row: any) => row.key === 'task_sequence_id')?.value || '2';
-    const numericSequence = /^\d+$/.test(String(sequenceId));
+    const format = configs.find((row: any) => row.key === 'task_number_format')?.value || '######';
+    const sequenceId = configs.find((row: any) => row.key === 'task_sequence_id')?.value || '0';
+    const numericSequence = /^\d+$/.test(String(sequenceId)) && BigInt(String(sequenceId)) > 0n;
     let sequence = numericSequence ? await tx.sequence.findUnique({ where: { id: BigInt(String(sequenceId)) } }) : null;
-    if (!sequence && numericSequence) {
-      const id = BigInt(String(sequenceId));
-      sequence = await tx.sequence.upsert({
-        where: { id },
-        update: {},
-        create: { id, name: 'Tasks Sequence', flags: BigInt(1), next: BigInt(1), increment: 1, padding: '0', updated: new Date() },
-      });
-    }
     for (let attempt = 0; attempt < 50; attempt++) {
       let value: bigint;
       let padding = '0';
@@ -412,7 +469,12 @@ export class TasksService {
         sequence = { ...sequence, next: value + increment };
         padding = sequence.padding || '0';
       } else {
-        value = BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
+        const digits = Math.max(1, sequenceDigitCount(format));
+        let randomDigits = '';
+        for (let i = 0; i < digits; i++) {
+          randomDigits += String(Math.floor(Math.random() * 10));
+        }
+        value = BigInt(randomDigits);
       }
       const candidate = formatSequenceNumber(format, value.toString(), padding);
       if (candidate.length > 20) throw new BadRequestException('The generated task number is longer than the 20 character limit.');
@@ -485,6 +547,7 @@ export class TasksService {
   }
 
   async options(staffId: number) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const [departments, staff, teams] = await Promise.all([
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
@@ -516,6 +579,7 @@ export class TasksService {
   }
 
   async list(staffId: number, query: any = {}) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     let tasks = await this.visibleTasks(actor);
     const search = String(query.q || query.query || '').trim().toLowerCase();
@@ -581,6 +645,7 @@ export class TasksService {
   }
 
   async get(staffId: number, id: string) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);
@@ -678,6 +743,7 @@ export class TasksService {
   // ---------------------------------------------------------------------------
 
   async create(staffId: number, input: any, uploads: Upload[] = []) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     if (!actor.isSuperAdmin && !actor.globalPermissions.has('task.create')) {
       throw new ForbiddenException('You do not have permission to create tasks.');
@@ -814,6 +880,7 @@ export class TasksService {
   }
 
   async update(staffId: number, id: string, input: any) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);
@@ -833,6 +900,17 @@ export class TasksService {
       if (!department) throw new BadRequestException('Choose a valid department.');
       if (!actor.isSuperAdmin && !actor.deptIds.has(Number(deptId))) throw new ForbiddenException('You do not have access to that department.');
       deptChanged = Number(task.dept_id) !== Number(deptId);
+      if (deptChanged) {
+        const effectiveTicketId =
+          input.ticketId !== undefined
+            ? idOrZero(input.ticketId)
+            : task.object_type === 'T' && Number(task.object_id) > 0
+              ? BigInt(task.object_id)
+              : 0n;
+        if (!effectiveTicketId || effectiveTicketId <= 0n) {
+          throw new BadRequestException('A task must be linked to a ticket in order to be transferred.');
+        }
+      }
       data.dept_id = deptId;
     }
     if (input.assigneeId !== undefined || input.staffId !== undefined || input.teamId !== undefined) {
@@ -942,10 +1020,12 @@ export class TasksService {
   }
 
   async setStatus(staffId: number, id: string, status: 'open' | 'closed') {
+    await this.assertTasksEnabled();
     return this.update(staffId, id, { status });
   }
 
   async remove(staffId: number, id: string) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);
@@ -1013,6 +1093,7 @@ export class TasksService {
   }
 
   async postMessage(staffId: number, id: string, input: any, uploads: Upload[] = []) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);
@@ -1091,6 +1172,7 @@ export class TasksService {
   }
 
   async setCollaborators(staffId: number, id: string, value: unknown) {
+    await this.assertTasksEnabled();
     const actor = await this.actor(staffId);
     const task = await this.taskRow(id);
     await this.assertAccess(actor, task);

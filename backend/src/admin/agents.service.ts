@@ -151,7 +151,7 @@ export class AgentsService {
 
   async listAgents(actor?: AuditActor) {
     const deptId = await scopedDeptId(this.prisma, actor);
-    const [staffRows, departments, roles, deptAccess, teamMembers, teams, assignedCounts, createdCounts] = await Promise.all([
+    const [staffRows, departments, roles, deptAccess, teamMembers, teams, assignedCounts] = await Promise.all([
       this.prisma.staff.findMany({
         where: {
           isadmin: 0,
@@ -170,19 +170,10 @@ export class AgentsService {
         _count: { _all: true },
         where: { staff_id: { not: 0 } },
       }),
-      this.prisma.ticket.groupBy({
-        by: ['created_by'],
-        _count: { _all: true },
-        where: { created_by: { not: 0 } },
-      }),
     ]);
     const ticketCounts = new Map<string, number>();
     for (const row of assignedCounts) {
       const id = toStr(row.staff_id);
-      ticketCounts.set(id, (ticketCounts.get(id) || 0) + Number(row._count._all || 0));
-    }
-    for (const row of createdCounts) {
-      const id = toStr(row.created_by);
       ticketCounts.set(id, (ticketCounts.get(id) || 0) + Number(row._count._all || 0));
     }
     return staffRows.map(s => this.mapAgent(s, departments, roles, deptAccess, teamMembers, teams, ticketCounts));
@@ -215,7 +206,7 @@ export class AgentsService {
       this.prisma.teamMember.findMany({ where: { staff_id: BigInt(staffId) } }),
       this.prisma.team.findMany(),
       this.prisma.ticket.count({
-        where: { OR: [{ staff_id: staffId }, { created_by: staffId }] },
+        where: { staff_id: staffId },
       }),
     ]);
     if (!s) throw new NotFoundException('Agent not found.');
@@ -490,7 +481,7 @@ export class AgentsService {
     await assertStaffInScope(this.prisma, actor, staffId);
     assertCanManageElevated(actor, isElevatedStaff(existing), 'delete');
     const ticketCount = await this.prisma.ticket.count({
-      where: { OR: [{ staff_id: staffId }, { created_by: staffId }] },
+      where: { staff_id: staffId },
     });
     if (ticketCount > 0) throw new ConflictException(`Cannot delete "${[existing.firstname, existing.lastname].filter(Boolean).join(' ') || existing.email || existing.username}": it is currently in use by ${ticketCount} ticket(s).`);
     await this.prisma.$transaction(async (tx) => {
@@ -529,24 +520,14 @@ export class AgentsService {
       case 'delete': {
         const staffRows = await this.prisma.staff.findMany({ where: { staff_id: { in: scopedIds } }, select: { staff_id: true, email: true, firstname: true, lastname: true } });
         const scopedIdNums = scopedIds.map(id => Number(id));
-        const [assignedInUse, createdInUse] = await Promise.all([
-          this.prisma.ticket.groupBy({
-            by: ['staff_id'],
-            _count: { _all: true },
-            where: { staff_id: { in: scopedIdNums } },
-          }),
-          this.prisma.ticket.groupBy({
-            by: ['created_by'],
-            _count: { _all: true },
-            where: { created_by: { in: scopedIdNums } },
-          }),
-        ]);
+        const assignedInUse = await this.prisma.ticket.groupBy({
+          by: ['staff_id'],
+          _count: { _all: true },
+          where: { staff_id: { in: scopedIdNums } },
+        });
         const inUseIds = new Set<string>();
         for (const row of assignedInUse) {
           if (Number(row._count._all || 0) > 0) inUseIds.add(toStr(row.staff_id));
-        }
-        for (const row of createdInUse) {
-          if (Number(row._count._all || 0) > 0) inUseIds.add(toStr(row.created_by));
         }
         const blocked = staffRows.filter(row => inUseIds.has(String(row.staff_id)));
         if (blocked.length) {

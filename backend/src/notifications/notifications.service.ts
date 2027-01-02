@@ -1,5 +1,6 @@
 import { Inject, Injectable, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
 import { SlaScheduleService } from '../tickets/sla-schedule.service';
 
 export type NotificationRecipientType = 'client' | 'staff';
@@ -96,6 +97,7 @@ export class NotificationsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(forwardRef(() => SlaScheduleService)) private readonly slaSchedule: SlaScheduleService,
+    @Inject(MailService) private readonly mail: MailService,
   ) {}
 
   private async emit(entries: NotificationEntry[]): Promise<number> {
@@ -1437,7 +1439,54 @@ export class NotificationsService {
         notified += await this.notifyTicketDueSoon(row.ticket_id, due, 'half');
       }
     }
+    notified += await this.sweepTaskOverdue(now);
     return notified;
+  }
+
+  private async sweepTaskOverdue(now: Date): Promise<number> {
+    const flags = await this.taskAlertFlags();
+    if (flags.get('tasks_enabled') === false || flags.get('task_overdue_alert_active') === false) {
+      return 0;
+    }
+    const overdueTasks = await this.prisma.task
+      .findMany({
+        where: {
+          closed: null,
+          duedate: { lt: now },
+        },
+        orderBy: { id: 'asc' },
+        take: 250,
+      });
+    if (!overdueTasks.length) return 0;
+
+    const candidates = overdueTasks.filter(
+      (t) => (Number(t.flags) & 1) !== 0 && (Number(t.flags) & 2) === 0,
+    );
+    if (!candidates.length) return 0;
+
+    const cdata = await this.prisma.taskCdata
+      .findMany({ where: { task_id: { in: candidates.map((t) => t.id) } } });
+    const titles = new Map(cdata.map((c) => [String(c.task_id), c.title || '']));
+
+    let count = 0;
+    for (const task of candidates) {
+      await this.prisma.task
+        .update({
+          where: { id: task.id },
+          data: { flags: BigInt(Number(task.flags) | 2), updated: now },
+        })
+        .catch(() => undefined);
+      await this.notifyTaskOverdue({
+        id: task.id,
+        number: task.number,
+        title: titles.get(String(task.id)) || '(untitled task)',
+        deptId: task.dept_id,
+        assigneeId: task.staff_id,
+        teamId: task.team_id,
+      });
+      count++;
+    }
+    return count;
   }
 
   private async deptStaffIds(deptId: number): Promise<number[]> {
@@ -1517,10 +1566,17 @@ export class NotificationsService {
     payload: { type: string; title: string; body?: string | null; dedupeKey?: string | null },
     staffIds: number[],
   ) {
-    if (!staffIds.length) return;
+    const deptId = Number(ref.deptId || 0);
+    let scopedStaffIds = [...new Set(staffIds)];
+    if (deptId > 0 && scopedStaffIds.length) {
+      const deptMemberIds = new Set(await this.deptStaffIds(deptId));
+      scopedStaffIds = scopedStaffIds.filter((id) => deptMemberIds.has(id));
+    }
+    if (!scopedStaffIds.length) return;
+
     const link = `/scp/tasks/${String(ref.id)}`;
     await this.emit(
-      staffIds.map((staffId) => ({
+      scopedStaffIds.map((staffId) => ({
         recipientType: 'staff' as const,
         recipientId: staffId,
         type: payload.type,
@@ -1530,13 +1586,154 @@ export class NotificationsService {
         dedupeKey: payload.dedupeKey || null,
       })),
     );
+
+    const staffRows = await this.prisma.staff
+      .findMany({
+        where: { staff_id: { in: scopedStaffIds }, isactive: 1 },
+        select: { email: true },
+      })
+      .catch(() => []);
+    const recipients = new Set<string>();
+    for (const row of staffRows) {
+      const email = String(row.email || '').trim().toLowerCase();
+      if (email) recipients.add(email);
+    }
+    if (recipients.size > 0) {
+      const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
+      const taskTitle = clean(ref.title) || '(untitled task)';
+      const lines = [
+        payload.title,
+        '',
+        ...(payload.body ? [payload.body, ''] : []),
+        `Task: ${label} — ${taskTitle}`,
+        ...(ref.departmentName ? [`Department: ${ref.departmentName}`] : []),
+        `Link: ${link}`,
+      ];
+      void this.mail.sendNotice([...recipients], payload.title, lines.join('\n'), clean(ref.number) || undefined);
+    }
+  }
+
+  private async taskAlertFlags(): Promise<Map<string, boolean>> {
+    const rows = await this.prisma.config
+      .findMany({
+        where: {
+          namespace: 'core',
+          key: {
+            in: [
+              'tasks_enabled',
+              'task_alert_active',
+              'task_alert_admin',
+              'task_alert_dept_manager',
+              'task_alert_dept_members',
+              'task_activity_alert_active',
+              'task_activity_alert_laststaff',
+              'task_activity_alert_assigned',
+              'task_activity_alert_dept_manager',
+              'task_assignment_alert_active',
+              'task_assignment_alert_staff',
+              'task_assignment_alert_team_lead',
+              'task_assignment_alert_team_members',
+              'task_transfer_alert_active',
+              'task_transfer_alert_assigned',
+              'task_transfer_alert_dept_manager',
+              'task_transfer_alert_dept_members',
+              'task_overdue_alert_active',
+              'task_overdue_alert_assigned',
+              'task_overdue_alert_dept_manager',
+              'task_overdue_alert_dept_members',
+            ],
+          },
+        },
+      })
+      .catch(() => []);
+    const map = new Map<string, boolean>();
+    for (const row of rows) {
+      map.set(row.key, ['1', 'true', 'yes', 'on', 'enabled'].includes(String(row.value || '').trim().toLowerCase()));
+    }
+    return map;
+  }
+
+  private async deptManagerStaffId(deptId: number): Promise<number | null> {
+    if (deptId <= 0) return null;
+    const dept = await this.prisma.department
+      .findUnique({ where: { id: BigInt(deptId) }, select: { manager_id: true } })
+      .catch(() => null);
+    const managerId = Number(dept?.manager_id || 0);
+    if (managerId <= 0) return null;
+    const staff = await this.prisma.staff
+      .findFirst({ where: { staff_id: managerId, isactive: 1 }, select: { staff_id: true } })
+      .catch(() => null);
+    return staff ? Number(staff.staff_id) : null;
+  }
+
+  private async lastTaskRespondentStaffId(taskId: number | bigint | string): Promise<number | null> {
+    const numericId = Number(taskId || 0);
+    if (numericId <= 0) return null;
+    const thread = await this.prisma.thread
+      .findFirst({ where: { object_id: BigInt(numericId), object_type: 'A' }, select: { id: true } })
+      .catch(() => null);
+    if (!thread) return null;
+    const lastEntry = await this.prisma.threadEntry
+      .findFirst({
+        where: { thread_id: thread.id, staff_id: { gt: 0n } },
+        orderBy: { id: 'desc' },
+        select: { staff_id: true },
+      })
+      .catch(() => null);
+    return lastEntry ? Number(lastEntry.staff_id) : null;
+  }
+
+  private async assignedTaskStaffIds(ref: TaskNotificationRef): Promise<number[]> {
+    const ids = new Set<number>();
+    const assigneeId = Number(ref.assigneeId || 0);
+    if (assigneeId > 0) {
+      const staff = await this.prisma.staff
+        .findFirst({ where: { staff_id: assigneeId, isactive: 1 }, select: { staff_id: true } })
+        .catch(() => null);
+      if (staff) ids.add(Number(staff.staff_id));
+    }
+    const teamId = Number(ref.teamId || 0);
+    if (teamId > 0) {
+      const { staffIds } = await this.teamAlertStaffIds(teamId, {
+        respectEnabled: true,
+        respectTeamNoAlerts: false,
+        respectMemberAlerts: true,
+        includeLead: true,
+      });
+      for (const id of staffIds) ids.add(id);
+    }
+    return [...ids];
   }
 
   async notifyTaskCreated(ref: TaskNotificationRef, actorStaffId?: number | string) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_alert_active') === false) return;
+      const exclude = new Set([String(actorStaffId ?? '')]);
+      const ids = new Set<number>();
+
+      if (flags.get('task_alert_admin') !== false) {
+        const admins = await this.prisma.staff.findMany({
+          where: { isactive: 1, OR: [{ issuperadmin: 1 }, { isadmin: 1 }] },
+          select: { staff_id: true },
+        });
+        for (const a of admins) ids.add(Number(a.staff_id));
+      }
+
+      const deptId = Number(ref.deptId || 0);
+      if (deptId > 0) {
+        if (flags.get('task_alert_dept_manager') !== false) {
+          const managerId = await this.deptManagerStaffId(deptId);
+          if (managerId) ids.add(managerId);
+        }
+        if (flags.get('task_alert_dept_members') === true) {
+          for (const id of await this.deptStaffIds(deptId)) ids.add(id);
+        }
+      }
+
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const title = clean(ref.title) || '(untitled task)';
-      const staffIds = await this.taskAudienceStaffIds(ref, actorStaffId != null ? [actorStaffId] : []);
+      const staffIds = [...ids].filter((id) => !exclude.has(String(id)));
       await this.emitForTask(
         ref,
         {
@@ -1557,10 +1754,12 @@ export class NotificationsService {
     info: { staffId?: number | bigint | string; teamId?: number | bigint | string; teamName?: string | null; actorStaffId?: number | string },
   ) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_assignment_alert_active') === false) return;
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const title = clean(ref.title) || '(untitled task)';
       const assigneeId = Number(info.staffId || 0);
-      if (assigneeId > 0 && String(assigneeId) !== String(info.actorStaffId ?? '')) {
+      if (flags.get('task_assignment_alert_staff') !== false && assigneeId > 0 && String(assigneeId) !== String(info.actorStaffId ?? '')) {
         await this.emitForTask(
           ref,
           {
@@ -1572,18 +1771,33 @@ export class NotificationsService {
         );
       }
       const teamId = Number(info.teamId || 0);
-      if (teamId > 0) {
-        const { teamName: resolvedTeamName, staffIds } = await this.teamAlertStaffIds(teamId, {
-          respectEnabled: true,
-          respectTeamNoAlerts: true,
-          respectMemberAlerts: true,
-          includeLead: true,
-        });
-        const teamStaffIds = staffIds.filter(
+      const notifyLead = flags.get('task_assignment_alert_team_lead') === true;
+      const notifyMembers = flags.get('task_assignment_alert_team_members') === true;
+      if (teamId > 0 && (notifyLead || notifyMembers)) {
+        const ids = new Set<number>();
+        if (notifyMembers) {
+          const { staffIds } = await this.teamAlertStaffIds(teamId, {
+            respectEnabled: true,
+            respectTeamNoAlerts: true,
+            respectMemberAlerts: true,
+            includeLead: notifyLead,
+          });
+          for (const id of staffIds) ids.add(id);
+        } else if (notifyLead) {
+          const team = await this.prisma.team
+            .findUnique({ where: { team_id: BigInt(teamId) }, select: { lead_id: true } })
+            .catch(() => null);
+          const leadId = Number(team?.lead_id || 0);
+          if (leadId > 0) ids.add(leadId);
+        }
+        const teamStaffIds = [...ids].filter(
           (id) => String(id) !== String(info.actorStaffId ?? '') && id !== assigneeId,
         );
         if (teamStaffIds.length) {
-          const teamLabel = clean(info.teamName) || resolvedTeamName || 'your team';
+          const team = await this.prisma.team
+            .findUnique({ where: { team_id: BigInt(teamId) }, select: { name: true } })
+            .catch(() => null);
+          const teamLabel = clean(info.teamName) || clean(team?.name) || 'your team';
           await this.emitForTask(
             ref,
             {
@@ -1605,11 +1819,28 @@ export class NotificationsService {
     info: { from?: string; to: string; actorStaffId?: number | string; actorName?: string | null },
   ) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_activity_alert_active') === false) return;
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const title = clean(ref.title) || '(untitled task)';
       const to = clean(info.to) || 'updated';
       const actor = clean(info.actorName) || 'Staff';
-      const staffIds = await this.taskAudienceStaffIds(ref, info.actorStaffId != null ? [info.actorStaffId] : []);
+      const exclude = new Set([String(info.actorStaffId ?? '')]);
+      const ids = new Set<number>();
+
+      if (flags.get('task_activity_alert_laststaff') !== false) {
+        const lastStaffId = await this.lastTaskRespondentStaffId(ref.id);
+        if (lastStaffId) ids.add(lastStaffId);
+      }
+      if (flags.get('task_activity_alert_assigned') !== false) {
+        for (const id of await this.assignedTaskStaffIds(ref)) ids.add(id);
+      }
+      if (flags.get('task_activity_alert_dept_manager') === true) {
+        const managerId = await this.deptManagerStaffId(Number(ref.deptId || 0));
+        if (managerId) ids.add(managerId);
+      }
+
+      const staffIds = [...ids].filter((id) => !exclude.has(String(id)));
       await this.emitForTask(
         ref,
         {
@@ -1629,18 +1860,26 @@ export class NotificationsService {
     info: { fromDepartment?: string | null; toDepartment: string; toDeptId?: bigint | number | string | null; actorStaffId?: number | string },
   ) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_transfer_alert_active') === false) return;
       const deptId = Number(info.toDeptId || 0);
       if (deptId <= 0) return;
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const title = clean(ref.title) || '(untitled task)';
       const exclude = new Set([String(info.actorStaffId ?? '')]);
       const ids = new Set<number>();
-      const superAdmins = await this.prisma.staff.findMany({
-        where: { isactive: 1, issuperadmin: 1 },
-        select: { staff_id: true },
-      });
-      for (const sa of superAdmins) ids.add(Number(sa.staff_id));
-      for (const id of await this.deptStaffIds(deptId)) ids.add(id);
+
+      if (flags.get('task_transfer_alert_assigned') !== false) {
+        for (const id of await this.assignedTaskStaffIds(ref)) ids.add(id);
+      }
+      if (flags.get('task_transfer_alert_dept_manager') !== false) {
+        const managerId = await this.deptManagerStaffId(deptId);
+        if (managerId) ids.add(managerId);
+      }
+      if (flags.get('task_transfer_alert_dept_members') === true) {
+        for (const id of await this.deptStaffIds(deptId)) ids.add(id);
+      }
+
       const staffIds = [...ids].filter((id) => !exclude.has(String(id)));
       await this.emitForTask(
         ref,
@@ -1661,9 +1900,26 @@ export class NotificationsService {
     info: { entryId?: bigint | number | string | null; actorStaffId?: number | string; actorName?: string | null; message?: string | null; internal?: boolean },
   ) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_activity_alert_active') === false) return;
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const actor = clean(info.actorName) || 'Staff';
-      const staffIds = await this.taskAudienceStaffIds(ref, info.actorStaffId != null ? [info.actorStaffId] : []);
+      const exclude = new Set([String(info.actorStaffId ?? '')]);
+      const ids = new Set<number>();
+
+      if (flags.get('task_activity_alert_laststaff') !== false) {
+        const lastStaffId = await this.lastTaskRespondentStaffId(ref.id);
+        if (lastStaffId) ids.add(lastStaffId);
+      }
+      if (flags.get('task_activity_alert_assigned') !== false) {
+        for (const id of await this.assignedTaskStaffIds(ref)) ids.add(id);
+      }
+      if (flags.get('task_activity_alert_dept_manager') === true) {
+        const managerId = await this.deptManagerStaffId(Number(ref.deptId || 0));
+        if (managerId) ids.add(managerId);
+      }
+
+      const staffIds = [...ids].filter((id) => !exclude.has(String(id)));
       await this.emitForTask(
         ref,
         {
@@ -1679,15 +1935,65 @@ export class NotificationsService {
     }
   }
 
+  async notifyTaskOverdue(ref: TaskNotificationRef) {
+    try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_overdue_alert_active') === false) return;
+      const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
+      const title = clean(ref.title) || '(untitled task)';
+      const ids = new Set<number>();
+
+      if (flags.get('task_overdue_alert_assigned') !== false) {
+        for (const id of await this.assignedTaskStaffIds(ref)) ids.add(id);
+      }
+      const deptId = Number(ref.deptId || 0);
+      if (deptId > 0) {
+        if (flags.get('task_overdue_alert_dept_manager') !== false) {
+          const managerId = await this.deptManagerStaffId(deptId);
+          if (managerId) ids.add(managerId);
+        }
+        if (flags.get('task_overdue_alert_dept_members') === true) {
+          for (const id of await this.deptStaffIds(deptId)) ids.add(id);
+        }
+      }
+
+      await this.emitForTask(
+        ref,
+        {
+          type: 'task_overdue',
+          title: `Task ${label} is overdue`,
+          body: `"${title}" has passed its due date.`,
+          dedupeKey: `task-overdue:${String(ref.id)}`,
+        },
+        [...ids],
+      );
+    } catch (error) {
+      console.warn('[notifications] task overdue failed', error);
+    }
+  }
+
   async notifyTaskDeadlineChanged(
     ref: TaskNotificationRef,
     info: { dueAt?: string | Date | null; actorStaffId?: number | string },
   ) {
     try {
+      const flags = await this.taskAlertFlags();
+      if (flags.get('task_activity_alert_active') === false) return;
       const label = clean(ref.number) ? `#${clean(ref.number)}` : `#${String(ref.id)}`;
       const title = clean(ref.title) || '(untitled task)';
       const when = formatWhen(info.dueAt);
-      const staffIds = await this.taskAudienceStaffIds(ref, info.actorStaffId != null ? [info.actorStaffId] : []);
+      const exclude = new Set([String(info.actorStaffId ?? '')]);
+      const ids = new Set<number>();
+
+      if (flags.get('task_activity_alert_assigned') !== false) {
+        for (const id of await this.assignedTaskStaffIds(ref)) ids.add(id);
+      }
+      if (flags.get('task_activity_alert_dept_manager') === true) {
+        const managerId = await this.deptManagerStaffId(Number(ref.deptId || 0));
+        if (managerId) ids.add(managerId);
+      }
+
+      const staffIds = [...ids].filter((id) => !exclude.has(String(id)));
       await this.emitForTask(
         ref,
         {

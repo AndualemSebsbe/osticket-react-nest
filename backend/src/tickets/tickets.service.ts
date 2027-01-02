@@ -1342,7 +1342,16 @@ export class TicketsService {
 
     const mergedChildren: any[] = [];
     for (const secondary of children) {
-      await this.prisma.$transaction(async (tx) => {
+      const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
+    await this.prisma.$transaction(async (tx) => {
         const secondaryThread = await tx.thread.findUnique({
           where: {
             object_id_object_type: {
@@ -1667,6 +1676,15 @@ export class TicketsService {
     const movedEventIds: string[] = Array.isArray(snapshot.movedEventIds) ? snapshot.movedEventIds.map((v: any) => String(v)) : [];
     const now = new Date();
 
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       // Move merged entries back to child thread.
       const mergedEntries = await tx.threadEntry.findMany({ where: { thread_id: primaryThread.id } });
@@ -1781,6 +1799,15 @@ export class TicketsService {
     const now = new Date();
     const primaryThread = await this.threadFor(primary.ticket_id);
     const secondaryThread = await this.threadFor(secondary.ticket_id);
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.ticket.update({
         where: { ticket_id: secondary.ticket_id },
@@ -1893,7 +1920,16 @@ export class TicketsService {
         "unlink tickets",
       );
       const parentThread = await this.threadFor(parent.ticket_id);
-      await this.prisma.$transaction(async (tx) => {
+      const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
+    await this.prisma.$transaction(async (tx) => {
         await tx.ticket.update({
           where: { ticket_id: primary.ticket_id },
           data: {
@@ -1999,6 +2035,15 @@ export class TicketsService {
         "unlink tickets",
       );
     }
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       for (const child of children) {
         const childThread = await this.threadFor(child.ticket_id);
@@ -2131,6 +2176,15 @@ export class TicketsService {
     }
     const thread = await this.threadFor(row.ticket_id);
     const now = new Date();
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.threadEvent.create({
         data: {
@@ -2202,6 +2256,15 @@ export class TicketsService {
       );
     }
     const now = new Date();
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.threadEntry.update({
         where: { id: entry.id },
@@ -2393,6 +2456,15 @@ export class TicketsService {
     });
     if (lock && lock.staff_id !== staffId && !isAdmin)
       throw new ForbiddenException("This ticket is locked by another agent.");
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.ticket.update({
         where: { ticket_id: row.ticket_id },
@@ -4477,6 +4549,15 @@ export class TicketsService {
         actorStaff.username ||
         `Staff #${actorStaffId}`
       : "SYSTEM";
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.ticket.update({
         where: { ticket_id: row.ticket_id },
@@ -4545,6 +4626,62 @@ export class TicketsService {
           });
         }
       }
+      if (departmentChanged) {
+        const linkedTasks = await tx.task.findMany({
+          where: {
+            object_type: "T",
+            object_id: row.ticket_id,
+            dept_id: { not: departmentChanged.toDeptId },
+          },
+        });
+        if (linkedTasks.length) {
+          const cdataRows = await tx.taskCdata.findMany({
+            where: { task_id: { in: linkedTasks.map((t) => t.id) } },
+          });
+          const titleMap = new Map(cdataRows.map((c) => [String(c.task_id), c.title || ""]));
+          for (const linked of linkedTasks) {
+            await tx.task.update({
+              where: { id: linked.id },
+              data: { dept_id: departmentChanged.toDeptId, updated: now },
+            });
+            const taskThread = await tx.thread.findFirst({
+              where: { object_id: linked.id, object_type: "A" },
+              select: { id: true },
+            });
+            if (taskThread) {
+              await tx.threadEvent.create({
+                data: {
+                  thread_id: taskThread.id,
+                  thread_type: "A",
+                  event_id: 6,
+                  staff_id: linked.staff_id,
+                  team_id: linked.team_id,
+                  dept_id: departmentChanged.toDeptId,
+                  topic_id: 0n,
+                  username: actorStaffName.slice(0, 128),
+                  uid: typeof actorStaffId === "number" ? BigInt(actorStaffId) : null,
+                  uid_type: "S",
+                  data: JSON.stringify({
+                    fromDeptId: String(linked.dept_id),
+                    toDeptId: String(departmentChanged.toDeptId),
+                    viaTicketId: String(row.ticket_id),
+                  }),
+                  timestamp: now,
+                },
+              });
+            }
+            transferredTasks.push({
+              id: linked.id,
+              number: linked.number,
+              title: titleMap.get(String(linked.id)) || "(untitled task)",
+              fromDeptId: linked.dept_id,
+              toDeptId: departmentChanged.toDeptId,
+              staff_id: linked.staff_id,
+              team_id: linked.team_id,
+            });
+          }
+        }
+      }
     });
     const updatedView = await this.view(
       await this.prisma.ticket.findUniqueOrThrow({
@@ -4591,6 +4728,25 @@ export class TicketsService {
         dedupeKey: `department:${row.ticket_id}:${stampKey}`,
         excludeStaffIds,
       });
+      for (const transferred of transferredTasks) {
+        await this.notifications.notifyTaskTransferred(
+          {
+            id: transferred.id,
+            number: transferred.number,
+            title: transferred.title,
+            deptId: transferred.toDeptId,
+            departmentName: departmentChanged.to,
+            assigneeId: transferred.staff_id,
+            teamId: transferred.team_id,
+          },
+          {
+            fromDepartment: departmentChanged.from,
+            toDepartment: departmentChanged.to,
+            toDeptId: departmentChanged.toDeptId,
+            actorStaffId,
+          },
+        );
+      }
     }
     if (
       (slaIdChanged || dueChanged) &&
@@ -4738,6 +4894,15 @@ export class TicketsService {
       String(status?.name || status?.state || "").trim() ||
       `Status #${String(row.status_id)}`;
     const priority = String(cdata?.priority || "").trim() || "normal";
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       const thread = await tx.thread.findUnique({
         where: {
@@ -4941,6 +5106,15 @@ export class TicketsService {
     const actorName = staffRow
       ? [staffRow.firstname, staffRow.lastname].filter(Boolean).join(" ")
       : "SYSTEM";
+    const transferredTasks: Array<{
+      id: bigint;
+      number: string | null;
+      title: string;
+      fromDeptId: bigint;
+      toDeptId: bigint;
+      staff_id: bigint;
+      team_id: bigint;
+    }> = [];
     await this.prisma.$transaction(async (tx) => {
       await tx.threadCollaborator.deleteMany({
         where: { thread_id: Number(thread.id) },
