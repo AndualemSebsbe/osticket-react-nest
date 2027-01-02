@@ -15,6 +15,7 @@ import {
 import { formatDate } from '../../lib/format'
 import { saveSettings } from '../../lib/store'
 import { Button } from '../../components/ui/button'
+import { ScrollArea } from '../../components/ui/scroll-area'
 
 type SystemSection = 'general' | 'sessions' | 'datetime' | 'languages' | 'attachments' | 'maintenance'
 
@@ -240,20 +241,22 @@ export function AdminSystemSettings() {
   return (
     <Card>
       <form onSubmit={onSave} noValidate className="space-y-5">
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          {sections.map((item) => (
-            <Button variant="ghost"
-              key={item.id}
-              type="button"
-              onClick={() => setSection(item.id)}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
-                section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
-              }`}
-            >
-              {item.label}
-            </Button>
-          ))}
-        </div>
+        <ScrollArea orientation="horizontal" className="-mx-1" viewportClassName="px-1 pb-1">
+          <div className="flex gap-2">
+            {sections.map((item) => (
+              <Button variant="ghost"
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
+                  section === item.id ? 'bg-brand-600 text-white' : 'bg-paper text-ink-700 ring-1 ring-line'
+                }`}
+              >
+                {item.label}
+              </Button>
+            ))}
+          </div>
+        </ScrollArea>
 
         {section === 'general' ? (
           <div className="space-y-6">
@@ -722,18 +725,20 @@ export function AdminSystemSettings() {
               </Field>
               <div className="sm:col-span-2">
                 <p className="mb-2 text-sm font-medium text-ink-800">Available languages</p>
-                <div className="grid max-h-72 gap-1 overflow-y-auto rounded-xl border border-line bg-paper p-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {languages.map((language) => (
-                    <label key={language.value} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-normal hover:bg-surface">
-                      <input
-                        type="checkbox"
-                        checked={values.secondaryLanguages.includes(language.value)}
-                        onChange={() => toggleLanguage(language.value)}
-                      />
-                      <span className="min-w-0 truncate">{language.label}</span>
-                    </label>
-                  ))}
-                </div>
+                <ScrollArea className="max-h-72 rounded-xl border border-line bg-paper" viewportClassName="p-3 [&>div]:!block">
+                  <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    {languages.map((language) => (
+                      <label key={language.value} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-normal hover:bg-surface">
+                        <input
+                          type="checkbox"
+                          checked={values.secondaryLanguages.includes(language.value)}
+                          onChange={() => toggleLanguage(language.value)}
+                        />
+                        <span className="min-w-0 truncate">{language.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </ScrollArea>
               </div>
             </div>
           </div>

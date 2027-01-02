@@ -9,6 +9,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { PaginationBar } from "../../components/ui/pagination";
 import { DateTimePicker } from '../../components/ui/date-picker'
+import { ScrollArea } from '../../components/ui/scroll-area'
 
 import {
   Download,
@@ -1081,11 +1082,13 @@ export function StaffUsersPage() {
         description: (
           <>
             <p>Enter the Organization ID to add the selected users to:</p>
-            <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-paper p-2 font-mono text-xs text-ink-600">
-              {organizations.length
-                ? organizations.map((o) => `${o.id}: ${o.name}`).join("\n")
-                : "(no organizations)"}
-            </div>
+            <ScrollArea className="mt-2 max-h-40 rounded-lg border border-line bg-paper" viewportClassName="p-2 [&>div]:!block">
+              <div className="whitespace-pre-wrap font-mono text-xs text-ink-600">
+                {organizations.length
+                  ? organizations.map((o) => `${o.id}: ${o.name}`).join("\n")
+                  : "(no organizations)"}
+              </div>
+            </ScrollArea>
           </>
         ),
         label: "Organization ID",
@@ -2521,7 +2524,7 @@ export function StaffCannedPage() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div>
             <Table>
               <TableHeader>
                 <TableRow>

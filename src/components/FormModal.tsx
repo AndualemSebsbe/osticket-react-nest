@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 
 import { cn } from '../lib/utils'
+import { ScrollArea } from './ui/scroll-area'
 
 const SIZE_CLASSES = {
   md: 'max-w-lg',
@@ -94,9 +95,12 @@ export function FormModal({
                 <X className="h-4 w-4" />
               </DialogPrimitive.Close>
             </div>
-            <div className={cn('min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6', bodyClassName)}>
+            <ScrollArea
+              className="min-h-0 flex-1"
+              viewportClassName={cn('px-5 py-5 sm:px-6 [&>div]:!block', bodyClassName)}
+            >
               {children}
-            </div>
+            </ScrollArea>
           </DialogPrimitive.Content>
         </DialogPrimitive.Overlay>
       </DialogPrimitive.Portal>

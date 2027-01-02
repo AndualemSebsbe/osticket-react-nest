@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu'
 import { Button } from '../components/ui/button'
+import { ScrollArea } from '../components/ui/scroll-area'
 import {
   adminGroupForPath,
   adminGroupsForRole,
@@ -308,7 +309,7 @@ export function StaffLayout() {
       </div>
 
       {/* Scrollable navigation */}
-      <div className="sidebar-scroll -mr-1 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+      <ScrollArea className="-mr-1 min-h-0 flex-1" viewportClassName="overscroll-contain pr-1 [&>div]:!block" scrollBarClassName="w-1.5">
         <nav className="flex flex-col gap-0.5" aria-label={navLabel}>
           <SectionLabel>{navLabel}</SectionLabel>
           {groups.map((group) => {
@@ -366,7 +367,7 @@ export function StaffLayout() {
           })}
           {groups.length === 0 ? <NoMatches onClear={() => setNavQ('')} /> : null}
         </nav>
-      </div>
+      </ScrollArea>
 
       {/* Footer */}
       <div className="mt-3 shrink-0 space-y-1 border-t border-line pt-3 dark:border-slate-800/80">

@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
+import { ScrollArea } from "../../components/ui/scroll-area";
 import { RichTextEditor } from "../../components/RichTextEditor";
 import { useAuth } from "../../context/AuthContext";
 import { useDialogs } from "../../context/DialogContext";
@@ -401,8 +402,9 @@ export function StaffOpenTicketPage() {
                 required
               />
               {userMenuOpen && !clientsLoading ? (
-                <div
-                  className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-xl border border-line bg-paper shadow-lg"
+                <ScrollArea
+                  className="absolute z-20 mt-1 max-h-64 w-full rounded-xl border border-line bg-paper shadow-lg"
+                  viewportClassName="overscroll-contain [&>div]:!block"
                   onWheel={(e) => e.stopPropagation()}
                 >
                   {userOptions.length > 0 ? (
@@ -426,7 +428,7 @@ export function StaffOpenTicketPage() {
                       client.
                     </div>
                   )}
-                </div>
+                </ScrollArea>
               ) : null}
             </div>
             {clientsLoading ? (

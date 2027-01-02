@@ -9,6 +9,7 @@ import type { TicketStatus } from "../types";
 
 import { inputClass } from "../components/ui"
 import { Button } from '../components/ui/button'
+import { ScrollArea } from '../components/ui/scroll-area'
 export function TicketsPage() {
   const { user } = useAuth();
   const [, setTick] = useState(0);
@@ -84,7 +85,8 @@ export function TicketsPage() {
           placeholder="Search number or subject"
           className={inputClass + " flex-1"}
         />
-        <div className="flex gap-2 overflow-x-auto">
+        <ScrollArea orientation="horizontal" className="min-w-0">
+          <div className="flex gap-2 pb-1">
           {(["open", "pending", "closed", "all"] as const).map((s) => (
             <Button variant="ghost"
               key={s}
@@ -101,7 +103,8 @@ export function TicketsPage() {
               {s !== "all" ? ` (${counts[s]})` : ""}
             </Button>
           ))}
-        </div>
+          </div>
+        </ScrollArea>
       </div>
       {tickets.length === 0 ? (
         <div className="mt-6">

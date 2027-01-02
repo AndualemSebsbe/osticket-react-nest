@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Button } from '../../components/ui/button'
 import { PaginationBar } from '../../components/ui/pagination'
 import { DatePicker } from '../../components/ui/date-picker'
+import { ScrollArea } from '../../components/ui/scroll-area'
 import { Pencil, Trash2 } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { FormModal } from "../../components/FormModal";
@@ -2166,16 +2167,18 @@ export function AdminSchedulesPage() {
                       />{" "}
                       working hours
                     </label>
-                    <ul className="mt-2 max-h-48 space-y-1 overflow-auto text-xs text-ink-600">
-                      {diagnosticRows(s).map((r, i) => (
-                        <li key={`${r.date}-${r.start}-${i}`}>
-                          {r.date} · {r.start}-{r.end}
-                        </li>
-                      ))}
-                      {diagnosticRows(s).length === 0 ? (
-                        <li>No matching hours in the next year.</li>
-                      ) : null}
-                    </ul>
+                    <ScrollArea className="mt-2 max-h-48" viewportClassName="[&>div]:!block">
+                      <ul className="space-y-1 text-xs text-ink-600">
+                        {diagnosticRows(s).map((r, i) => (
+                          <li key={`${r.date}-${r.start}-${i}`}>
+                            {r.date} · {r.start}-{r.end}
+                          </li>
+                        ))}
+                        {diagnosticRows(s).length === 0 ? (
+                          <li>No matching hours in the next year.</li>
+                        ) : null}
+                      </ul>
+                    </ScrollArea>
                   </Card>
                 );
               })()
@@ -4515,18 +4518,20 @@ export function AdminSettingsPage() {
           </SelectContent>
         </Select>
       </div>
-      <div className="mb-4 hidden gap-2 overflow-x-auto pb-1 sm:flex">
-        {settingTabs.map((t) => (
-          <Button variant="ghost"
-            key={t.id}
-            type="button"
-            onClick={() => setParams({ t: t.id })}
-            className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${current.id === t.id ? "bg-brand-600 text-white" : "bg-surface ring-1 ring-line"}`}
-          >
-            {t.label}
-          </Button>
-        ))}
-      </div>
+      <ScrollArea orientation="horizontal" className="mb-4 hidden sm:block" viewportClassName="pb-1">
+        <div className="flex gap-2">
+          {settingTabs.map((t) => (
+            <Button variant="ghost"
+              key={t.id}
+              type="button"
+              onClick={() => setParams({ t: t.id })}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${current.id === t.id ? "bg-brand-600 text-white" : "bg-surface ring-1 ring-line"}`}
+            >
+              {t.label}
+            </Button>
+          ))}
+        </div>
+      </ScrollArea>
       {current.id === "company" ? (
         <AdminCompanySettings />
       ) : current.id === "system" ? (

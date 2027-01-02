@@ -7,6 +7,7 @@ import { isAdminRole, isStaffRole } from '../lib/roles'
 
 import { inputClass } from "./ui"
 import { Button } from "./ui/button"
+import { ScrollArea } from "./ui/scroll-area"
 export function CommandPalette() {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -67,25 +68,27 @@ export function CommandPalette() {
           placeholder="Jump to a page, ticket, or article…"
           className={inputClass}
         />
-        <ul className="max-h-80 overflow-auto p-2">
-          {items.length === 0 ? <li className="px-3 py-2 text-sm text-ink-600">Nothing matched.</li> : null}
-          {items.map((item) => (
-            <li key={item.to + item.label}>
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-auto w-full justify-start rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
-                onClick={() => {
-                  navigate(item.to)
-                  setOpen(false)
-                  setQ('')
-                }}
-              >
-                {item.label}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <ScrollArea className="max-h-80" viewportClassName="[&>div]:!block">
+          <ul className="p-2">
+            {items.length === 0 ? <li className="px-3 py-2 text-sm text-ink-600">Nothing matched.</li> : null}
+            {items.map((item) => (
+              <li key={item.to + item.label}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-auto w-full justify-start rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
+                  onClick={() => {
+                    navigate(item.to)
+                    setOpen(false)
+                    setQ('')
+                  }}
+                >
+                  {item.label}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </ScrollArea>
         <p className="border-t border-line px-4 py-2 text-xs text-ink-400">Esc to close · Ctrl/⌘ K anytime</p>
       </div>
     </div>

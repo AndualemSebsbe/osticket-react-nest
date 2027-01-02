@@ -16,6 +16,7 @@ import {
   type ChartConfig,
 } from './ui/chart'
 import { PaginationBar } from './ui/pagination'
+import { ScrollArea } from './ui/scroll-area'
 
 /**
  * StaffQueueBarChart
@@ -338,7 +339,11 @@ export function StaffQueueBarChart({
               No tickets currently in these queues for the listed staff.
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-line bg-surface p-2 dark:border-slate-800 dark:bg-slate-900/30">
+            <ScrollArea
+              orientation="horizontal"
+              className="rounded-xl border border-line bg-surface dark:border-slate-800 dark:bg-slate-900/30"
+              viewportClassName="p-2"
+            >
               <ChartContainer
                 config={chartConfig}
                 style={{ minWidth: chartMinWidth, height: CHART_HEIGHT }}
@@ -433,7 +438,7 @@ export function StaffQueueBarChart({
                   })}
                 </BarChart>
               </ChartContainer>
-            </div>
+            </ScrollArea>
           )}
 
           <PaginationBar

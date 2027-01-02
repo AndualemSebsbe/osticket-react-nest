@@ -23,6 +23,7 @@ import { inputClass } from "../components/ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import type { Priority } from "../types";
 import { Button } from '../components/ui/button'
+import { ScrollArea } from '../components/ui/scroll-area'
 
 type WizardPath = "none" | "solve" | "ticket" | "status" | "contact";
 
@@ -1336,7 +1337,7 @@ export function HomePage() {
 
                     <div className="p-4 grid grid-cols-3 gap-2">
                       <span className="text-xs font-semibold text-ink-600 uppercase">Description</span>
-                      <div className="col-span-2 text-xs text-ink-800 leading-relaxed max-h-40 overflow-y-auto">
+                      <ScrollArea className="col-span-2 max-h-40 text-xs text-ink-800 leading-relaxed" viewportClassName="[&>div]:!block">
                         {/<[a-z][\s\S]*>/i.test(ticketBody) ? (
                           <div
                             className="prose dark:prose-invert max-w-none text-xs"
@@ -1345,7 +1346,7 @@ export function HomePage() {
                         ) : (
                           <div className="whitespace-pre-line">{ticketBody}</div>
                         )}
-                      </div>
+                      </ScrollArea>
                     </div>
 
                     {ticketFiles.length > 0 && (

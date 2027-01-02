@@ -28,6 +28,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { PaginationBar } from "../../components/ui/pagination";
 import { DatePicker } from "../../components/ui/date-picker";
+import { ScrollArea } from "../../components/ui/scroll-area";
 
 type ActivityFilter =
   | "all"
@@ -3097,7 +3098,8 @@ export function AdminSystemLogsPage() {
               </Button>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+            <ScrollArea className="min-h-0 flex-1" viewportClassName="p-4 sm:p-5 [&>div]:!block">
+              <div className="space-y-4">
               {(() => {
                 const details = parseLogDetails(activeLog.log);
                 const entries = details ? describeDetails(details) : [];
@@ -3223,17 +3225,18 @@ export function AdminSystemLogsPage() {
                             </span>
                           </Button>
                         </div>
-                        <div className="max-h-72 overflow-y-auto rounded-xl border border-line bg-slate-900 p-4 text-xs font-mono text-emerald-400 select-text">
+                        <ScrollArea className="max-h-72 rounded-xl border border-line bg-slate-900 text-xs font-mono text-emerald-400 select-text" viewportClassName="p-4 [&>div]:!block">
                           <pre className="whitespace-pre-wrap break-all">
                             {activeLog.log || "No details recorded."}
                           </pre>
-                        </div>
+                        </ScrollArea>
                       </div>
                     </details>
                   </>
                 );
               })()}
-            </div>
+              </div>
+            </ScrollArea>
             <div className="flex items-center justify-between border-t border-line bg-paper/40 p-4 sm:p-5">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-500">
                 <svg
