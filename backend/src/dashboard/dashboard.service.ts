@@ -83,8 +83,12 @@ export interface AgentReportPerson {
   overdueInPeriod: number;
   deletedInPeriod: number;
   liveOpen: number;
+  liveAssigned: number;
   livePending: number;
   liveOverdue: number;
+  liveClosed: number;
+  liveReopened: number;
+  liveTotal: number;
   avgServiceHours: string;
   avgResponseHours: string;
 }
@@ -104,6 +108,25 @@ export interface AgentReportSummary {
   liveOverdue: number;
 }
 
+export interface StaffQueueSeries {
+  id: string;
+  title: string;
+}
+
+export interface StaffQueueBreakdownPerson {
+  id: string;
+  name: string;
+  /** Count of tickets currently in each queue, keyed by StaffQueueSeries.id. */
+  counts: Record<string, number>;
+  /** Total tickets currently assigned to this staff member (all statuses). */
+  total: number;
+}
+
+export interface StaffQueueBreakdown {
+  queues: StaffQueueSeries[];
+  staff: StaffQueueBreakdownPerson[];
+}
+
 export interface AgentReportResponse {
   scope: "admin" | "superadmin";
   timeframe: {
@@ -121,6 +144,7 @@ export interface AgentReportResponse {
   staff: AgentReportPerson[];
   summary: AgentReportSummary;
   chart: PlotData;
+  queueBreakdown: StaffQueueBreakdown;
   selectedStaffId: string | null;
 }
 
@@ -164,6 +188,28 @@ const PERIOD_CHOICES: Record<string, string> = {
   "+1 month": "One Month",
   "+3 months": "One Quarter",
 };
+
+/**
+ * Current-workload ticket queues shown in the per-staff queue distribution bar
+ * chart. These are the same live queue metrics as the dashboard's Current
+ * Workload cards (getWorkload) and the report table's Live columns, broken down
+ * by direct assignee. Ownership/global queues such as "Unassigned" and
+ * "All Tickets" are intentionally excluded because they are not attributable
+ * to a single staff member.
+ *
+ * Queue membership is a live snapshot (current ticket state), independent of
+ * the report's historical timeframe. Queues overlap by design (Overdue and
+ * Reopened are subsets of Open/Pending; Assigned is the staff's total active
+ * workload), so each count is an independent queue membership.
+ */
+const STAFF_QUEUE_SERIES: StaffQueueSeries[] = [
+  { id: "open", title: "Open" },
+  { id: "assigned", title: "Assigned" },
+  { id: "pending", title: "Pending" },
+  { id: "overdue", title: "Overdue" },
+  { id: "closed", title: "Closed" },
+  { id: "reopened", title: "Reopened" },
+];
 
 function parseExtra(raw: string | null | undefined): Record<string, any> {
   try {
@@ -1374,7 +1420,11 @@ export class DashboardService {
           COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'open' AND t.isoverdue = 1 AND t.updated BETWEEN $1 AND $2 THEN 1 END)::int as overdue_in_period,
           COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'open' THEN 1 END)::int as live_open,
           COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'pending' THEN 1 END)::int as live_pending,
-          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) IN ('open', 'pending') AND t.isoverdue = 1 THEN 1 END)::int as live_overdue
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) IN ('open', 'pending') AND t.isoverdue = 1 THEN 1 END)::int as live_overdue,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) NOT IN ('closed', 'archived', 'deleted') THEN 1 END)::int as live_assigned,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) = 'closed' THEN 1 END)::int as live_closed,
+          COUNT(CASE WHEN LOWER(COALESCE(s.state, s.name, 'open')) IN ('open', 'pending') AND t.reopened IS NOT NULL THEN 1 END)::int as live_reopened,
+          COUNT(*)::int as live_total
         FROM ost_ticket t
         LEFT JOIN ost_ticket_status s ON s.id = t.status_id
         WHERE t.staff_id = ANY($3::bigint[])
@@ -1477,14 +1527,200 @@ export class DashboardService {
         overdueInPeriod: Number(tk?.overdue_in_period || 0),
         deletedInPeriod: Number(ev?.deleted || 0),
         liveOpen: Number(tk?.live_open || 0),
+        liveAssigned: Number(tk?.live_assigned || 0),
         livePending: Number(tk?.live_pending || 0),
         liveOverdue: Number(tk?.live_overdue || 0),
+        liveClosed: Number(tk?.live_closed || 0),
+        liveReopened: Number(tk?.live_reopened || 0),
+        liveTotal: Number(tk?.live_total || 0),
         avgServiceHours:
           svc != null && Number.isFinite(svc) ? svc.toFixed(1) : "0.0",
         avgResponseHours:
           resp != null && Number.isFinite(resp) ? resp.toFixed(1) : "0.0",
       };
     });
+  }
+
+  /**
+   * Builds the per-staff current-workload queue breakdown for the chart using
+   * the exact same scoping and counting rules as getWorkload({ staffId }) on
+   * the dashboard ("Current Workload" / "My Current Statistics"):
+   *   - Own tickets (ost_ticket.staff_id = staffId)
+   *   - Team tickets (ost_ticket.team_id in the staff member's teams)
+   *   - Unassigned tickets in the staff member's departments (primary + access)
+   *     when assigned_only is disabled (counted under Open)
+   *
+   * Batched into a single ticket query across all filtered staff rows so the
+   * chart stays fast even for large staff lists while matching each staff
+   * member's dashboard workload counts exactly.
+   */
+  private async buildStaffQueueBreakdown(
+    staffRows: any[],
+  ): Promise<StaffQueueBreakdown> {
+    const queues = STAFF_QUEUE_SERIES.map((q) => ({ ...q }));
+    if (staffRows.length === 0) {
+      return { queues, staff: [] };
+    }
+
+    const staffIds = staffRows.map((s) => Number(s.staff_id));
+    const staffBigIds = staffIds.map((id) => BigInt(id));
+
+    const [deptAccessRows, teamMemberRows, statuses] = await Promise.all([
+      this.prisma.staffDeptAccess.findMany({
+        where: { staff_id: { in: staffIds } },
+        select: { staff_id: true, dept_id: true },
+      }),
+      this.prisma.teamMember.findMany({
+        where: { staff_id: { in: staffBigIds } },
+        select: { staff_id: true, team_id: true },
+      }),
+      this.prisma.ticketStatus.findMany({
+        select: { id: true, state: true, name: true },
+      }),
+    ]);
+
+    const statusMap = new Map(
+      statuses.map((s) => [s.id.toString(), (s.state || s.name).toLowerCase()]),
+    );
+
+    const accessDeptsByStaff = new Map<number, number[]>();
+    for (const row of deptAccessRows) {
+      const sid = Number(row.staff_id);
+      const did = Number(row.dept_id);
+      if (!did) continue;
+      const list = accessDeptsByStaff.get(sid) || [];
+      list.push(did);
+      accessDeptsByStaff.set(sid, list);
+    }
+
+    const teamsByStaff = new Map<number, Set<number>>();
+    const allTeamIds = new Set<number>();
+    for (const row of teamMemberRows) {
+      const sid = Number(row.staff_id);
+      const tid = Number(row.team_id);
+      if (!tid) continue;
+      let set = teamsByStaff.get(sid);
+      if (!set) {
+        set = new Set<number>();
+        teamsByStaff.set(sid, set);
+      }
+      set.add(tid);
+      allTeamIds.add(tid);
+    }
+
+    const staffScopes = staffRows.map((s) => {
+      const sid = Number(s.staff_id);
+      const assignedOnly = Boolean(Number(s.assigned_only));
+      const deptIdSet = new Set<number>(
+        [
+          Number(s.dept_id || 0),
+          ...(accessDeptsByStaff.get(sid) || []),
+        ].filter(Boolean),
+      );
+      const teamIdSet = teamsByStaff.get(sid) || new Set<number>();
+      return {
+        id: String(s.staff_id),
+        name:
+          [s.firstname, s.lastname].filter(Boolean).join(" ") || s.username,
+        targetStaffId: BigInt(sid),
+        assignedOnly,
+        deptIdSet,
+        teamIdSet,
+      };
+    });
+
+    const allUnassignedDeptIds = new Set<number>();
+    for (const scope of staffScopes) {
+      if (!scope.assignedOnly) {
+        for (const did of scope.deptIdSet) {
+          allUnassignedDeptIds.add(did);
+        }
+      }
+    }
+
+    const orConditions: Record<string, any>[] = [
+      { staff_id: { in: staffBigIds } },
+    ];
+    if (allTeamIds.size > 0) {
+      orConditions.push({
+        team_id: { in: Array.from(allTeamIds, (id) => BigInt(id)) },
+      });
+    }
+    if (allUnassignedDeptIds.size > 0) {
+      orConditions.push({
+        staff_id: 0n,
+        dept_id: { in: Array.from(allUnassignedDeptIds, (id) => BigInt(id)) },
+      });
+    }
+
+    const tickets = await this.prisma.ticket.findMany({
+      where: { OR: orConditions },
+      select: {
+        status_id: true,
+        isoverdue: true,
+        staff_id: true,
+        team_id: true,
+        dept_id: true,
+        reopened: true,
+      },
+    });
+
+    const staff: StaffQueueBreakdownPerson[] = staffScopes.map((scope) => {
+      let open = 0;
+      let pending = 0;
+      let overdue = 0;
+      let assigned = 0;
+      let closed = 0;
+      let reopened = 0;
+      let total = 0;
+
+      for (const t of tickets) {
+        const isDirect = t.staff_id === scope.targetStaffId;
+        const isTeamAssigned =
+          t.team_id > 0n && scope.teamIdSet.has(Number(t.team_id));
+        const isDeptUnassigned =
+          !scope.assignedOnly &&
+          t.staff_id === 0n &&
+          scope.deptIdSet.has(Number(t.dept_id));
+
+        if (!isDirect && !isTeamAssigned && !isDeptUnassigned) {
+          continue;
+        }
+
+        total++;
+        const state = statusMap.get(t.status_id.toString()) || "open";
+        const isAssignedToTarget = isDirect || isTeamAssigned;
+        const isClosedLike =
+          state === "closed" || state === "archived" || state === "deleted";
+
+        if (!isClosedLike && isAssignedToTarget) {
+          assigned++;
+        }
+
+        if (state === "open") {
+          open++;
+          if (isAssignedToTarget) {
+            if (t.isoverdue === 1) overdue++;
+            if (t.reopened !== null) reopened++;
+          }
+        } else if (state === "pending" && isAssignedToTarget) {
+          pending++;
+          if (t.isoverdue === 1) overdue++;
+          if (t.reopened !== null) reopened++;
+        } else if (state === "closed" && isAssignedToTarget) {
+          closed++;
+        }
+      }
+
+      return {
+        id: scope.id,
+        name: scope.name,
+        total,
+        counts: { open, assigned, pending, overdue, closed, reopened },
+      };
+    });
+
+    return { queues, staff };
   }
 
   async getAgentReport(
@@ -1752,6 +1988,11 @@ export class DashboardService {
     );
     summary.pendingInPeriod = Number(pendingRows[0]?.pending_total || 0);
 
+    // Current-workload queue breakdown for the chart rendered beneath the
+    // Staff Report table, computed with the same scoping/counting rules as the
+    // dashboard's Current Workload cards (getWorkload({ staffId })).
+    const queueBreakdown = await this.buildStaffQueueBreakdown(candidateStaff);
+
     return {
       scope: isSuperAdmin ? "superadmin" : "admin",
       timeframe: {
@@ -1769,6 +2010,7 @@ export class DashboardService {
       staff,
       summary,
       chart,
+      queueBreakdown,
       selectedStaffId,
     };
   }
