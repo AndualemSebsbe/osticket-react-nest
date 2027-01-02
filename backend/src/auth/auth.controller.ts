@@ -32,7 +32,9 @@ export class UsersController {
     if (!name || !this.security.validEmail(email) || password.length < 8) throw new BadRequestException('Name, valid email, and password of at least 8 characters are required.');
     const regPhone = this.security.clean(body.phone, 64).replace(/\D/g, '');
     if (regPhone && !/^0[79]\d{8}$/.test(regPhone)) throw new BadRequestException('Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).');
-    await this.auth.register({ name, email, password, phone: regPhone, employeeId: this.security.clean(body.employeeId, 64), branchId: this.security.clean(body.branchId, 32) });
+    const employeeId = this.security.clean(body.employeeId, 64).trim();
+    if (!employeeId) throw new BadRequestException('Employee ID is required.');
+    await this.auth.register({ name, email, password, phone: regPhone, employeeId, branchId: this.security.clean(body.branchId, 32) });
     return { submitted: true, verificationStatus: 'pending' };
   }
   @Get('session')
@@ -53,7 +55,8 @@ export class UsersController {
     if (!this.auth.sessionAccount(account, session, 'client')) throw new UnauthorizedException('Session expired.');
     const phone = this.security.clean(body.phone, 64).replace(/\D/g, '');
     if (phone && !/^0[79]\d{8}$/.test(phone)) throw new BadRequestException('Phone number must be in the format 0909090909 or 0707070707 (10 digits starting with 09 or 07).');
-    await this.auth.updateProfile(session!.email, { name: this.security.clean(body.name, 128), phone, org: this.security.clean(body.org, 128), title: this.security.clean(body.title, 128), avatar: typeof body.avatar === 'string' ? body.avatar : undefined });
+    const branchId = body.branchId !== undefined ? this.security.clean(body.branchId, 32).trim() : undefined;
+    await this.auth.updateProfile(session!.email, { name: this.security.clean(body.name, 128), phone, org: this.security.clean(body.org, 128), title: this.security.clean(body.title, 128), avatar: typeof body.avatar === 'string' ? body.avatar : undefined, branchId });
     return { user: (await this.auth.findClient(session!.email))!.user };
   }
   @Patch('password')

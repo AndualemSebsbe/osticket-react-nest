@@ -306,10 +306,32 @@ export class AuthService {
     });
   }
 
+  private async assertEmployeeIdUnique(employeeId: string, excludeUserId?: bigint) {
+    const normalized = employeeId.trim().toLowerCase();
+    if (!normalized) return;
+    const candidates = await this.prisma.userAccount.findMany({
+      where: {
+        extra: { contains: employeeId.trim(), mode: 'insensitive' },
+        ...(excludeUserId !== undefined ? { user_id: { not: excludeUserId } } : {}),
+      },
+      select: { user_id: true, extra: true },
+    });
+    const duplicate = candidates.find((row) => {
+      const value = String(parseExtra(row.extra).employeeId || '').trim().toLowerCase();
+      return value === normalized;
+    });
+    if (duplicate) {
+      throw new ConflictException('An account already exists with this employee ID.');
+    }
+  }
+
   async register(input: { name: string; email: string; password: string; phone?: string; employeeId?: string; branchId?: string }) {
     const mode = await this.clientRegistrationMode();
     if (mode === 'disabled') throw new BadRequestException('New client registrations are disabled.');
     if (mode === 'closed') throw new BadRequestException('Registration is closed. Contact an administrator to create your account.');
+    const employeeId = String(input.employeeId || '').trim();
+    if (!employeeId) throw new BadRequestException('Employee ID is required.');
+    await this.assertEmployeeIdUnique(employeeId);
     const branchId = String(input.branchId || '').trim();
     if (branchId && !/^\d+$/.test(branchId)) throw new BadRequestException('Select a valid branch.');
     const branch = branchId ? await this.prisma.branch.findFirst({ where: { id: BigInt(branchId), active: 1 } }) : null;
@@ -317,7 +339,7 @@ export class AuthService {
     const id = await this.ensureUser(input);
     const existing = await this.prisma.userAccount.findUnique({ where: { user_id: id } });
     if (existing) throw new ConflictException('An account already exists for this email address.');
-    const extra = JSON.stringify({ verificationStatus: 'pending', role: 'client', employeeId: input.employeeId || '', branchId: branch ? String(branch.id) : '' });
+    const extra = JSON.stringify({ verificationStatus: 'pending', role: 'client', employeeId, branchId: branch ? String(branch.id) : '' });
     await this.prisma.$transaction([
       this.prisma.userAccount.create({ data: { user_id: id, status: 0n, username: input.email.toLowerCase(), passwd: encodePassword(input.password), backend: 'react', extra, registered: new Date() } }),
       this.prisma.config.upsert({ where: { namespace_key: { namespace: 'react_user_verification', key: input.email.toLowerCase() } }, create: { namespace: 'react_user_verification', key: input.email.toLowerCase(), value: 'pending' }, update: { value: 'pending', updated: new Date() } }),
@@ -383,9 +405,21 @@ export class AuthService {
     return updated;
   }
 
-  async updateProfile(email: string, input: { name: string; phone: string; org: string; title?: string; avatar?: string }) {
+  async updateProfile(email: string, input: { name: string; phone: string; org: string; title?: string; avatar?: string; branchId?: string }) {
     const address = await this.prisma.userEmail.findFirst({ where: { address: { equals: email, mode: 'insensitive' } } });
     if (!address) throw new NotFoundException('Account was not found.');
+    let validatedBranchId: string | undefined = undefined;
+    if (input.branchId !== undefined) {
+      const rawBranchId = String(input.branchId || '').trim();
+      if (!rawBranchId) {
+        validatedBranchId = '';
+      } else {
+        if (!/^\d+$/.test(rawBranchId)) throw new BadRequestException('Select a valid branch.');
+        const branch = await this.prisma.branch.findFirst({ where: { id: BigInt(rawBranchId), active: 1 } });
+        if (!branch) throw new BadRequestException('Selected branch is unavailable.');
+        validatedBranchId = String(branch.id);
+      }
+    }
     const userId = address.user_id, organizationName = input.org.trim();
     await this.prisma.$transaction(async (tx) => {
       let orgId = 0n;
@@ -398,7 +432,20 @@ export class AuthService {
       await tx.user.update({ where: { id: userId }, data: { name: input.name, org_id: orgId, updated: new Date() } });
       await tx.userCdata.upsert({ where: { user_id: userId }, create: { user_id: userId, name: input.name, email, phone: input.phone }, update: { name: input.name, email, phone: input.phone } });
       const account = await tx.userAccount.findUnique({ where: { user_id: userId } });
-      if (account) { const extra = parseExtra(account.extra); await tx.userAccount.update({ where: { user_id: userId }, data: { extra: JSON.stringify({ ...extra, ...(input.title !== undefined ? { title: input.title } : {}), ...(input.avatar !== undefined ? { avatar: input.avatar } : {}) }) } }); }
+      if (account) {
+        const extra = parseExtra(account.extra);
+        await tx.userAccount.update({
+          where: { user_id: userId },
+          data: {
+            extra: JSON.stringify({
+              ...extra,
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.avatar !== undefined ? { avatar: input.avatar } : {}),
+              ...(validatedBranchId !== undefined ? { branchId: validatedBranchId } : {}),
+            }),
+          },
+        });
+      }
     });
   }
 

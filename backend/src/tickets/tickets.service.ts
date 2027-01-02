@@ -3384,10 +3384,39 @@ export class TicketsService {
             where: { id: BigInt(rawBranchId), active: 1 },
           })
         : null;
+    const employeeId = String(input.employeeId || "").trim();
+    if (employeeId) {
+      const normalized = employeeId.toLowerCase();
+      const candidates = await this.prisma.userAccount.findMany({
+        where: {
+          extra: { contains: employeeId, mode: "insensitive" },
+          user_id: { not: userId },
+        },
+        select: { user_id: true, extra: true },
+      });
+      const duplicate = candidates.find((row) => {
+        try {
+          const parsed = row.extra ? JSON.parse(row.extra) : {};
+          return (
+            String(parsed?.employeeId || "")
+              .trim()
+              .toLowerCase() === normalized
+          );
+        } catch {
+          return false;
+        }
+      });
+      if (duplicate) {
+        throw new BadRequestException(
+          "An account already exists with this employee ID.",
+        );
+      }
+    }
+
     const extra = JSON.stringify({
       verificationStatus: "pending",
       role: "client",
-      employeeId: input.employeeId || "",
+      employeeId,
       branchId: branch ? String(branch.id) : "",
       phone: input.phone || "",
       createdByStaffTicket: true,

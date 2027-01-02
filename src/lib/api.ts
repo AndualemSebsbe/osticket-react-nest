@@ -2066,6 +2066,7 @@ export function updateApiProfile(
     org: string;
     title?: string;
     avatar?: string;
+    branchId?: string;
   },
   role?: UserRole,
 ) {
