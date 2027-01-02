@@ -29,20 +29,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true
     let lastCheckedAt = 0
-    const validate = async () => {
+    const validate = async (options?: { passive?: boolean }) => {
       lastCheckedAt = Date.now()
       const revision = authRevision.current
       const saved = currentUser()
       try {
         // The HTTP-only cookie is the source of truth. This also restores a
         // signed-in browser after a reload even if localStorage was cleared.
-        const result = await apiCurrentSession()
+        const result = await apiCurrentSession({ passive: options?.passive })
         if (revision !== authRevision.current) return
         // The role lives next to the user in the API response. Passing only the
         // user object would fall back to the client branch and briefly demote a
         // signed-in agent/admin to a client record on every revalidation.
         const next = establishApiSession({ ...result.user, role: result.role })
         setAuthorization((result as any).authorization ?? null)
+        if (options?.passive) {
+          if (alive && revision === authRevision.current) setUser(currentUser() || next)
+          return
+        }
         const token = accountSessionToken() || ''
         if (isStaffRole(result.role)) {
           try {
@@ -105,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(current ? { ...current } : null)
     })
     const timer = window.setInterval(() => {
-      if (currentUser()) void validate()
+      if (currentUser()) void validate({ passive: true })
     }, 60_000)
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible' && currentUser() && Date.now() - lastCheckedAt > 15_000) {

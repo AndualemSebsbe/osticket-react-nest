@@ -94,6 +94,7 @@ import { AdminCompanySettings } from "./AdminCompanySettings";
 import { AdminSystemSettings } from "./AdminSystemSettings";
 import { AdminTicketSettings } from "./AdminTicketSettings";
 import { AdminTaskSettings } from "./AdminTaskSettings";
+import { AdminUserSettings } from "./AdminUserSettings";
 import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
@@ -4534,6 +4535,8 @@ export function AdminSettingsPage() {
         <AdminTicketSettings />
       ) : current.id === "tasks" ? (
         <AdminTaskSettings />
+      ) : current.id === "users" ? (
+        <AdminUserSettings />
       ) : (
         <Card>
           <form
