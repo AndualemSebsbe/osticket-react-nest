@@ -357,7 +357,37 @@ export class ApiSecurityService {
    * Resolves an opaque cookie/header token against the session store. Expired
    * sessions are removed; active sessions get a sliding idle expiration.
    */
-  async readSession(token: unknown, meta?: RequestMeta): Promise<Session | null> {
+  async resyncClientSessionTimeouts(minutes: number) {
+    const safeMinutes = Number.isInteger(minutes) && minutes >= 0 ? minutes : DEFAULT_SESSION_TIMEOUT_MINUTES;
+    const timeoutMs = safeMinutes === 0 ? MAX_SESSION_TIMEOUT_MS : Math.min(safeMinutes * 60_000, MAX_SESSION_TIMEOUT_MS);
+    const now = new Date();
+    const rows = await this.prisma.session.findMany({
+      where: { revoked_at: null },
+      select: { session_id: true, session_data: true, session_updated: true },
+    });
+    const updates = rows
+      .map((row) => {
+        const data = parseStoredSession(row.session_data);
+        if (!data || data.role !== 'client') return null;
+        const lastActive = row.session_updated ? row.session_updated.getTime() : now.getTime();
+        const nextExpire = new Date(lastActive + timeoutMs);
+        return this.prisma.session.updateMany({
+          where: { session_id: row.session_id, revoked_at: null },
+          data: { session_expire: nextExpire },
+        });
+      })
+      .filter((op): op is NonNullable<typeof op> => Boolean(op));
+    if (updates.length > 0) {
+      await this.prisma.$transaction(updates);
+    }
+  }
+
+  /**
+   * Resolves an opaque cookie/header token against the session store. Expired
+   * sessions are removed; active sessions get a sliding idle expiration unless
+   * opts.touch is false (used by background polls so idle timeouts trigger).
+   */
+  async readSession(token: unknown, meta?: RequestMeta, opts?: { touch?: boolean }): Promise<Session | null> {
     const raw = String(token || '').trim();
     if (!raw || raw === 'cookie' || raw === 'null' || raw === 'undefined') return null;
     const id = this.sessionId(raw);
@@ -389,7 +419,7 @@ export class ApiSecurityService {
     const nextExpire = new Date(now.getTime() + timeoutMs);
     // Sliding expiration: throttle DB writes while ensuring short timeouts still slide before expiry.
     const slideIntervalMs = Math.min(60_000, Math.max(1_000, Math.floor(timeoutMs / 2)));
-    const shouldSlide = !row.session_updated || now.getTime() - row.session_updated.getTime() > slideIntervalMs;
+    const shouldSlide = opts?.touch !== false && (!row.session_updated || now.getTime() - row.session_updated.getTime() > slideIntervalMs);
     if (shouldSlide) {
       const updated = await this.prisma.session.update({
         where: { session_id: id },

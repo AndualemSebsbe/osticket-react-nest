@@ -1494,6 +1494,69 @@ export function purgeApiExpiredSessions() {
     { method: "POST", headers: currentSessionHeaders() },
   );
 }
+export interface ApiUserSettingsValues {
+  clientNameFormat: string;
+  clientAvatar: string;
+  clientsOnly: boolean;
+  clientRegistration: "disabled" | "public" | "closed";
+  clientPasswdPolicy: string;
+  clientMaxLogins: number;
+  clientLoginTimeout: number;
+  clientSessionTimeout: number;
+  allowAuthTokens: boolean;
+  clientVerifyEmail: boolean;
+}
+export interface ApiUserSettingsOption {
+  value: string;
+  label: string;
+  group?: string;
+}
+export interface ApiUserSettingsTemplate {
+  type: string;
+  title: string;
+  id: string | null;
+  name: string;
+  body: string;
+  notes: string;
+  summary: string;
+  isActive: boolean;
+  updated: string | null;
+}
+export interface ApiUserSettingsResponse {
+  values: ApiUserSettingsValues;
+  options: {
+    nameFormats: ApiUserSettingsOption[];
+    avatarSources: ApiUserSettingsOption[];
+    registrationMethods: ApiUserSettingsOption[];
+    passwordPolicies: ApiUserSettingsOption[];
+  };
+  templates: ApiUserSettingsTemplate[];
+}
+export function getApiUserSettings() {
+  return request<ApiUserSettingsResponse>("/admin/user-settings", {
+    headers: currentSessionHeaders(),
+  });
+}
+export function saveApiUserSettings(values: ApiUserSettingsValues) {
+  return request<ApiUserSettingsResponse>("/admin/user-settings", {
+    method: "PUT",
+    headers: currentSessionHeaders(),
+    body: JSON.stringify(values),
+  });
+}
+export function saveApiUserSettingsTemplate(
+  type: string,
+  payload: { name: string; body: string; notes?: string; isActive?: boolean },
+) {
+  return request<ApiUserSettingsTemplate[]>(
+    `/admin/user-settings/templates/${encodeURIComponent(type)}`,
+    {
+      method: "PUT",
+      headers: currentSessionHeaders(),
+      body: JSON.stringify(payload),
+    },
+  );
+}
 export function getMailLog() {
   return request<{ messages: Array<Record<string, unknown>> }>(
     "/admin/mail-log",
@@ -1543,8 +1606,10 @@ export function apiValidateClientSession(token?: string | null) {
 export function apiValidateStaffSession(token?: string | null) {
   return request<{ status: 'approved'; role: StaffRole; user: ApiClientUser & { role: StaffRole }; authorization?: ApiStaffAuthorization | null }>('/staff/session', { headers: sessionHeaders(token) })
 }
-export function apiCurrentSession() {
-  return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] }; authorization?: ApiStaffAuthorization | null }>('/auth/session')
+export function apiCurrentSession(options?: { passive?: boolean }) {
+  return request<{ authenticated: true; status: 'approved'; role: User['role']; user: ApiClientUser & { role: User['role'] }; authorization?: ApiStaffAuthorization | null }>('/auth/session', {
+    headers: options?.passive ? { 'x-session-passive': '1' } : undefined,
+  })
 }
 export function apiLogout() {
   return request<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' })

@@ -8,6 +8,8 @@ import { CompanyController, CompanyPublicController } from './company.controller
 import { CompanyService } from './company.service';
 import { SystemSettingsController } from './system-settings.controller';
 import { SystemSettingsService } from './system-settings.service';
+import { UserSettingsController } from './user-settings.controller';
+import { UserSettingsService } from './user-settings.service';
 import { SystemLogsController } from './system-logs.controller';
 import { SystemLogsService } from './system-logs.service';
 import { SystemInfoController } from './system-info.controller';
@@ -38,6 +40,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     CompanyController,
     CompanyPublicController,
     SystemSettingsController,
+    UserSettingsController,
     SystemLogsController,
     SystemInfoController,
     FormsController,
@@ -53,6 +56,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     SchedulesService,
     CompanyService,
     SystemSettingsService,
+    UserSettingsService,
     SystemLogsService,
     SystemInfoService,
     HelpTopicsService,

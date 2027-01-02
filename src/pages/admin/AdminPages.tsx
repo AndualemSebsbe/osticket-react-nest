@@ -91,6 +91,7 @@ import { AdminRolesPage } from "./AdminRolesPage";
 import { AdminTeamsPage } from "./AdminTeamsPage";
 import { AdminCompanySettings } from "./AdminCompanySettings";
 import { AdminSystemSettings } from "./AdminSystemSettings";
+import { AdminUserSettings } from "./AdminUserSettings";
 import { AdminSystemLogsPage } from "./AdminSystemLogsPage";
 import { AdminInformationPage } from "./AdminInformationPage";
 import { AdminFiltersPage } from "./AdminFiltersPage";
@@ -4555,6 +4556,8 @@ export function AdminSettingsPage() {
         <AdminCompanySettings />
       ) : current.id === "system" ? (
         <AdminSystemSettings />
+      ) : current.id === "users" ? (
+        <AdminUserSettings />
       ) : (
         <Card>
           <form
