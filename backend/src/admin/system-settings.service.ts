@@ -637,6 +637,7 @@ export class SystemSettingsService {
       })),
     );
     this.security.invalidateConfigCache();
+    await this.security.resyncClientSessionTimeouts(values.clientSessionTimeout);
 
     return this.getSettings();
   }

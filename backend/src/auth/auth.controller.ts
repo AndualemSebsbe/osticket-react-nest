@@ -192,7 +192,9 @@ export class AuthSessionController {
 
   private async resolveCurrent(req: any, token: string, authorization?: string) {
     const rawToken = token || authorization?.replace(/^Bearer\s+/i, '');
-    const session = await this.security.readSession(rawToken, this.security.requestMeta(req));
+    const session = await this.security.readSession(rawToken, this.security.requestMeta(req), {
+      touch: req?.headers?.['x-session-passive'] !== '1',
+    });
     const account = session
       ? session.role === 'client'
         ? await this.auth.validateClient(session.email)

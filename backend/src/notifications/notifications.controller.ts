@@ -11,8 +11,8 @@ export class NotificationsController {
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
 
-  private async resolveRecipient(token: string): Promise<{ type: NotificationRecipientType; id: bigint }> {
-    const session = await this.security.readSession(token);
+  private async resolveRecipient(token: string, touch = true): Promise<{ type: NotificationRecipientType; id: bigint }> {
+    const session = await this.security.readSession(token, undefined, { touch });
     if (!session) throw new UnauthorizedException('Session expired.');
     if (!session.role || session.role === 'agent' || session.role === 'admin' || session.role === 'superadmin') {
       const staff = await this.auth.validateStaff(session.email);
@@ -31,21 +31,21 @@ export class NotificationsController {
 
   @Get()
   async list(@Headers('x-user-session') token: string) {
-    const recipient = await this.resolveRecipient(token);
+    const recipient = await this.resolveRecipient(token, false);
     return this.notifications.listFor(recipient.type, recipient.id);
   }
 
   @Post('read-all')
   @HttpCode(200)
   async readAll(@Headers('x-user-session') token: string) {
-    const recipient = await this.resolveRecipient(token);
+    const recipient = await this.resolveRecipient(token, true);
     return this.notifications.markAllRead(recipient.type, recipient.id);
   }
 
   @Post(':id/read')
   @HttpCode(200)
   async markRead(@Param('id') id: string, @Headers('x-user-session') token: string) {
-    const recipient = await this.resolveRecipient(token);
+    const recipient = await this.resolveRecipient(token, true);
     if (!/^\d+$/.test(id)) throw new UnauthorizedException('Notification not found.');
     return this.notifications.markRead(BigInt(id), recipient.type, recipient.id);
   }
