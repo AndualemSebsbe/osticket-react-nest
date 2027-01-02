@@ -1,10 +1,15 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { BigIntSerializerInterceptor } from './common/bigint.interceptor';
 import { sessionCookieMiddleware } from './common/session.middleware';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Avatar images are sent as base64 data URLs in JSON bodies, so raise the
+  // body-parser limit above Express's default 100kb.
+  app.useBodyParser('json', { limit: '10mb' });
+  app.useBodyParser('urlencoded', { limit: '10mb', extended: true });
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173', credentials: true });
   app.enableShutdownHooks();

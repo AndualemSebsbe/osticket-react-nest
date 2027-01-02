@@ -11,11 +11,14 @@ import { ActiveSessionsPanel } from '../components/ActiveSessionsPanel'
 
 import { inputClass } from "../components/ui"
 import { Button } from '../components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 export function ProfilePage() {
   const { user, updateUser } = useAuth()
   const { success, error: showError } = useDialogs()
   const [avatar, setAvatar] = useState(user?.avatar || '')
-  const [branchName, setBranchName] = useState<string | null>(null)
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([])
+  const [branchId, setBranchId] = useState(user?.branchId || '')
+  const [branchesLoading, setBranchesLoading] = useState(true)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -37,15 +40,21 @@ export function ProfilePage() {
   }, [user?.avatar])
 
   useEffect(() => {
+    setBranchId(user?.branchId || '')
+  }, [user?.branchId])
+
+  useEffect(() => {
     let active = true
-    void listApiBranches().then(({ branches }) => {
-      if (!active || !user?.branchId || user.branchName) return
-      setBranchName(branches.find((branch) => branch.id === user.branchId)?.name || 'Branch unavailable')
+    setBranchesLoading(true)
+    void listApiBranches().then(({ branches: items }) => {
+      if (active) setBranches(items)
     }).catch(() => {
-      if (active && user?.branchId && !user.branchName) setBranchName('Could not load branch name')
+      if (active) setBranches([])
+    }).finally(() => {
+      if (active) setBranchesLoading(false)
     })
     return () => { active = false }
-  }, [user?.branchId, user?.branchName])
+  }, [])
 
   if (!user || user.role !== 'client') {
     return <EmptyState title="Sign in first" body="Profiles are available for registered clients." to="/login" cta="Sign in" />
@@ -132,6 +141,7 @@ export function ProfilePage() {
       return
     }
 
+    const selectedBranch = branches.find((branch) => branch.id === branchId)
     const apiSession = clientSessionToken()
     if (apiSession) {
       try {
@@ -140,9 +150,12 @@ export function ProfilePage() {
           phone,
           org: String(form.get('org')),
           avatar: avatar || '',
+          branchId,
         })
       } catch (err) {
-        console.warn('[ProfilePage] API profile sync:', err)
+        const msg = err instanceof Error ? err.message : 'Could not save profile changes.'
+        void showError({ title: 'Unable to Save Profile', description: msg })
+        return
       }
       if (newPassword) {
         try {
@@ -163,6 +176,8 @@ export function ProfilePage() {
       phone,
       org: String(form.get('org')),
       avatar: avatar || '',
+      branchId,
+      branchName: selectedBranch?.name || (branchId ? user?.branchName || '' : ''),
     }
     updateUser?.(patch)
     updateProfile(user!.id, patch)
@@ -256,10 +271,28 @@ export function ProfilePage() {
           Employee ID
           <input disabled value={user.employeeId || 'Not set'} className={inputClass + " mt-1"} />
         </label>
-        <label className="block text-sm font-medium">
-          Branch
-          <input disabled value={user.branchName || (user.branchId ? branchName || 'Loading branch name…' : 'Not set')} className={inputClass + " mt-1"} />
-        </label>
+        <div className="block text-sm font-medium">
+          <span>Branch</span>
+          <div className="mt-1">
+            <Select
+              value={branchId || '__none__'}
+              onValueChange={(value) => setBranchId(value === '__none__' ? '' : value)}
+              disabled={branchesLoading}
+            >
+              <SelectTrigger aria-label="Branch" className="w-full">
+                <SelectValue placeholder={branchesLoading ? 'Loading branches…' : 'Select a branch'} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">No branch selected</SelectItem>
+                {branches.map((branch) => (
+                  <SelectItem key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
         <label className="block text-sm font-medium">
           Phone
           <input

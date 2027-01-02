@@ -1080,7 +1080,7 @@ export function clientSessionToken() {
 }
 export const accountSessionToken = clientSessionToken
 
-export function updateProfile(userId: string, patch: Partial<Pick<User, 'name' | 'phone' | 'org' | 'title' | 'password' | 'avatar'>>, email?: string) {
+export function updateProfile(userId: string, patch: Partial<Pick<User, 'name' | 'phone' | 'org' | 'title' | 'password' | 'avatar' | 'branchId' | 'branchName'>>, email?: string) {
   const db = load()
   let user = db.users.find((u) => u.id === userId || (email && u.email && u.email.toLowerCase() === email.toLowerCase()))
   if (!user && patch.name) {
