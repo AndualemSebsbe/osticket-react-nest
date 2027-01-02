@@ -5,15 +5,16 @@ import {
   Download,
   RefreshCw,
   Search,
-  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { ActivityChart } from "./ActivityChart";
+import { StaffQueueBarChart } from "./StaffQueueBarChart";
 import { UserAvatar } from "./UserAvatar";
 import { Card, inputClass } from "./ui";
 import { Button } from "./ui/button";
 import { DatePicker } from "./ui/date-picker";
+import { PaginationBar } from "./ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "./ui/table";
 import { useAuth } from "../context/AuthContext";
@@ -102,6 +103,8 @@ function RoleBadge({ role }: { role: AgentReportPerson["role"] }) {
   );
 }
 
+const STAFF_PER_PAGE = 10;
+
 export function AgentReportsPanel() {
   const { user } = useAuth();
   const isSuperAdmin = isSuperAdminRole(user?.role);
@@ -122,6 +125,7 @@ export function AgentReportsPanel() {
     "all",
   );
   const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+  const [staffPage, setStaffPage] = useState(1);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -303,6 +307,34 @@ export function AgentReportsPanel() {
     },
     [isSuperAdmin],
   );
+
+  const staffList = report?.staff ?? [];
+  const staffTotalPages = Math.max(1, Math.ceil(staffList.length / STAFF_PER_PAGE));
+  const currentStaffPage = Math.min(staffPage, staffTotalPages);
+
+  const pagedStaff = useMemo(() => {
+    if (staffList.length <= STAFF_PER_PAGE) return staffList;
+    const start = (currentStaffPage - 1) * STAFF_PER_PAGE;
+    return staffList.slice(start, start + STAFF_PER_PAGE);
+  }, [staffList, currentStaffPage]);
+
+  // Reset to page 1 when filters change.
+  useEffect(() => {
+    setStaffPage(1);
+  }, [debouncedQuery, deptId, roleFilter]);
+
+  // Keep page within bounds if the result count shrinks.
+  useEffect(() => {
+    setStaffPage((prev) => (prev > staffTotalPages ? staffTotalPages : prev));
+  }, [staffTotalPages]);
+
+  // Jump to the page containing the focused staff member.
+  useEffect(() => {
+    if (!selectedStaffId || staffList.length <= STAFF_PER_PAGE) return;
+    const index = staffList.findIndex((person) => person.id === selectedStaffId);
+    if (index === -1) return;
+    setStaffPage(Math.floor(index / STAFF_PER_PAGE) + 1);
+  }, [selectedStaffId, staffList]);
 
   useEffect(() => {
     void loadReport(queryParams);
@@ -835,8 +867,8 @@ export function AgentReportsPanel() {
                     Loading agent ticket report…
                   </TableCell>
                 </TableRow>
-              ) : report?.staff.length ? (
-                report.staff.map((person) => {
+              ) : pagedStaff.length ? (
+                pagedStaff.map((person) => {
                   const activeRow = selectedStaffId === person.id;
                   return (
                     <TableRow
@@ -977,6 +1009,33 @@ export function AgentReportsPanel() {
               </TableFooter>
             ) : null}
           </Table>
+
+          <PaginationBar
+            page={currentStaffPage}
+            totalPages={staffTotalPages}
+            onPageChange={setStaffPage}
+            totalItems={staffList.length}
+            pageSize={STAFF_PER_PAGE}
+            itemNoun="staff"
+            ariaLabel="Staff report table pagination"
+            className="pt-1"
+          />
+
+          {/* Staff vs ticket-queue distribution bar chart */}
+          {report?.queueBreakdown ? (
+            <StaffQueueBarChart
+              data={report.queueBreakdown}
+              selectedStaffId={selectedStaffId}
+              page={currentStaffPage}
+              onPageChange={setStaffPage}
+              pageSize={STAFF_PER_PAGE}
+              onSelectStaff={(staffId) =>
+                setSelectedStaffId((current) =>
+                  current === staffId ? "" : staffId,
+                )
+              }
+            />
+          ) : null}
       </section>
     </Card>
   );

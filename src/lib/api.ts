@@ -2264,6 +2264,23 @@ export interface AgentReportSummary {
   liveOverdue: number;
 }
 
+export interface StaffQueueSeries {
+  id: string;
+  title: string;
+}
+
+export interface StaffQueueBreakdownPerson {
+  id: string;
+  name: string;
+  counts: Record<string, number>;
+  total: number;
+}
+
+export interface StaffQueueBreakdown {
+  queues: StaffQueueSeries[];
+  staff: StaffQueueBreakdownPerson[];
+}
+
 export interface AgentReportResponse {
   scope: 'admin' | 'superadmin';
   timeframe: {
@@ -2281,6 +2298,7 @@ export interface AgentReportResponse {
   staff: AgentReportPerson[];
   summary: AgentReportSummary;
   chart: DashboardPlotData;
+  queueBreakdown: StaffQueueBreakdown;
   selectedStaffId: string | null;
 }
 
